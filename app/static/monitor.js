@@ -478,7 +478,7 @@
       d.disks.find((s) => s.lab === selectedLab)?.title || "";
     const scopeNote = el("lab-users-panel").querySelector(":scope > p.muted");
     if (scopeNote) scopeNote.textContent = t(sharedLab(selectedLab)
-      ? "공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다."
+      ? "CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."
       : "CPU·메모리는 계정 환경 기준이며 GPU·연구실 디스크는 연구실 단위 공동 자원입니다.");
   }
   function render() {
@@ -490,6 +490,8 @@
         "monitor-labs",
         "monitor-users",
         "network-ranking",
+        "gpu-attribution",
+        "selected-gpu-unassigned",
       ].forEach((id) => el(id)?.replaceChildren());
       el("monitor-health").textContent = t("기록 없음");
       el("monitor-time").textContent = "—";
@@ -643,6 +645,8 @@
     });
 
     renderGpuRack();
+    el("gpu-attribution").replaceChildren();
+    window.OrviaGpuUsage.renderUnassigned(el("gpu-attribution"), d.gpu_attribution, {translate:t, stale});
     renderLabs();
 
     const users = el("monitor-users");
@@ -667,9 +671,10 @@
         );
         button.onclick = () => open("account", a.lab + "/" + a.user);
         card.append(button);
+        window.OrviaGpuUsage.renderAccount(card, a.gpu_usage, {translate:t, stale});
         if (sharedLab(a.lab)) {
-          card.append(node("p", t("개별 집계 미지원"), "metric-caption"));
-          card.append(node("p", t("공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다."), "muted"));
+          card.append(node("p", "CPU · RAM · " + t("네트워크") + ": " + t("개별 집계 미지원"), "metric-caption"));
+          card.append(node("p", t("CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."), "muted"));
           users.append(card);
           return;
         }
@@ -707,6 +712,8 @@
         card.append(traffic);
         users.append(card);
       });
+    el("selected-gpu-unassigned").replaceChildren();
+    window.OrviaGpuUsage.renderUnassigned(el("selected-gpu-unassigned"), d.gpu_attribution, {translate:t, stale, lab:selectedLab});
     renderNetwork(el("network-ranking"), selectedLab);
     if (el("monitor-detail").open) renderDetail();
   }
@@ -881,13 +888,15 @@
       const a = d.accounts.find((a) => a.lab + "/" + a.user === selected);
       if (!a) return;
       title = a.user;
+      window.OrviaGpuUsage.renderAccount(body, a.gpu_usage, {translate:t,
+        stale:!data.historical && Date.now()/1000-d.ts>180});
       if (sharedLab(a.lab)) {
         const list = node("dl", "", "detail-values");
         row(list, "공용 컨테이너", t(a.running ? "실행 중" : "정지"));
-        for (const label of ["CPU 사용량", "메모리", "GPU", "네트워크", "디스크 읽기 / 쓰기", "주요 프로세스"]) {
+        for (const label of ["CPU 사용량", "메모리", "네트워크", "디스크 읽기 / 쓰기", "주요 프로세스"]) {
           row(list, label, t("개별 집계 미지원"));
         }
-        body.append(list, node("p", t("공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다."), "muted"));
+        body.append(list, node("p", t("CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."), "muted"));
         const link = node("a", t("연구실"), "button");
         link.href = "/labs/" + encodeURIComponent(a.lab);
         body.append(link);
@@ -902,7 +911,6 @@
         a.cpu == null ? "N/A" : (a.cpu / 100).toFixed(2) + " " + t("코어"),
       );
       row(list, "메모리", a.memory || "N/A");
-      row(list, "GPU", t("연구실 공동 사용 · 사용자별 미집계"));
       row(list, "연구실", d.disks.find((s) => s.lab === a.lab)?.title || a.lab);
       row(
         list,

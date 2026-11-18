@@ -417,6 +417,8 @@
   </form>
 </details>
 {% include 'account_cards.html' %}
+<div data-gpu-unassigned></div>
+<script src="/static/account-gpu.js" defer></script>
 <details class="card card-pad">
   <summary>계정 작업 기록</summary>
   <div id="backup-jobs" data-lab="{{lab.id}}">{% for j in catalog.jobs if j.lab==lab.id and j.kind=='account' %}<p>{{j.time}} · {{j.message}}</p>{% else %}<p>작업 없음</p>{% endfor %}</div>

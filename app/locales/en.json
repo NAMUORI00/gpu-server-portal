@@ -958,5 +958,19 @@
   "관리 범위": "Management access",
   "컨테이너 관리 메뉴": "Container management navigation",
   "실행 환경 · 복구": "Environment and recovery",
-  "개발환경 · 이미지": "Development environment and image"
+  "개발환경 · 이미지": "Development environment and image",
+  "측정 불가": "Measurement unavailable",
+  "개인별 GPU 사용량": "Per-account GPU usage",
+  "배정된 GPU 없음": "No GPUs assigned",
+  "공용·귀속 미확인": "Shared / unattributed",
+  "SM 활동률 최댓값": "Maximum process SM activity",
+  "확인된 GPU 프로세스": "Verified GPU processes",
+  "일부 측정 불가 또는 귀속 미확인 포함": "Some metrics are unavailable or attribution is incomplete",
+  "연산 활동률은 계정 프로세스의 최댓값이며, GPU 전체 지분을 뜻하지 않습니다.": "Activity is the maximum across this account’s processes, not an exclusive share of the GPU.",
+  "해당 측정 시점에 귀속 미확인 항목 없음": "No unattributed entries at this sample time",
+  "MPS 공유: 개인별 분리 미확인": "MPS shared: per-user attribution unverified",
+  "프로세스 식별 확인 불가": "Process identity could not be verified",
+  "계정 연결 확인 불가": "Account attribution could not be verified",
+  "공용 항목은 개인 합계에서 제외하며, 항목끼리도 합산하지 않습니다.": "Shared entries are excluded from individual totals and are not summed together.",
+  "CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다.": "CPU, system memory and network describe the shared container; GPU metrics use verified per-account processes."
 }

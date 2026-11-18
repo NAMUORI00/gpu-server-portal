@@ -992,4 +992,9 @@
 .cockpit-sparkline-svg { width: 100%; height: 42px; display: block; overflow: visible; }
 .usage-path-icon { width: 15px; height: 15px; flex-shrink: 0; color: #117c6a; }
 .usage-path-title-wrap { display: inline-flex; align-items: center; gap: 7px; }
+.gpu-account-usage { margin: 12px 0; padding: 12px; border: 1px solid #dce8e8; border-radius: 10px; background: #f6faf9; }
+.gpu-account-device { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 9px 0; font-size: 12px; border-bottom: 1px solid #e5eded; }
+.gpu-account-device > strong { width: 100%; }
+.gpu-account-usage > small { display: block; margin-top: 8px; font-size: 11px; }
+.gpu-unassigned { margin-top: 14px; overflow-wrap: anywhere; }
 

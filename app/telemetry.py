@@ -221,8 +221,13 @@ def sample(previous=None, processes=None):
                 ),
             ),
         )
+    gpu_attribution = __import__('gpu_usage').collect(config, objects, hotops.run)
+    by_account = {(a['lab'], a['user']): a['devices'] for a in gpu_attribution.pop('accounts')}
+    for account in accounts:
+        account['gpu_usage'] = by_account.get((account['lab'], account['user']), [])
     return dict(
         ts=now,
+        gpu_attribution=gpu_attribution,
         cpu_total=cpu_total,
         cpu_idle=cpu_idle,
         cpu_util=cpu_util,
@@ -431,5 +436,8 @@ def latest_lab(lab):
     if not row:
         return dict(ts=None, cpu_count=None, memory_total=None, accounts=[])
     data = json.loads(row[0])
+    meta = data.get('gpu_attribution', {})
+    meta = dict(meta, unassigned=[r for r in meta.get('unassigned', []) if lab in r.get('labs', [])])
     return dict(ts=data["ts"], cpu_count=data.get("cpu_count"), cpu_util=data.get("cpu_util"), memory_total=data.get("memory_total"), shared=data.get("shared_totals", {}).get(lab),
-        accounts=[{k:a.get(k) for k in ("user","running","cpu","memory")} for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])
+        gpu_attribution=meta,
+        accounts=[{k:a.get(k) for k in ("user","running","cpu","memory","gpu_usage")} for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])
