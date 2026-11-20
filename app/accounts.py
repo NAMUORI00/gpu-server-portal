@@ -1,6 +1,6 @@
 """Add a separate account container to an existing shared laboratory mount."""
 
-import crypt, json, os, pathlib, pwd, re, shutil, socket, subprocess, threading, time, uuid
+import crypt, os, pathlib, pwd, re, shutil, socket, subprocess, threading, time, uuid
 import account_profile, hotops, lifecycle, maintenance, recovery
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Orvia installer: installs only its own services; never creates research containers."""
 
-import argparse, getpass, hashlib, ipaddress, json, os, pathlib, platform, pwd, re, secrets, shutil, socket, subprocess, sys, time
+import argparse, ipaddress, json, os, pathlib, platform, pwd, secrets, shutil, socket, subprocess, sys, time
 
 SRC = pathlib.Path(__file__).resolve().parent
 APP = pathlib.Path("/opt/h200-console")

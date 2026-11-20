@@ -11,7 +11,6 @@ from reportlab.platypus import (
     Spacer,
     Table,
     TableStyle,
-    KeepTogether,
 )
 
 pdfmetrics.registerFont(

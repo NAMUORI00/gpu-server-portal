@@ -1,6 +1,6 @@
 """Non-recreating controls for registered containers; imported production policy remains authoritative."""
 
-import concurrent.futures, hashlib, json, os, pathlib, re, socket, subprocess, threading, time
+import hashlib, json, os, pathlib, re, subprocess, threading, time
 
 ETC = pathlib.Path("/etc/h200-console")
 STATE = pathlib.Path("/var/lib/h200-console")
@@ -122,7 +122,7 @@ def catalog():
     available = []
     for o in all_objects:
         n = o["Name"].lstrip("/")
-        if n not in known and "-rollback-" not in n:
+        if n not in known and "-rollback-" not in n and not re.search(r'-merge-[0-9a-f]{12}$', n):
             available.append(
                 dict(
                     name=n,
@@ -150,6 +150,7 @@ def catalog():
         jobs=jobs,
         profiles=drafts,
         available=available,
+        merge_reviews=__import__('merge_review').available(),
         storage_limit=c.get("max_storage_gb", 100),
     )
 

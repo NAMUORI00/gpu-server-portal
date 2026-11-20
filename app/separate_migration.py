@@ -1,6 +1,5 @@
 """Split a shared lab into per-user containers without moving personal data."""
 import copy
-import json
 import os
 import pathlib
 import re

@@ -207,7 +207,7 @@ def submit(req):
 
 def network(p):
     uid = str(p["uid"])
-    net, bridge, chain = "lh-net-" + uid, "lh" + uid, "LH" + uid
+    net, bridge = "lh-net-" + uid, "lh" + uid
     run(
         "docker",
         "network",

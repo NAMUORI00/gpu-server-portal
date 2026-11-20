@@ -19,7 +19,6 @@
   {% endif %}
 {% endfor %}
 {% set hs = data.get('host_storage') or {} %}
-{% set free_cpu_est = data.cpu_count %}
 {% set free_ram_gib = [0, (data.memory_total_gib or 0) - (data.memory_used_gib or 0)]|max %}
 {% set lab_gpu_avg = (ns.lab_util_sum / ns.lab_gpu_cnt) if ns.lab_gpu_cnt else 0 %}
 {% set lab_vram_pct = ((ns.lab_vram_used / ns.lab_vram_total) * 100) if ns.lab_vram_total > 0 else 0 %}

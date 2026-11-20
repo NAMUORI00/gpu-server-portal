@@ -297,9 +297,7 @@ def lab_page(lab_id, section="overview"):
         limits="CPU·메모리 점유율",
         gpu="GPU",
         storage="연구실 디스크",
-        images="환경 템플릿",
         backups="백업 · 안내서",
-        maintenance="환경 관리",
         files="저장공간 분석",
     )
     if section not in titles:
@@ -444,6 +442,9 @@ def images_api(provider):
 @app.post("/hot-action")
 def hot_action():
     fields = [
+        "ack_idle_sessions",
+        "review_token",
+        "native_accounts",
         "ack_downtime",
         "ack_recreate",
         "ack_environment",

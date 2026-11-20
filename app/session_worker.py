@@ -1,5 +1,5 @@
 """Root worker entered through the authenticating Linux user's sudo command."""
-import sys,pathlib,os,json,fcntl,select,time,threading,subprocess
+import sys,pathlib,os,json,fcntl,select,time
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
 import broker,hotops
 READS={'status','catalog','provision_sources','provision_plans','telemetry','storage_usage','files'}

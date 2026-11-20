@@ -1,6 +1,6 @@
 """Root-owned management boundary. Policy precedes every mutation."""
 
-import crypt, fcntl, json, os, pathlib, socketserver, subprocess, threading, time
+import json, os, pathlib, socketserver, subprocess, threading, time
 
 ETC = pathlib.Path("/etc/h200-console")
 STATE = pathlib.Path("/var/lib/h200-console")

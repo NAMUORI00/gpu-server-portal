@@ -1,5 +1,4 @@
 """Account backup and deletion with retained, root-only recovery material."""
-import json
 import os
 import pathlib
 import shutil

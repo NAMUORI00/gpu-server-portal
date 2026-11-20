@@ -34,6 +34,9 @@
 <details class="card card-pad"><summary>컨테이너 구성 변경</summary><h2>연구실 공용 컨테이너 전환</h2><p>개인 컨테이너를 하나의 연구실 환경으로 통합합니다. 계정과 개인 자료는 유지하며 선택한 계정의 SSH 포트를 공용으로 사용합니다.</p><p>구성원 공지 후 실행하세요. GPU 작업이나 사용자 프로세스가 있으면 중단합니다. 서로 다른 이미지·자원 한도는 환경 통일 후 전환할 수 있습니다.</p>
 <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="연구실 공용 컨테이너 전환" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-review="선택한 연구실의 모든 접속 포트가 하나로 통합됩니다. 계정·비밀번호·개인 파일은 유지하고 기존 컨테이너는 정지 상태로 보관합니다. 다른 연구실은 변경하지 않습니다.">
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="action" value="lab_share"><input type="hidden" name="lab" value="{{lab.id}}"><input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
+<label class="check-label"><input type="checkbox" name="native_accounts" value="yes" checked> 내부 passwd와 대시보드 비밀번호 변경 지원</label>
+{% set review=(catalog.get('merge_reviews') or {}).get(lab.id) %}
+{% if review %}<input type="hidden" name="review_token" value="{{review.token}}"><p>관리자가 현재 접속과 유휴 프로세스를 사전 검토했습니다. 새 GPU·CPU 작업이 감지되면 중단합니다.</p><label class="check-label"><input type="checkbox" name="ack_idle_sessions" value="yes"> 검토된 SSH·개발 도구·유휴 MPS 종료 허용</label><p><span>통합 호스트네임</span>: {{review.hostname}}</p>{% endif %}
 <label>공용 접속 포트</label><select name="user">{% for u in lab.users %}<option value="{{u.name}}">{{u.port}} · {{u.name}}</option>{% endfor %}</select>
 <label class="check-label"><input type="checkbox" name="ack_downtime" value="yes" required> 접속·실행 작업 종료 확인</label><label class="check-label"><input type="checkbox" name="ack_recreate" value="yes" required> 공용 환경과 접속 포트 통합 확인</label><label>연구실 ID 확인</label><input name="confirm" required placeholder="{{lab.id}}"><button {% if not lab.writable %}disabled{% endif %}>공용 전환 검토</button></form></details>
 {% endif %}

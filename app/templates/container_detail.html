@@ -9,5 +9,4 @@
 <p><span>관리 범위</span>: {{'편집 허용' if lab.writable else '조회 전용'}}</p></section>
 <nav class="section-pills" aria-label="컨테이너 관리 메뉴"><a href="/containers/{{lab.id}}" class="{{'active' if section=='maintenance' else ''}}">실행 환경 · 복구</a><a href="/containers/{{lab.id}}/images" class="{{'active' if section=='images' else ''}}">개발환경 · 이미지</a></nav>
 {% if section=='maintenance' %}{% include 'lab_maintenance.html' %}{% else %}{% include 'container_images.html' %}{% endif %}
-<script src="/static/lab-configuration.js" defer></script>
 {% endblock %}

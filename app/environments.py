@@ -58,7 +58,6 @@ def submit(req):
 
 def worker(req, source, objects, spec, job):
     stage = hotops.STATE / "image-builds" / job["id"]
-    applied = False
 
     def progress(message):
         job.update(state="running", message=message)
@@ -136,7 +135,6 @@ def worker(req, source, objects, spec, job):
             source_image=source,
             root_access=req.get("root_access") == "yes",
         )
-        applied = True
         # Persist only observed/configured environment facts, never carry old version text forward.
         try:
             info = hotops.run(
