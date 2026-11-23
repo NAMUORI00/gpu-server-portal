@@ -4,15 +4,19 @@
 <a class="back-link" href="/containers">‹ 컨테이너 관리</a>
 <section class="page-head">
   <div>
-    <div class="cockpit-head-meta">
-      <span class="lab-id-pill">{{lab.id}}</span>
-      <span class="sig-badge {{'sig-safe' if lab.writable else 'sig-idle'}}">{{'편집 허용' if lab.writable else '조회 전용'}}</span>
-      <span class="sig-badge {{'sig-info' if current.account_layout=='shared' else 'sig-idle'}}">{{'공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너'}}</span>
-    </div>
     <h1>{{lab.title}}</h1>
-    <p>컨테이너 관리</p>
+    <div class="vm-status-bar">
+      {% set lead = containers[0] if containers else None %}
+      <span class="vm-status-pill {{ 'is-running' if lead and lead.status=='running' else '' }}"><i class="vm-dot" aria-hidden="true"></i>{{ '실행 중' if lead and lead.status=='running' else '중지' if lead and lead.status=='exited' else (lead.status if lead else '확인 필요') }}</span>
+      {% if lead %}<span class="vm-meta-item mono">{{lead.name}}</span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
+      <span class="vm-meta-item">{{'공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너'}}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item"><span>연결 계정</span> {{lab.users|length}}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item">{{'편집 허용' if lab.writable else '조회 전용'}}</span>
+    </div>
   </div>
-  <a class="button secondary" href="/labs/{{lab.id}}">연구실 상세 ›</a>
+  <a class="button secondary btn-sm" href="/labs/{{lab.id}}">연구실 상세 ›</a>
 </section>
 
 <section class="container-context-strip">

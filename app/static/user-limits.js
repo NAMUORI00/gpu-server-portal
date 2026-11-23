@@ -29,11 +29,16 @@
     const val = Number(inputEl.value);
     const isUnlim = inputEl.value !== "" && val === 0;
     if (val > 0) lastPositive[kind] = val;
-    const capWrap = document.querySelector('[data-limit-cap-wrap="' + kind + '"]');
-    const unlimNote = document.querySelector('[data-limit-unlim-note="' + kind + '"]');
-    if (capWrap) capWrap.hidden = isUnlim;
-    if (unlimNote) unlimNote.hidden = !isUnlim;
+    document.querySelectorAll('[data-limit-cap-wrap="' + kind + '"]').forEach((el) => {
+      el.hidden = isUnlim;
+    });
+    document.querySelectorAll('[data-limit-unlim-note="' + kind + '"]').forEach((el) => {
+      el.hidden = !isUnlim;
+    });
     if (!isUnlim && sliderEl && val > 0) sliderEl.value = String(val);
+    document.querySelectorAll('[data-limit-switch="' + kind + '"]').forEach((sw) => {
+      sw.setAttribute("aria-checked", String(!isUnlim));
+    });
     document.querySelectorAll('[data-limit-mode="' + kind + '"]').forEach((btn) => {
       const on = btn.dataset.mode === (isUnlim ? "unlimited" : "cap");
       btn.classList.toggle("active", on);
@@ -205,6 +210,25 @@
 
     syncPresetHighlights();
   }
+
+  document.querySelectorAll("[data-limit-switch]").forEach((sw) => {
+    sw.addEventListener("click", () => {
+      const kind = sw.dataset.limitSwitch;
+      const currentlyOn = sw.getAttribute("aria-checked") === "true";
+      const inputEl = kind === "cpu" ? cpu : ram;
+      const sliderEl = kind === "cpu" ? cpuSlider : ramSlider;
+      if (currentlyOn) {
+        inputEl.value = "0";
+      } else {
+        const minVal = kind === "cpu" ? 1 : 4;
+        const maxVal = Number(inputEl.max) || (kind === "cpu" ? 64 : 256);
+        const restored = Math.min(maxVal, Math.max(minVal, Number(lastPositive[kind]) || minVal));
+        inputEl.value = String(restored);
+        if (sliderEl) sliderEl.value = String(restored);
+      }
+      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
 
   document.querySelectorAll("[data-limit-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {

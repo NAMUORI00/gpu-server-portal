@@ -30,19 +30,17 @@
 <a class="back-link" href="{{ '/labs' if section=='overview' else '/labs/'+lab.id }}">‹ {{ '연구실' if section=='overview' else lab.title }}</a>
 <section class="page-head">
   <div>
-    <div class="cockpit-head-meta">
-      <span class="lab-id-pill">{{lab.id}}</span>
-      <span class="sig-badge {{'sig-safe' if lab.writable else 'sig-idle'}}">{{ '편집 허용' if lab.writable else '조회 전용' }}</span>
-      <span class="sig-badge {{'sig-info' if current.account_layout=='shared' else 'sig-idle'}}">{{ '공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너' }}</span>
-      {% if current.users %}
-      <span class="mono-id-pill">{{current.users[0].container}}</span>
-      {% endif %}
-      {% if current.account_layout == 'shared' and lab.users %}
-      <span class="sig-badge sig-safe"><span>공통 SSH 포트</span> <strong>{{lab.users[0].port}}</strong></span>
-      {% endif %}
-    </div>
     <h1>{{lab.title}}</h1>
-    <p>{{ titles[section] }}</p>
+    <div class="vm-status-bar">
+      <span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i>실행 중</span>
+      {% if current.users %}<span class="vm-meta-item mono">{{current.users[0].container}}</span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
+      {% if current.account_layout == 'shared' and lab.users %}<span class="vm-meta-item"><span>공통 SSH 포트</span> <strong>{{lab.users[0].port}}</strong></span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
+      <span class="vm-meta-item">{{ '공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너' }}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item">{{ '편집 허용' if lab.writable else '조회 전용' }}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item">{{ titles[section] }}</span>
+    </div>
   </div>
   <div class="twin-head-actions">
     <a class="button secondary btn-sm" href="/?lab={{lab.id}}">배치도에서 열기</a>
@@ -516,9 +514,8 @@
       <div class="cockpit-card-head">
         <div>
           <h2>CPU·메모리 한도 설정</h2>
-          <p class="muted">{{ '공용 컨테이너 전체가 이 한도를 함께 사용합니다. 상한 지정 또는 제한 없음 방식을 선택하세요.' if current.account_layout == 'shared' else '대상 범위를 선택해 CPU 코어와 메모리 상한을 설정합니다.' }}</p>
+          <p class="muted">{{ '공용 컨테이너 전체가 이 한도를 함께 사용합니다. 스위치를 끄면 상한이 해제됩니다.' if current.account_layout == 'shared' else '대상 범위를 선택해 CPU 코어와 메모리 상한을 설정합니다.' }}</p>
         </div>
-        <span class="sig-badge sig-info">변경 영향 자동 판별</span>
       </div>
       {% if current.account_layout != 'shared' and (current.users|unique(attribute="container")|list|length) > 1 %}
       <label for="limit-scope">적용 범위</label>
@@ -535,59 +532,97 @@
       </div>
       {% set init_cpu = current.users[0].cpu or 0 %}
       {% set init_ram = (current.users[0].ram or 0)|int %}
-      <div class="studio-split-2col">
-        <div class="studio-control-box" data-limit-box="cpu">
-          <div class="studio-control-head">
-            <div>
-              <label for="cpu-value">CPU 한도 (코어)</label>
-              <small>서버 최대 {{data.cpu_count}} 코어</small>
+      <div class="quota-row-list">
+        <!-- Row 1: CPU Quota Enforcement -->
+        <div class="quota-row" data-limit-box="cpu">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <button type="button" role="switch" class="cloud-switch" data-limit-switch="cpu" aria-checked="{{ 'true' if init_cpu > 0 else 'false' }}" aria-label="CPU 상한 적용"><i></i></button>
+              <label for="cpu-value">CPU 상한 적용</label>
             </div>
-            <div class="limit-mode-switch" role="group" aria-label="CPU 상한 방식">
-              <button type="button" class="limit-mode-btn {{ 'active' if init_cpu > 0 else '' }}" data-limit-mode="cpu" data-mode="cap" aria-pressed="{{ 'true' if init_cpu > 0 else 'false' }}">상한 지정</button>
-              <button type="button" class="limit-mode-btn {{ 'active' if init_cpu == 0 else '' }}" data-limit-mode="cpu" data-mode="unlimited" aria-pressed="{{ 'true' if init_cpu == 0 else 'false' }}">제한 없음</button>
+            <div class="quota-row-right">
+              <div class="quota-num-group" data-limit-cap-wrap="cpu" {% if init_cpu == 0 %}hidden{% endif %}>
+                <input type="number" id="cpu-value" name="cpu" min="0" max="{{data.cpu_count}}" step="0.25" value="{{init_cpu}}" required>
+                <span class="quota-denom">/ {{data.cpu_count}} <span>코어</span></span>
+              </div>
+              <span class="quota-unlim-pill" data-limit-unlim-note="cpu" {% if init_cpu > 0 %}hidden{% endif %}>제한 없음</span>
             </div>
           </div>
-          <div class="limit-cap-wrap" data-limit-cap-wrap="cpu" {% if init_cpu == 0 %}hidden{% endif %}>
+          <div class="quota-row-controls" data-limit-cap-wrap="cpu" {% if init_cpu == 0 %}hidden{% endif %}>
+            <input type="range" min="1" max="{{data.cpu_count}}" step="1" value="{{ init_cpu if init_cpu > 0 else [16, data.cpu_count]|min }}" data-pair="cpu-value" aria-label="CPU 한도">
             <div class="preset-chip-row">
               {% for val,lbl in [(16,'16 코어'),(32,'32 코어'),(64,'64 코어'),(128,'128 코어')] %}
               <button type="button" class="chip-preset-btn" data-cpu-preset="{{val}}" {% if val > data.cpu_count %}disabled{% endif %}>{{lbl}}</button>
               {% endfor %}
             </div>
-            <div class="range-pair"><input type="range" min="1" max="{{data.cpu_count}}" step="1" value="{{ init_cpu if init_cpu > 0 else [16, data.cpu_count]|min }}" data-pair="cpu-value" aria-label="CPU 한도"><input type="number" id="cpu-value" name="cpu" min="0" max="{{data.cpu_count}}" step="0.25" value="{{init_cpu}}" required></div>
           </div>
-          <p class="limit-unlimited-note" data-limit-unlim-note="cpu" {% if init_cpu > 0 %}hidden{% endif %}>CPU 상한 없음 · 기존 상한 해제 시 컨테이너 재생성 필요</p>
         </div>
-        <div class="studio-control-box" data-limit-box="ram">
-          <div class="studio-control-head">
-            <div>
-              <label for="ram-value">메모리 한도 (GiB)</label>
-              <small>서버 전체 {{data.memory_total_gib}} GiB</small>
+
+        <!-- Row 2: Memory Hard Limit -->
+        <div class="quota-row" data-limit-box="ram">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <button type="button" role="switch" class="cloud-switch" data-limit-switch="ram" aria-checked="{{ 'true' if init_ram > 0 else 'false' }}" aria-label="메모리 상한 적용"><i></i></button>
+              <label for="ram-value">메모리 상한 적용</label>
             </div>
-            <div class="limit-mode-switch" role="group" aria-label="메모리 상한 방식">
-              <button type="button" class="limit-mode-btn {{ 'active' if init_ram > 0 else '' }}" data-limit-mode="ram" data-mode="cap" aria-pressed="{{ 'true' if init_ram > 0 else 'false' }}">상한 지정</button>
-              <button type="button" class="limit-mode-btn {{ 'active' if init_ram == 0 else '' }}" data-limit-mode="ram" data-mode="unlimited" aria-pressed="{{ 'true' if init_ram == 0 else 'false' }}">제한 없음</button>
+            <div class="quota-row-right">
+              <div class="quota-num-group" data-limit-cap-wrap="ram" {% if init_ram == 0 %}hidden{% endif %}>
+                <input type="number" id="ram-value" name="ram" min="0" max="{{data.memory_total_gib}}" value="{{init_ram}}" required>
+                <span class="quota-denom">/ {{data.memory_total_gib}} GiB</span>
+              </div>
+              <span class="quota-unlim-pill" data-limit-unlim-note="ram" {% if init_ram > 0 %}hidden{% endif %}>제한 없음</span>
             </div>
           </div>
-          <div class="limit-cap-wrap" data-limit-cap-wrap="ram" {% if init_ram == 0 %}hidden{% endif %}>
+          <div class="quota-row-controls" data-limit-cap-wrap="ram" {% if init_ram == 0 %}hidden{% endif %}>
+            <input type="range" min="4" max="{{data.memory_total_gib}}" step="4" value="{{ init_ram if init_ram > 0 else [64, data.memory_total_gib]|min }}" data-pair="ram-value" aria-label="메모리 한도">
             <div class="preset-chip-row">
               {% for val,lbl in [(64,'64 GiB'),(128,'128 GiB'),(256,'256 GiB'),(512,'512 GiB')] %}
               <button type="button" class="chip-preset-btn" data-ram-preset="{{val}}" {% if val > data.memory_total_gib %}disabled{% endif %}>{{lbl}}</button>
               {% endfor %}
             </div>
-            <div class="range-pair"><input type="range" min="4" max="{{data.memory_total_gib}}" step="4" value="{{ init_ram if init_ram > 0 else [64, data.memory_total_gib]|min }}" data-pair="ram-value" aria-label="메모리 한도"><input type="number" id="ram-value" name="ram" min="0" max="{{data.memory_total_gib}}" value="{{init_ram}}" required></div>
           </div>
-          <p class="limit-unlimited-note" data-limit-unlim-note="ram" {% if init_ram > 0 %}hidden{% endif %}>메모리 상한 없음 · 기존 상한 해제 시 컨테이너 재생성 필요</p>
+        </div>
+
+        <!-- Row 3: GPU Device Isolation (Context Row) -->
+        <div class="quota-row is-readonly">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <span class="cloud-switch-static" aria-hidden="true"><i></i></span>
+              <strong>GPU 장치 격리</strong>
+            </div>
+            <div class="quota-row-right">
+              <span class="quota-spec-chip">{{ns.lab_gpu_cnt}}× {{ data.gpus[0].name if data.gpus else 'GPU' }} (GPU {{lab_idxs|join(', ')}})</span>
+              <a class="quota-link" href="/labs/{{lab.id}}/gpu">변경 ›</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 4: Shared Storage Cap (Context Row) -->
+        <div class="quota-row is-readonly">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <span class="cloud-switch-static" aria-hidden="true"><i></i></span>
+              <strong>공유 디스크 용량</strong>
+            </div>
+            <div class="quota-row-right">
+              <span class="quota-spec-chip">{{lab.used_gb}} / {{lab.storage_gb}} GB</span>
+              <a class="quota-link" href="/labs/{{lab.id}}/storage">확장 ›</a>
+            </div>
+          </div>
         </div>
       </div>
+
       <div id="resource-preview" class="impact-preview-banner is-idle" role="status" aria-live="polite">
         <div class="impact-preview-head">
-          <strong id="resource-preview-title">현재 설정과 동일합니다</strong>
+          <strong id="resource-preview-title">현재 한도와 동일</strong>
           <span id="resource-preview-badge" class="sig-badge sig-idle">변경 없음</span>
         </div>
         <p id="resource-preview-desc" class="muted"></p>
         <div id="resource-preview-target" class="impact-preview-target"></div>
       </div>
-      <button {% if not lab.writable %}disabled{% endif %}>한도 변경 적용</button>
+      <div class="quota-submit-row">
+        <button {% if not lab.writable %}disabled{% endif %}>한도 변경 적용</button>
+      </div>
     </form>
   </div>
 </div>

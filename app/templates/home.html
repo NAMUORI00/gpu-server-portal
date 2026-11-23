@@ -3,51 +3,48 @@
 {% block topbar_tools %}<button type="button" class="secondary help-toggle-btn" data-help-toggle aria-expanded="false"><span>?</span><span>화면 도움말</span></button>{% endblock %}
 {% block help_banner %}
 <div id="help-banner" class="help-banner" hidden>
-  <p><strong>빠른 안내:</strong> <span>1) 미배정 GPU의 + 배정을 누르거나 연결 단자를 끌어 연구실에 배정하세요. 2) 연구실 카드를 누르면 오른쪽에 관리 창이 열리며, 다른 연구실도 바로 눌러 비교할 수 있습니다.</span></p>
+  <p><strong>빠른 안내:</strong> <span>1) 왼쪽 GPU 슬롯의 + 배정을 누르고 오른쪽 연구실에서 연결 버튼을 선택해 배정하세요. 2) 연구실 행을 누르면 오른쪽에 상세 관리 패널이 열립니다.</span></p>
   <button type="button" class="secondary btn-sm" data-help-close>닫기</button>
 </div>
 {% endblock %}
 {% block content %}
 <section class="page-head">
   <div>
-    <p class="eyebrow">ORVIA</p>
-    <h1>서버 현황</h1>
+    <div class="vm-title-row">
+      <h1>서버 현황</h1>
+      <span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i><span id="twin-sync">실시간 동기화</span> <small id="twin-time">{{data.updated}}</small></span>
+    </div>
+    <p class="vm-sub-meta"><span>{{ data.gpus[0].name if data.gpus else 'GPU Server' }}</span> · <span>{{data.cpu_count}} 스레드</span> · <span>{{data.memory_total_gib}} GiB RAM</span></p>
   </div>
   <div class="twin-head-actions">
-    <div class="sync-pill"><span class="dot" aria-hidden="true"></span><span id="twin-sync">실시간 동기화</span><small id="twin-time">{{data.updated}}</small></div>
-    <a class="button" href="/labs/add" id="twin-open-create">연구실 추가</a>
+    <button type="button" class="secondary btn-sm" data-quick-task="add-account">계정 추가</button>
+    <button type="button" class="secondary btn-sm" data-quick-task="assign-gpu">GPU 배정</button>
+    <a class="button btn-sm" href="/labs/add" id="twin-open-create">+ 연구실 추가</a>
   </div>
 </section>
 
-<div class="twin-metrics-v2">
-  <div class="kpi-chip">
-    <span>연구실</span>
+<section class="kpi-strip-5" aria-label="서버 주요 지표">
+  <div class="kpi-tile">
     <strong id="twin-labs">{{data.labs|length}}</strong>
+    <span>연구실</span>
   </div>
-  <div class="kpi-chip">
-    <span>계정</span>
-    <div><strong id="twin-users">{{data.labs|map(attribute='users')|map('length')|sum}}</strong><small id="twin-users-live"></small></div>
+  <div class="kpi-tile">
+    <strong id="twin-users">{{data.labs|map(attribute='users')|map('length')|sum}}</strong>
+    <span><span>계정</span> <small id="twin-users-live"></small></span>
   </div>
-  <div class="kpi-chip">
+  <div class="kpi-tile">
+    <strong id="twin-free" class="kpi-accent">—</strong>
     <span>미배정 GPU</span>
-    <div><strong id="twin-free" class="kpi-teal">—</strong><small>/ {{data.gpus|length}} GPU</small></div>
   </div>
-  <div class="kpi-chip kpi-wide">
-    <div><span>연구실 디스크</span><strong id="twin-storage-text">—</strong></div>
-    <div class="kpi-divider" aria-hidden="true"></div>
-    <div><span>시스템 메모리</span><strong id="twin-memory-text">{{data.memory_used_gib}} / {{data.memory_total_gib}} GiB</strong></div>
+  <div class="kpi-tile">
+    <strong id="twin-storage-text">—</strong>
+    <span>연구실 디스크</span>
   </div>
-</div>
-
-<div class="quick-tasks-bar" role="region" aria-label="빠른 작업">
-  <span class="quick-tasks-label">빠른 작업</span>
-  <div class="quick-tasks-actions">
-    <button type="button" class="quick-task-pill" data-quick-task="add-account">계정 추가</button>
-    <button type="button" class="quick-task-pill" data-quick-task="assign-gpu">GPU 배정</button>
-    <button type="button" class="quick-task-pill" data-quick-task="grow-disk">디스크 확장</button>
-    <a class="quick-task-pill" href="/manual">접속 안내서</a>
+  <div class="kpi-tile">
+    <strong id="twin-memory-text">{{data.memory_used_gib}} / {{data.memory_total_gib}} GiB</strong>
+    <span>시스템 메모리</span>
   </div>
-</div>
+</section>
 
 <section class="twin-workspace" id="twin"
   data-state='{{data|tojson}}'
@@ -55,53 +52,54 @@
   data-csrf="{{session.csrf}}"
   data-access-host="{{access_host}}"
   data-storage-max="{{provision_info.storage_max_gb or catalog.storage_limit or 1000}}">
-  <div class="twin-map" id="twin-map">
-    <div class="twin-map-head">
-      <div class="twin-map-title">
-        <h2>자원 배치도</h2>
-        <span class="map-legend-inline">GPU 슬롯을 누르거나 + 배정으로 연구실에 연결하세요</span>
-        <button type="button" class="glossary-btn" data-glossary-key="shared_container" aria-label="공용 컨테이너 용어 안내">?</button>
-      </div>
-      <div class="map-tools">
-        <button id="twin-reset" type="button" class="secondary btn-sm">전체 연결 보기</button>
-      </div>
-    </div>
-
+  <div class="cloud-console-stage" id="twin-map">
     <div id="twin-pending-bar" class="pending-wire-bar" hidden>
       <span id="twin-pending-label"></span>
       <button type="button" id="twin-pending-clear" class="pending-btn-muted">취소</button>
       <button type="button" id="twin-pending-apply" class="pending-btn-teal" hidden>배정 화면 열기</button>
     </div>
 
-    <svg class="twin-wires" id="twin-wires" aria-hidden="true"></svg>
-
-    <div class="twin-stage-grid">
-      <div class="host-card-25d">
-        <div class="host-head">
-          <div>
-            <span class="host-eyebrow">HOST SERVER</span>
-            <h3>{{ data.gpus[0].name if data.gpus else 'GPU Server' }}</h3>
-          </div>
-          <span class="sig-badge sig-idle">{{data.gpus|length}} Slots</span>
-        </div>
-        <div class="host-model-wrap">
-          <svg class="chassis-svg" id="twin-chassis" viewBox="0 0 250 76" fill="none" role="img" aria-label="NVIDIA H200 GPU 슬롯"></svg>
-          <div class="chassis-hint">
-            <span>번호 슬롯 클릭 시 상세·배정</span>
+    <div class="cloud-console-grid">
+      <!-- Left: Commercial VM Rack Table (NVIDIA H200 8-GPU) -->
+      <section class="cloud-panel" aria-label="GPU 슬롯 현황">
+        <div class="cloud-panel-head">
+          <div class="cloud-panel-title">
+            <h2>{{ data.gpus[0].name if data.gpus else 'GPU Server' }} ({{data.gpus|length}}-GPU)</h2>
             <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
           </div>
+          <span class="cloud-panel-meta">{{data.gpus|length}} Slots</span>
         </div>
-        <div id="twin-gpus" class="gpu-slot-list"></div>
-        <div class="host-specs">
-          <div><span>CPU 스레드</span><strong>{{data.cpu_count}}</strong></div>
-          <div><span>시스템 메모리</span><strong id="twin-host-ram">{{data.memory_used_gib}} / {{data.memory_total_gib}} GiB</strong></div>
+        <div class="rack-table-head" aria-hidden="true">
+          <span>슬롯</span>
+          <span>상태</span>
+          <span>GPU 메모리 · 연산</span>
+          <span class="is-right">배정 연구실</span>
         </div>
-      </div>
+        <div id="twin-gpus" class="rack-table-body"></div>
+      </section>
 
-      <div class="twin-laboratories" id="twin-laboratories"></div>
+      <!-- Right: University Labs Allocation Table -->
+      <section class="cloud-panel" aria-label="연구실 자원 배정">
+        <div class="cloud-panel-head">
+          <div class="cloud-panel-title">
+            <h2>연구실 자원 배정</h2>
+            <button type="button" class="glossary-btn" data-glossary-key="shared_container" aria-label="공용 컨테이너 용어 안내">?</button>
+          </div>
+          <div class="map-tools">
+            <button id="twin-reset" type="button" class="secondary btn-sm" hidden>패널 접기</button>
+          </div>
+        </div>
+        <div class="alloc-table-head" aria-hidden="true">
+          <span>연구실</span>
+          <span>계정</span>
+          <span>GPU</span>
+          <span>디스크</span>
+          <span>상태</span>
+          <span class="is-right">관리</span>
+        </div>
+        <div id="twin-laboratories" class="alloc-table-body"></div>
+      </section>
     </div>
-
-    <p class="twin-map-caption">미배정 GPU는 + 배정 버튼 또는 연결 단자를 끌어 연구실에 연결할 수 있습니다.</p>
   </div>
 
   <aside class="twin-detail" id="twin-panel" aria-label="선택 상세" hidden></aside>
