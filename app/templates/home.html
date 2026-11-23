@@ -39,6 +39,16 @@
   </div>
 </div>
 
+<div class="quick-tasks-bar" role="region" aria-label="빠른 작업">
+  <span class="quick-tasks-label">빠른 작업</span>
+  <div class="quick-tasks-actions">
+    <button type="button" class="quick-task-pill" data-quick-task="add-account">계정 추가</button>
+    <button type="button" class="quick-task-pill" data-quick-task="assign-gpu">GPU 배정</button>
+    <button type="button" class="quick-task-pill" data-quick-task="grow-disk">디스크 확장</button>
+    <a class="quick-task-pill" href="/manual">접속 안내서</a>
+  </div>
+</div>
+
 <section class="twin-workspace" id="twin"
   data-state='{{data|tojson}}'
   data-catalog='{{catalog|tojson}}'
@@ -49,7 +59,8 @@
     <div class="twin-map-head">
       <div class="twin-map-title">
         <h2>자원 배치도</h2>
-        <span class="map-legend-inline">왼쪽 GPU와 오른쪽 연구실이 1:1 병렬 레인으로 연결됩니다</span>
+        <span class="map-legend-inline">GPU 슬롯을 누르거나 + 배정으로 연구실에 연결하세요</span>
+        <button type="button" class="glossary-btn" data-glossary-key="shared_container" aria-label="공용 컨테이너 용어 안내">?</button>
       </div>
       <div class="map-tools">
         <button id="twin-reset" type="button" class="secondary btn-sm">전체 연결 보기</button>
@@ -71,10 +82,14 @@
             <span class="host-eyebrow">HOST SERVER</span>
             <h3>{{ data.gpus[0].name if data.gpus else 'GPU Server' }}</h3>
           </div>
-          <span class="badge running">정상</span>
+          <span class="sig-badge sig-idle">{{data.gpus|length}} Slots</span>
         </div>
         <div class="host-model-wrap">
-          <img class="host-model-svg" src="/static/models/dgx-h200.svg" alt="">
+          <svg class="chassis-svg" id="twin-chassis" viewBox="0 0 250 76" fill="none" role="img" aria-label="NVIDIA H200 GPU 슬롯"></svg>
+          <div class="chassis-hint">
+            <span>번호 슬롯 클릭 시 상세·배정</span>
+            <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
+          </div>
         </div>
         <div id="twin-gpus" class="gpu-slot-list"></div>
         <div class="host-specs">

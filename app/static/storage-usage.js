@@ -5,7 +5,7 @@
     t = (s) => messages[s] || s,
     V = window.OrviaViz;
   const el = (id) => document.getElementById(id),
-    colors = ["#218878", "#5b88bd", "#9872b4", "#cb984d", "#699a9e", "#b36c80"];
+    colors = ["var(--lab-0)", "var(--lab-1)", "var(--lab-2)", "var(--lab-3)", "var(--lab-4)", "var(--lab-5)"];
   const size = (n) =>
     n >= 1e12
       ? (n / 1e12).toFixed(2) + " TB"
@@ -72,7 +72,7 @@
         cy: 90,
         r: 65,
         fill: "none",
-        stroke: "#e7eef0",
+        stroke: "var(--track-bg)",
         "stroke-width": 15,
       }),
     );
@@ -81,7 +81,7 @@
       cy: 90,
       r: 65,
       fill: "none",
-      stroke: ratio >= 0.9 ? "#cb984d" : colors[0],
+      stroke: ratio >= 0.9 ? "var(--warn-fg)" : colors[0],
       "stroke-width": 15,
       "stroke-dasharray": ratio * 408.4 + " 408.4",
       transform: "rotate(-90 90 90)",
@@ -92,7 +92,7 @@
       x: 90,
       y: 95,
       "text-anchor": "middle",
-      fill: "#31505a",
+      fill: "var(--ink)",
       "font-size": 16,
     });
     caption.textContent = t(ratio >= 0.9 ? "용량 확인" : "사용 공간");
@@ -116,7 +116,7 @@
         y: 0,
         width: 1000,
         height: 100,
-        fill: "#e7eef0",
+        fill: "var(--track-bg)",
         rx: 8,
       }),
     );
@@ -181,7 +181,7 @@
       y: 0,
       width: Math.min(1000 - x, (other / Math.max(1, d.used)) * 1000),
       height: 100,
-      fill: "#9baab6",
+      fill: "var(--muted)",
       tabindex: 0,
       "aria-label": otherLabel,
     });
@@ -237,7 +237,7 @@
           y: 0,
           width: 500,
           height: 12,
-          fill: "#edf2f5",
+          fill: "var(--track-bg)",
           rx: 6,
         }),
         V.svg("rect", {

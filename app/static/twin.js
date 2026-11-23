@@ -16,6 +16,7 @@
   let assigningGpu = null;
   let stagedGpu = null; // { gpu: number, labId: string }
   let dragging = null; // { gpu, x, y, targetLabId }
+  let autoOpenAddAccount = false;
   let busy = false;
   let timer = null;
   let retry = 5000;
@@ -62,9 +63,15 @@
   const indices = (lab) => (lab.gpu_indices && lab.gpu_indices.length ? lab.gpu_indices : [Number(lab.gpu)]).map(Number);
   const owners = (gpuIdx) => data.labs.filter((l) => indices(l).includes(Number(gpuIdx)));
   const catalogLab = (labId) => (catalog.labs || []).find((l) => l.id === labId) || null;
+  const cssVar = (name) =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const accentClass = (labId) => {
     const i = data.labs.findIndex((l) => l.id === labId);
     return "lab-accent-" + (i >= 0 ? i % 6 : 0);
+  };
+  const labColor = (labId) => {
+    const i = data.labs.findIndex((l) => l.id === labId);
+    return cssVar("--lab-" + (i >= 0 ? i % 6 : 0)) || "#2f786c";
   };
   const capGb = (gb) => {
     const v = Number(gb || 0);
@@ -195,6 +202,84 @@
     document.getElementById("twin-time").textContent = data.updated;
   }
 
+  function renderChassis() {
+    const svg = document.getElementById("twin-chassis");
+    if (!svg) return;
+    const gpus = [...(data.gpus || [])].sort((a, b) => a.index - b.index);
+    const n = Math.max(1, gpus.length);
+    const gap = 4.5;
+    const innerW = 234;
+    const w = (innerW - gap * (n - 1)) / n;
+    const focusLabId = hoveredLabId || (mode === "lab" ? activeLabId : null);
+    const emptyFill = cssVar("--chassis-bay-empty") || "#2a313b";
+    const emptyStroke = cssVar("--chassis-bay-stroke") || "#404956";
+    const activeStroke = cssVar("--chassis-bay-active-stroke") || "#e6edf3";
+    const assignStroke = cssVar("--accent-text") || "#58a6ff";
+
+    const els = [
+      svgNode("rect", {
+        x: 2, y: 3, width: 246, height: 70, rx: 6,
+        fill: "var(--chassis-bg)", stroke: "var(--chassis-stroke)",
+      }),
+      svgNode("rect", { x: 8, y: 8, width: 234, height: 12, rx: 3, fill: "var(--chassis-bar)" }),
+      svgNode("circle", { cx: 16, cy: 14, r: 2.2, fill: "#4ac26b" }),
+      svgNode("circle", { cx: 24, cy: 14, r: 1.8, fill: "#58a6ff" }),
+    ];
+
+    gpus.forEach((g, idx) => {
+      const effOwner =
+        stagedGpu && stagedGpu.gpu === g.index
+          ? data.labs.find((l) => l.id === stagedGpu.labId) || owners(g.index)[0] || null
+          : owners(g.index)[0] || null;
+      const isFocus = effOwner && (!focusLabId || effOwner.id === focusLabId);
+      const x = 8 + idx * (w + gap);
+      const rect = svgNode("rect", {
+        x: x.toFixed(1),
+        y: 24,
+        width: w.toFixed(1),
+        height: 42,
+        rx: 3,
+        fill: effOwner ? labColor(effOwner.id) : emptyFill,
+        "fill-opacity": effOwner ? (isFocus ? "0.82" : "0.28") : "1",
+        stroke: assigningGpu === g.index ? assignStroke : effOwner ? activeStroke : emptyStroke,
+        "stroke-width": assigningGpu === g.index ? "2" : "1",
+        class: "chassis-bay",
+      });
+      const hit = svgNode("g", {
+        class: "chassis-bay-btn",
+        role: "button",
+        tabindex: "0",
+        "aria-label": "GPU " + g.index,
+      });
+      const label = svgNode("text", {
+        x: (x + w / 2).toFixed(1),
+        y: 49,
+        "text-anchor": "middle",
+        fill: "#f4f7f9",
+        "font-size": n > 8 ? "9.5" : "10.5",
+        "font-weight": "700",
+      });
+      label.textContent = String(g.index);
+      hit.append(rect, label);
+      hit.addEventListener("click", () => {
+        if (effOwner) {
+          openLab(effOwner.id, "resources");
+        } else {
+          assigningGpu = assigningGpu === g.index ? null : g.index;
+          renderStage();
+        }
+      });
+      hit.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          hit.click();
+        }
+      });
+      els.push(hit);
+    });
+    svg.replaceChildren(...els);
+  }
+
   function renderStage() {
     root.classList.toggle("is-split", mode !== null);
     const mapEl = document.getElementById("twin-map");
@@ -204,6 +289,7 @@
       resetBtn.textContent = mode !== null ? t("패널 접기 · 넓게 보기") : t("전체 연결 보기");
     }
     renderMetrics();
+    renderChassis();
 
     const pendingBar = document.getElementById("twin-pending-bar");
     const pendingApply = document.getElementById("twin-pending-apply");
@@ -295,13 +381,13 @@
       const metaCol = document.createElement("div");
       metaCol.append(
         rawEl("strong", "GPU " + gpu.index),
-        rawEl("span", vramGb(gpu.used, gpu.total), "gpu-row-sub"),
+        rawEl("span", t("메모리") + " " + vramGb(gpu.used, gpu.total), "gpu-row-sub"),
       );
       left.append(el("span", null, "gpu-dot"), metaCol);
       row.append(left);
 
       if (assigned) {
-        row.append(rawEl("span", gpu.util + "%", "gpu-util-val"));
+        row.append(rawEl("span", t("연산") + " " + gpu.util + "%", "gpu-util-val"));
       } else {
         const assignBtn = el(
           "button",
@@ -395,12 +481,6 @@
       card.append(leftPin);
 
       const top = el("div", null, "lab-node-top");
-      const img = document.createElement("img");
-      img.className = "lab-model-svg";
-      img.src = "/static/models/laboratory.svg";
-      img.alt = "";
-      img.setAttribute("aria-hidden", "true");
-
       const meta = el("div", null, "lab-node-meta");
       const titleRow = el("div", null, "lab-node-title-row");
       const titleGrp = el("div", null, "lab-node-title-group");
@@ -410,31 +490,24 @@
       const utilBadge = el(
         "span",
         util > 0 ? t("연산 중") + " " + util + "%" : "대기 중",
-        "lab-util-badge" + (util > 0 ? " active" : ""),
+        "lab-util-badge" + (util >= 80 ? " is-high" : ""),
       );
       if (util > 0) utilBadge.textContent = t("연산 중") + " " + util + "%";
       titleRow.append(titleGrp, utilBadge);
 
       const idxs = indices(lab);
-      const archLabel = isShared
-        ? t("공용 컨테이너") + (commonPort ? " · " + t("포트") + " " + commonPort : "")
-        : t("개별 컨테이너") + " · " + lab.users.length;
-      const archChip = rawEl("span", archLabel, "lab-node-arch" + (isShared ? "" : " is-separate"));
-      const sub = rawEl(
-        "p",
-        "GPU " + idxs.join(", ") + " · " + capGb(lab.storage_gb),
-        "lab-node-sub",
-      );
-      meta.append(titleRow, archChip, sub);
-      top.append(img, meta);
-
-      const storageWrap = el("div", null, "lab-storage-wrap");
       const pct = Math.min(
         100,
         Math.max(0, Math.round((Number(lab.used_gb || 0) / Math.max(1, Number(lab.storage_gb || 1))) * 100)),
       );
-      const sMeta = el("div", null, "lab-storage-meta");
-      sMeta.append(el("span", "연구실 디스크"), rawEl("span", capUsage(lab.used_gb) + " / " + capGb(lab.storage_gb) + " (" + pct + "%)"));
+      const subRow = el("div", null, "lab-lane-mid");
+      subRow.append(
+        rawEl(
+          "span",
+          t("디스크") + " " + capUsage(lab.used_gb) + " / " + capGb(lab.storage_gb) + " (" + pct + "%)",
+          "lab-node-sub",
+        ),
+      );
       const barSvg = svgNode("svg", {
         viewBox: "0 0 100 6",
         preserveAspectRatio: "none",
@@ -442,10 +515,25 @@
         "aria-hidden": "true",
       });
       barSvg.append(
-        svgNode("rect", { x: 0, y: 0, width: 100, height: 6, rx: 3, fill: "#e6eef2" }),
+        svgNode("rect", { x: 0, y: 0, width: 100, height: 6, rx: 3, fill: "var(--track-bg)" }),
         svgNode("rect", { x: 0, y: 0, width: pct, height: 6, rx: 3, class: "lab-storage-fill" }),
       );
-      storageWrap.append(sMeta, barSvg);
+      subRow.append(barSvg);
+
+      const chipsRow = el("div", null, "lab-chip-strip");
+      const gpuPill = el("span", null, "gpu-color-pill");
+      gpuPill.append(el("span", null, "gpu-dot"), rawEl("span", "GPU " + idxs.join(", ")));
+      const archLabel = isShared
+        ? t("공용 컨테이너") + (commonPort ? " · " + t("포트") + " " + commonPort : "")
+        : t("개별 컨테이너") + " · " + lab.users.length;
+      const archChip = rawEl("span", archLabel, "lab-node-arch" + (isShared ? "" : " is-separate"));
+      archChip.title = isShared
+        ? t("실행환경은 공유하지만 개인 폴더(/home)는 계정별로 격리 보호됩니다.")
+        : t("계정마다 독립된 컨테이너와 SSH 포트를 사용합니다.");
+      chipsRow.append(gpuPill, archChip);
+
+      meta.append(titleRow, subRow, chipsRow);
+      top.append(meta);
 
       const foot = el("div", null, "lab-node-foot");
       const accBtn = rawEl("button", t("계정") + " " + lab.users.length, "lab-quick-btn");
@@ -469,7 +557,7 @@
       });
       foot.append(accBtn, resBtn, docBtn);
 
-      card.append(top, storageWrap, foot);
+      card.append(top, foot);
       if (assigningGpu !== null && lab.writable) {
         const assignTargetBtn = rawEl(
           "button",
@@ -510,12 +598,16 @@
     const createCard = document.createElement("button");
     createCard.type = "button";
     createCard.className = "lab-create-node";
-    createCard.append(
+    const createLeft = el("span", null, "lab-create-left");
+    createLeft.append(
       rawEl("span", "+", "lab-create-plus"),
       assigningGpu !== null
         ? rawEl("strong", "GPU " + assigningGpu + " · " + t("새 연구실 추가"))
         : el("strong", "연구실 추가"),
-      rawEl("span", t("미배정 GPU") + " " + freeCount + " " + t("사용 가능")),
+    );
+    createCard.append(
+      createLeft,
+      rawEl("span", t("여유 GPU") + " " + freeCount, "sig-badge sig-idle"),
     );
     createCard.addEventListener("click", () => openCreate(assigningGpu));
     labFragments.push(createCard);
@@ -536,6 +628,7 @@
         (stagedGpu && stagedGpu.gpu === idx && stagedGpu.labId === focusLabId);
       row.classList.toggle("dimmed", Boolean(focusLabId && !ownerMatch));
     });
+    renderChassis();
     drawWires();
   }
 
@@ -586,7 +679,12 @@
     const canvas = document.getElementById("twin-map");
     const svg = document.getElementById("twin-wires");
     if (!canvas || !svg) return;
+    if (getComputedStyle(svg).display === "none") {
+      svg.replaceChildren();
+      return;
+    }
     const r = canvas.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
     svg.setAttribute("viewBox", "0 0 " + r.width + " " + r.height);
     const focusLabId = hoveredLabId || (mode === "lab" ? activeLabId : null);
     const paths = [];
@@ -846,12 +944,13 @@
     toolbar.append(search, toggleAdd);
     body.append(toolbar);
     if (cat?.account_backend === "native_etc") {
-      body.append(el("p", "비밀번호 변경: 내부 passwd · 관리자 대시보드", "safe-edit"));
+      body.append(el("p", "비밀번호는 이 대시보드 또는 서버 접속 후 직접 변경할 수 있습니다.", "safe-edit"));
     }
 
     // Collapsible Create Account Form (real /hot-action submit)
     const addBox = el("div", null, "panel-section-card soft");
-    addBox.hidden = true;
+    addBox.hidden = !autoOpenAddAccount;
+    autoOpenAddAccount = false;
     const addHead = el("div", null, "panel-card-head");
     addHead.append(el("strong", "새 계정 생성"), makeSignalBadge(true, "무중단 · 즉시 적용"));
     addBox.append(addHead);
@@ -1697,6 +1796,34 @@
     if (stagedGpu) openLab(stagedGpu.labId, "resources", true);
   });
 
+  document.querySelectorAll("[data-quick-task]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const task = btn.dataset.quickTask;
+      const targetLab =
+        (activeLabId && data.labs.find((l) => l.id === activeLabId)) ||
+        data.labs.find((l) => l.writable) ||
+        data.labs[0];
+      if (task === "assign-gpu") {
+        const free = data.gpus.find((g) => !owners(g.index).length);
+        if (!free) {
+          window.orviaToast?.("현재 미배정 여유 GPU가 없습니다.");
+          return;
+        }
+        assigningGpu = free.index;
+        renderStage();
+        document.getElementById("twin-pending-bar")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } else if (task === "add-account" && targetLab) {
+        autoOpenAddAccount = true;
+        openLab(targetLab.id, "accounts");
+        document.querySelector("#twin-panel input[name='new_user']")?.focus();
+      } else if (task === "grow-disk" && targetLab) {
+        openLab(targetLab.id, "resources");
+        const stInput = document.querySelector("#twin-panel input[name='size_gb']");
+        stInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
     if (assigningGpu !== null) {
@@ -1710,6 +1837,10 @@
   new ResizeObserver(() => requestAnimationFrame(drawWires)).observe(
     document.getElementById("twin-map"),
   );
+  window.addEventListener("orvia:themechange", () => {
+    renderChassis();
+    requestAnimationFrame(drawWires);
+  });
   document.addEventListener("visibilitychange", () => {
     clearTimeout(timer);
     if (!document.hidden) sync();

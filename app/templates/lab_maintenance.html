@@ -22,7 +22,10 @@
       </div>
       <button {% if not lab.writable %}disabled{% endif %}>이름 변경</button>
     </div>
-    <p class="muted"><span>Docker 시작 호스트네임</span>: <code>{{u.hostname}}</code> · 시작 호스트네임 변경은 환경 재생성이 필요합니다.</p>
+    <details class="advanced-inline-note">
+      <summary>고급 · 내부 호스트네임 정보</summary>
+      <p class="muted"><span>Docker 시작 호스트네임</span>: <code>{{u.hostname}}</code> · 시작 호스트네임 변경은 환경 재생성이 필요합니다.</p>
+    </details>
   </form>
   {% endfor %}
 </section>
@@ -31,11 +34,14 @@
   <section class="card card-pad">
     <div>
       <div class="cockpit-card-head">
-        <h2>연구실 재시작</h2>
+        <h2>컨테이너 재시작</h2>
         <span class="sig-badge sig-warn">{{lab.users|length}} · 사용자</span>
       </div>
-      <p>연구실 전체의 접속과 실행 작업이 종료됩니다. 계정과 저장 파일은 유지됩니다.</p>
-      <p class="safe-edit">GPU 사용 중에는 실행하지 않습니다. 적용 직전에 사용 상태를 다시 확인합니다.</p>
+      <dl class="ops-spec-dl">
+        <div><dt>동작</dt><dd>SSH 접속·실행 프로세스 종료 후 재시작</dd></div>
+        <div><dt>파일 보존</dt><dd>개인 폴더(/home)·설치 패키지 유지</dd></div>
+        <div><dt>안전 조건</dt><dd>GPU 연산 중이면 자동 중단</dd></div>
+      </dl>
     </div>
     {% if current.users %}
     <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="연구실 전체 재시작" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-review="연구실 전체의 SSH 접속과 CPU 작업이 종료됩니다. GPU 사용 중이면 재시작하지 않습니다. 계정과 영구 저장 자료는 유지됩니다." data-submit-label="경고 확인 후 재시작">
@@ -46,7 +52,7 @@
       <input type="hidden" name="ack_downtime" value="yes">
       <input type="hidden" name="user" value="{{current.users[0].name}}">
       <input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
-      <button class="danger" {% if not lab.writable %}disabled{% endif %}>연구실 재시작</button>
+      <button class="btn-warn" {% if not lab.writable %}disabled{% endif %}>연구실 재시작</button>
     </form>
     {% endif %}
   </section>
@@ -54,10 +60,14 @@
   <section class="card card-pad">
     <div>
       <div class="cockpit-card-head">
-        <h2>고급 복구 · 환경 재생성</h2>
-        <span class="sig-badge sig-warn">롤백 보관</span>
+        <h2>환경 재생성</h2>
+        <span class="sig-badge sig-crit">복구본 보관</span>
       </div>
-      <p>현재 개발환경과 저장 연결로 컨테이너를 재생성합니다. 이전 컨테이너는 복구용으로 보관됩니다.</p>
+      <dl class="ops-spec-dl">
+        <div><dt>동작</dt><dd>현재 이미지로 컨테이너 초기화 후 재생성</dd></div>
+        <div><dt>파일 보존</dt><dd>개인 폴더(/home) 유지 · 시스템 패키지 초기화</dd></div>
+        <div><dt>복구 보관</dt><dd>이전 컨테이너 정지 보관</dd></div>
+      </dl>
     </div>
     {% for u in current.users|unique(attribute='container') %}
     <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="환경 재생성" data-affected-accounts="{{current.users|selectattr('container','equalto',u.container)|map(attribute='name')|join(', ')}}" data-submit-label="경고 확인 후 재생성" data-review="이 컨테이너를 사용하는 모든 계정의 접속과 실행 작업이 종료됩니다. 현재 이미지와 저장 연결은 유지하며 이전 환경은 복구용으로 보관합니다.">

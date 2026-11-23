@@ -20,7 +20,7 @@
             ? (n / 1e6).toFixed(1) + " MB"
             : (n / 1024).toFixed(1) + " KiB";
   const mibToGb = (mib) => (mib == null ? "N/A" : (mib / 1024).toFixed(1) + " GB");
-  const colors = ["#218878", "#5b88bd", "#9872b4", "#cb984d"];
+  const colors = ["var(--lab-0)", "var(--lab-1)", "var(--lab-2)", "var(--lab-3)"];
   let selectedLab = null;
   let data,
     timer,
@@ -250,17 +250,17 @@
     addCell(
       "서버 여유 GPU",
       freeGpus.length + " / " + d.gpus.length,
-      "(" + freeVramGb.toFixed(0) + " GB " + t("미배정 할당 가능") + ")",
+      "(" + t("여유") + " " + freeVramGb.toFixed(0) + " GB " + t("할당 가능") + ")",
     );
     addCell(
-      "서버 여유 CPU",
-      freeCpu.toFixed(1) + " / " + totalCpu + " " + t("코어"),
-      "(" + (100 - cpuUtil).toFixed(1) + "%)",
+      "서버 CPU 사용 중",
+      cpuUtil.toFixed(1) + "%",
+      "(" + t("여유") + " " + freeCpu.toFixed(1) + " / " + totalCpu + " " + t("코어") + ")",
     );
     addCell(
-      "서버 여유 RAM",
-      memFree.toFixed(0) + " / " + memTotal.toFixed(0) + " GiB",
-      memTotal > 0 ? "(" + ((memFree / memTotal) * 100).toFixed(1) + "%)" : "",
+      "서버 메모리 사용 중",
+      (memTotal > 0 ? ((memUsed / memTotal) * 100).toFixed(1) : "0.0") + "%",
+      "(" + t("여유") + " " + memFree.toFixed(0) + " / " + memTotal.toFixed(0) + " GiB)",
     );
     if (hs.pool_total_bytes) {
       addCell(
@@ -339,10 +339,10 @@
         const smPct = g.util ?? 0;
         const vramPct = g.total ? ((g.used || 0) / g.total) * 100 : 0;
         const smRow = node("div", "", "gpu-tile-row");
-        smRow.append(node("span", "SM"), node("strong", (g.util ?? "N/A") + "%"));
+        smRow.append(node("span", t("계산 부하")), node("strong", (g.util ?? "N/A") + "%"));
         const vRow = node("div", "", "gpu-tile-row");
         vRow.append(
-          node("span", "VRAM"),
+          node("span", t("GPU 메모리")),
           node("strong", mibToGb(g.used) + " / " + mibToGb(g.total)),
         );
         tile.append(
@@ -633,6 +633,17 @@
       card.append(
         buildGaugeSvg(p.pct, p.centerMain, p.centerSub, { innerPct: p.innerPct }),
       );
+      if (p.innerPct != null) {
+        const leg = node("div", "", "gauge-legend");
+        const outerLbl = p.key === "gpu" ? t("바깥: 연산") : t("바깥: 할당");
+        const innerLbl = p.key === "gpu" ? t("안쪽: 메모리") : t("안쪽: 실사용");
+        const s1 = document.createElement("span");
+        s1.append(node("i", "", "legend-dot is-outer"), outerLbl + " " + (p.pct == null ? "—" : Math.round(p.pct) + "%"));
+        const s2 = document.createElement("span");
+        s2.append(node("i", "", "legend-dot is-inner"), innerLbl + " " + Math.round(p.innerPct) + "%");
+        leg.append(s1, s2);
+        card.append(leg);
+      }
       const figs = node("div", "", "cockpit-dial-figures");
       figs.append(node("strong", p.detailTop));
       if (p.detailSub) figs.append(node("small", p.detailSub));
@@ -685,7 +696,7 @@
           a.user + " · CPU",
           p,
           (v) => v.toFixed(2) + " " + t("코어"),
-          a.running ? colors[0] : "#9cabb3",
+          a.running ? colors[0] : "var(--muted)",
           d.cpu_count,
         );
         card.append(node("span", t("CPU 사용 추이"), "metric-caption"));

@@ -90,7 +90,7 @@ def headers(res):
 
 @app.route("/healthz")
 def health():
-    return jsonify(status="ok", version="0.7.7")
+    return jsonify(status="ok", version="0.7.8")
 
 
 @app.route("/login", methods=["GET", "POST"])
