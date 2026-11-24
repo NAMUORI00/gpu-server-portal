@@ -2081,3 +2081,8 @@ button.btn-block {
     text-align: left;
   }
 }
+.docker-filter { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: 1rem 0; }
+.docker-filter label { display: grid; gap: .25rem; }
+.docker-log { max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.docker-stats { margin-bottom: 1rem; }
+.vm-spec-list dd code { overflow-wrap: anywhere; }

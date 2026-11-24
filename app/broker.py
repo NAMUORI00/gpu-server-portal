@@ -196,6 +196,7 @@ def snapshot():
     data = dict(
         labs=labs,
         gpus=gpus,
+        engine_containers=__import__("docker_console").inventory(objects, c, gpus),
         events=events,
         host_storage=_host_storage_info(c, labs),
         load=os.getloadavg()[0],
@@ -341,6 +342,10 @@ def process_request(req):
         with LOCK:
             if req.get("action") == "status":
                 result = snapshot()
+            elif req.get("action") == "docker_detail":
+                result = __import__("docker_console").detail(req["cid"], snapshot())
+            elif req.get("action") == "docker_logs":
+                result = __import__("docker_console").logs(req["cid"])
             elif req.get("action") == "telemetry":
                 result = __import__("telemetry").latest_lab(req["usage_lab"]) if req.get("usage_lab") else __import__("telemetry").read(
                     req.get("hours", 2), req.get("start"), req.get("end")
@@ -402,6 +407,8 @@ def process_request(req):
                 result = operate(req)
         if req.get("action") not in {
             "status",
+            "docker_detail",
+            "docker_logs",
             "catalog",
             "provision_sources",
             "telemetry",
@@ -413,6 +420,8 @@ def process_request(req):
     except Exception as e:
         if req.get("action") not in {
             "status",
+            "docker_detail",
+            "docker_logs",
             "catalog",
             "provision_sources",
             "telemetry",

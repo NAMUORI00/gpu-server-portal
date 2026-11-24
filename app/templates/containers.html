@@ -11,6 +11,19 @@
 </section>
 
 <section class="card card-pad cockpit-section-gap">
+  <div class="cockpit-card-head"><h2>Docker 컨테이너</h2><span class="badge">{{engine|length}} / {{engine_total}}</span></div>
+  <form method="get" class="docker-filter">
+    <label><span>상태</span><select name="state">{% for key, label in [('running','실행 중'),('stopped','실행 중이 아님'),('all','전체')] %}<option value="{{key}}" {% if key == state %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+    <label><span>컨테이너 검색</span><input name="q" value="{{query}}" placeholder="이름 · 이미지 · ID"></label><button class="secondary btn-sm">검색</button>
+  </form>
+  <div class="scroll"><table><thead><tr><th>컨테이너</th><th>상태</th><th>이미지</th><th>GPU</th><th>소속 연구실</th></tr></thead>
+    <tbody>{% for item in engine %}<tr><td><a href="{{url_for('docker_detail', cid=item.id)}}"><strong>{{item.name}}</strong></a></td>
+    <td><span class="badge {{'running' if item.state=='running' else ''}}">{{item.state}}</span></td><td><code>{{item.image}}</code></td>
+    <td>{{item.gpus|join(', ') if item.gpus else '—'}}</td><td>{% if item.lab %}<a href="/containers/{{item.lab}}">{{item.lab}}</a>{% else %}독립 컨테이너{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5">표시할 컨테이너가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="card card-pad cockpit-section-gap">
   <div class="cockpit-card-head">
     <h2>등록된 컨테이너</h2>
     <span class="badge">{{containers|length}}</span>
