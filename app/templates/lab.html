@@ -20,6 +20,7 @@
 {% endfor %}
 {% set hs = data.get('host_storage') or {} %}
 {% set free_ram_gib = [0, (data.memory_total_gib or 0) - (data.memory_used_gib or 0)]|max %}
+{% set mem_used_pct = ((data.memory_used_gib / data.memory_total_gib * 100) if data.memory_total_gib else 0) %}
 {% set lab_gpu_avg = (ns.lab_util_sum / ns.lab_gpu_cnt) if ns.lab_gpu_cnt else 0 %}
 {% set lab_vram_pct = ((ns.lab_vram_used / ns.lab_vram_total) * 100) if ns.lab_vram_total > 0 else 0 %}
 {% set lab_disk_pct = ((lab.used_gb / lab.storage_gb) * 100) if lab.storage_gb > 0 else 0 %}
@@ -28,15 +29,17 @@
 <a class="back-link" href="{{ '/labs' if section=='overview' else '/labs/'+lab.id }}">‹ {{ '연구실' if section=='overview' else lab.title }}</a>
 <section class="page-head">
   <div>
-    <div class="cockpit-head-meta">
-      <span class="lab-id-pill">{{lab.id}}</span>
-      <span class="sig-badge {{'sig-safe' if lab.writable else 'sig-idle'}}">{{ '편집 허용' if lab.writable else '조회 전용' }}</span>
-      {% if current.users %}
-      <span class="sig-badge sig-idle">{{current.users[0].container}}</span>
-      {% endif %}
-    </div>
     <h1>{{lab.title}}</h1>
-    <p>{{ titles[section] }}</p>
+    <div class="vm-status-bar">
+      <span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i>실행 중</span>
+      {% if current.users %}<span class="vm-meta-item mono">{{current.users[0].container}}</span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
+      {% if current.account_layout == 'shared' and lab.users %}<span class="vm-meta-item"><span>공통 SSH 포트</span> <strong>{{lab.users[0].port}}</strong></span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
+      <span class="vm-meta-item">{{ '공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너' }}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item">{{ '편집 허용' if lab.writable else '조회 전용' }}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item">{{ titles[section] }}</span>
+    </div>
   </div>
   <div class="twin-head-actions">
     <a class="button secondary btn-sm" href="/?lab={{lab.id}}">배치도에서 열기</a>
@@ -48,19 +51,23 @@
 <section class="host-headroom-strip" aria-label="서버 가용 자원 여유">
   <div class="headroom-cell">
     <span>서버 여유 GPU</span>
-    <strong>{{ns.free_gpus}} / {{data.gpus|length}} <small>({{"%.0f"|format(ns.free_vram)}} GB 미배정 할당 가능)</small></strong>
+    <strong>{{ns.free_gpus}} / {{data.gpus|length}} <small>(여유 {{"%.0f"|format(ns.free_vram)}} GB 할당 가능)</small></strong>
   </div>
   <div class="headroom-cell">
-    <span>서버 CPU</span>
-    <strong>{{data.cpu_count}} <span>코어</span> <small data-host-free-cpu>—</small></strong>
+    <span>서버 CPU 사용 중</span>
+    {% if section in ['overview', 'limits'] %}
+    <strong data-host-free-cpu><span>전체</span> {{data.cpu_count}} <span>코어</span> · <span>수집 대기</span></strong>
+    {% else %}
+    <strong><span>전체</span> {{data.cpu_count}} <span>코어</span></strong>
+    {% endif %}
   </div>
   <div class="headroom-cell">
-    <span>서버 여유 RAM</span>
-    <strong>{{"%.0f"|format(free_ram_gib)}} / {{data.memory_total_gib}} GiB <small>({{"%.1f"|format((free_ram_gib / data.memory_total_gib * 100) if data.memory_total_gib else 0)}}%)</small></strong>
+    <span>서버 메모리 사용 중</span>
+    <strong>{{"%.1f"|format(mem_used_pct)}}% <small>(<span>여유</span> {{"%.0f"|format(free_ram_gib)}} / {{data.memory_total_gib}} GiB)</small></strong>
   </div>
   <div class="headroom-cell">
     <span>서버 여유 디스크</span>
-    <strong>{{ hs.free_gb if hs else '—' }} / {{ hs.total_gb if hs else '—' }} GB <small>증설 가능</small></strong>
+    <strong>{{ hs.free_gb if hs else '—' }} GB <small>/ {{ hs.total_gb if hs else '—' }} GB · <span>증설 가능</span></small></strong>
   </div>
 </section>
 
@@ -82,8 +89,8 @@
 </nav>
 {% endif %}
 
-{% if section in ['limits'] %}{% include 'lab_usage.html' %}{% endif %}
-{% if section in ['gpu','storage'] %}{% include 'lab_configuration.html' %}{% endif %}
+{% if section in ['limits'] %}{% endif %}
+{% if section in ['gpu','storage'] %}{% endif %}
 
 {% if section=='overview' %}
 <div class="lab-usage" data-usage-lab="{{lab.id}}" data-shared-layout="{{ 'yes' if current.account_layout=='shared' else 'no' }}">
@@ -92,7 +99,10 @@
     <!-- 1. GPU & VRAM Dial -->
     <article class="cockpit-card">
       <div class="cockpit-card-head">
-        <h2>GPU 연산 · VRAM</h2>
+        <div class="cockpit-badge-row">
+          <h2>GPU 연산 · VRAM</h2>
+          <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
+        </div>
         <span class="sig-badge {{ 'sig-warn' if lab_gpu_avg >= 70 else 'sig-info' if lab_gpu_avg >= 25 else 'sig-safe' }}">{{ '주의' if lab_gpu_avg >= 70 else '활발' if lab_gpu_avg >= 25 else '쾌적' if lab_gpu_avg >= 5 else '여유' }}</span>
       </div>
       {% set gpu_vis = 2.2 if lab_gpu_avg > 0 and lab_gpu_avg < 2.2 else lab_gpu_avg %}
@@ -112,6 +122,10 @@
         <text class="gauge-center-val" x="90" y="79" text-anchor="middle">{{"%.0f"|format(lab_gpu_avg)}}%</text>
         <text class="gauge-center-sub" x="90" y="96" text-anchor="middle">GPU 부하</text>
       </svg>
+      <div class="gauge-legend">
+        <span><i class="legend-dot is-outer"></i><span>바깥: 연산</span> {{"%.0f"|format(lab_gpu_avg)}}%</span>
+        <span><i class="legend-dot is-inner"></i><span>안쪽: 메모리</span> {{"%.0f"|format(lab_vram_pct)}}%</span>
+      </div>
       <div class="cockpit-dial-figures">
         <strong>VRAM {{"%.1f"|format(ns.lab_vram_used)}} / {{"%.0f"|format(ns.lab_vram_total)}} GB</strong>
         <small>GPU {{lab_idxs|join(', ')}} · {{ns.lab_temp}} °C</small>
@@ -276,7 +290,41 @@
           <h2>접근 및 저장 격리 구조</h2>
           <small class="muted">연구실 디스크 · <code class="iso-code">/home/&lt;ID&gt;</code></small>
         </div>
+        <span class="sig-badge {{ 'sig-info' if current.account_layout == 'shared' else 'sig-idle' }}">{{ '1 연구실 = 1 공용 컨테이너' if current.account_layout == 'shared' else '계정별 컨테이너' }}</span>
       </div>
+      {% if current.account_layout == 'shared' %}
+      <div class="arch-schematic-wrap">
+        <svg class="arch-schematic-svg" viewBox="0 0 360 112" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="352" height="104" rx="10" fill="var(--strip-bg)" stroke="var(--strip-border)" stroke-width="1.2"/>
+          <rect x="16" y="18" width="84" height="76" rx="7" fill="var(--surface-1)" stroke="var(--border-strong)" stroke-width="1.2"/>
+          <rect x="24" y="26" width="68" height="12" rx="3" fill="var(--accent-soft)" stroke="var(--accent-soft-border)" stroke-width="0.9"/>
+          <path d="M30 32h24" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>
+          <rect x="24" y="45" width="31" height="39" rx="4" fill="var(--strip-box)" stroke="var(--border-strong)"/>
+          <rect x="61" y="45" width="31" height="39" rx="4" fill="var(--strip-box)" stroke="var(--border-strong)"/>
+          <path d="M31 54h17 M31 61h17 M31 68h11" stroke="#58a6ff" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M68 54h17 M68 61h17 M68 68h11" stroke="#58a6ff" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M100 56h26" stroke="var(--accent-text)" stroke-width="1.8" stroke-dasharray="3 2.5" stroke-linecap="round"/>
+          <path d="M121 51.5 127 56l-6 4.5" stroke="var(--accent-text)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="128" y="14" width="104" height="84" rx="8" fill="var(--strip-box)" stroke="var(--accent)" stroke-width="1.5"/>
+          <rect x="137" y="23" width="86" height="18" rx="4" fill="var(--chassis-bay-empty)" stroke="var(--chassis-bay-stroke)"/>
+          <circle cx="146" cy="32" r="2.8" fill="#4ac26b"/>
+          <path d="M155 32h56" stroke="#b9cbe0" stroke-width="1.6" stroke-linecap="round"/>
+          <rect x="137" y="48" width="86" height="40" rx="4" fill="var(--chassis-bar)" stroke="var(--chassis-bay-stroke)"/>
+          <path d="M145 58h48 M145 66h68 M145 74h40" stroke="#6ca6f8" stroke-width="1.4" stroke-linecap="round"/>
+          <circle cx="212" cy="74" r="3" fill="#4ac26b"/>
+          <path d="M232 56h12 V32h14 M244 56h14 M244 56v24h14" stroke="var(--accent-text)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="260" y="20" width="84" height="22" rx="5" fill="var(--strip-node)" stroke="var(--strip-node-stroke)" stroke-width="1.2"/>
+          <circle cx="272" cy="31" r="3.5" fill="var(--accent-text)"/>
+          <path d="M282 31h48" stroke="var(--strip-node-ink)" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="260" y="45" width="84" height="22" rx="5" fill="var(--strip-node)" stroke="var(--strip-node-stroke)" stroke-width="1.2"/>
+          <circle cx="272" cy="56" r="3.5" fill="var(--accent-text)"/>
+          <path d="M282 56h48" stroke="var(--strip-node-ink)" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="260" y="70" width="84" height="22" rx="5" fill="var(--strip-node)" stroke="var(--strip-node-stroke)" stroke-width="1.2"/>
+          <circle cx="272" cy="81" r="3.5" fill="var(--accent-text)"/>
+          <path d="M282 81h48" stroke="var(--strip-node-ink)" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      {% endif %}
 
       <div class="cockpit-flow-stack">
         <div class="cockpit-flow-step">
@@ -341,18 +389,25 @@
   </section>
 </div>
 
-<details class="card card-pad">
-  <summary>연구실 정보</summary>
-  <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-current="{{lab.title}}" data-impact="즉시 적용" data-review="표시 이름만 변경합니다. 사용자·GPU·저장공간·실행 작업은 유지됩니다.">
+<section class="card card-pad cockpit-section-gap">
+  <div class="cockpit-card-head">
+    <h2>연구실 정보</h2>
+    <span class="sig-badge sig-safe">무중단 · 즉시 적용</span>
+  </div>
+  <form method="post" action="/hot-action" class="inline-rename-form" data-lab-title="{{lab.title}}" data-current="{{lab.title}}" data-impact="즉시 적용" data-review-tone="safe" data-submit-label="이름 저장" data-review="표시 이름만 변경합니다. 사용자·GPU·저장공간·실행 작업은 유지됩니다.">
     <input type="hidden" name="csrf" value="{{session.csrf}}">
     <input type="hidden" name="action" value="metadata">
     <input type="hidden" name="lab" value="{{lab.id}}">
     <input type="hidden" name="confirm" value="{{lab.id}}">
-    <label for="lab-title">연구실 이름</label>
-    <input id="lab-title" name="title" value="{{lab.title}}" maxlength="100" required>
-    <button {% if not lab.writable %}disabled{% endif %}>저장</button>
+    <div class="inline-rename-row">
+      <div class="inline-rename-field">
+        <label for="lab-title">연구실 이름</label>
+        <input id="lab-title" name="title" value="{{lab.title}}" maxlength="100" required>
+      </div>
+      <button {% if not lab.writable %}disabled{% endif %}>이름 저장</button>
+    </div>
   </form>
-</details>
+</section>
 
 {% elif section=='files' %}
 {% include 'storage_usage.html' %}
@@ -398,21 +453,36 @@
 </section>
 
 {% elif section=='accounts' %}
-<details class="card card-pad" id="add-account-card">
-  <summary>계정 추가</summary>
-  <p>{{ '기존 공용 컨테이너에 계정을 추가합니다. 실행 작업은 유지됩니다.' if current.account_layout == 'shared' else '개인 컨테이너와 접속 포트를 생성합니다. 연구실의 GPU와 총 저장용량을 공유하며 기존 사용자는 재시작하지 않습니다.' }}</p>
-  <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="{{ '공용 컨테이너 계정 추가' if current.account_layout == 'shared' else '개인 컨테이너 생성' }}" data-review="개인 계정을 추가하고 연구실 자원을 연결합니다. 기존 사용자의 자료와 실행 환경은 유지됩니다.">
+<details class="card card-pad cockpit-section-gap add-account-details" id="add-account-card">
+  <summary class="add-account-summary">
+    <span class="add-account-title">
+      <svg class="add-account-plus-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M10 6.5v7M6.5 10h7"/></svg>
+      <span>새 계정 추가</span>
+    </span>
+    <span class="add-account-tail">
+      <span class="sig-badge sig-safe">{{ '공용 컨테이너 즉시 추가 · 무중단' if current.account_layout == 'shared' else '새 컨테이너 생성 · 기존 계정 유지' }}</span>
+      <svg class="add-account-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+    </span>
+  </summary>
+  <p class="muted">{{ '기존 공용 컨테이너에 로그인 계정과 /home/<ID> 폴더만 추가합니다. 실행 작업은 중단되지 않습니다.' if current.account_layout == 'shared' else '개인 컨테이너와 접속 포트를 생성합니다. 연구실의 GPU와 총 저장용량을 공유하며 기존 사용자는 재시작하지 않습니다.' }}</p>
+  <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="{{ '공용 컨테이너 계정 추가' if current.account_layout == 'shared' else '개인 컨테이너 생성' }}" data-review-tone="safe" data-submit-label="계정 생성" data-review="개인 계정을 추가하고 연구실 자원을 연결합니다. 기존 사용자의 자료와 실행 환경은 유지됩니다.">
     <input type="hidden" name="csrf" value="{{session.csrf}}">
     <input type="hidden" name="action" value="account_create">
     <input type="hidden" name="lab" value="{{lab.id}}">
-    <label>기준 개발환경</label>
-    <select name="user">{% for u in current.users|unique(attribute="container") %}<option value="{{u.name}}">{{u.name}} · {{u.image}}</option>{% endfor %}</select>
-    <label>새 계정 ID</label><input name="new_user" required pattern="[a-zA-Z][a-zA-Z0-9_-]{1,30}">
-    <label>사용자명</label><input name="display_name" maxlength="100">
-    <label>학번</label><input name="student_id" maxlength="40">
-    <label>새 비밀번호</label><input type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password">
-    <label>연구실 ID 확인</label><input name="confirm" required placeholder="{{lab.id}}">
-    <button {% if not lab.writable %}disabled{% endif %}>계정 생성</button>
+    <input type="hidden" name="confirm" value="{{lab.id}}">
+    {% if current.account_layout == 'shared' %}
+    <input type="hidden" name="user" value="{{current.users[0].name if current.users else ''}}">
+    {% else %}
+    <label for="add-base-user">기준 개발환경</label>
+    <select id="add-base-user" name="user">{% for u in current.users|unique(attribute="container") %}<option value="{{u.name}}">{{u.name}} · {{u.image}}</option>{% endfor %}</select>
+    {% endif %}
+    <div class="form-grid">
+      <div><label for="add-new-user">새 계정 ID</label><input id="add-new-user" name="new_user" required pattern="[a-zA-Z][a-zA-Z0-9_-]{1,30}" placeholder="kim"></div>
+      <div><label for="add-new-pw">새 비밀번호</label><input id="add-new-pw" type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password" placeholder="8자 이상"></div>
+      <div><label for="add-disp">사용자명</label><input id="add-disp" name="display_name" maxlength="100" placeholder="선택 입력"></div>
+      <div><label for="add-sid">학번</label><input id="add-sid" name="student_id" maxlength="40" placeholder="선택 입력"></div>
+    </div>
+    <button {% if not lab.writable %}disabled{% endif %}>계정 생성 검토</button>
   </form>
 </details>
 {% include 'account_cards.html' %}
@@ -430,73 +500,215 @@
 {% endif %}
 
 {% if section=='limits' %}
-{% include 'user_limits.html' %}
-<form method="post" action="/hot-action" class="card card-pad" data-lab-title="{{lab.title}}" data-impact="메모리 축소 시 재시작" data-review="메모리 축소 또는 한도 해제 시 실행 작업과 접속이 종료됩니다. 저장 파일은 유지됩니다. 0은 제한 없음을 뜻합니다.">
-  <input type="hidden" name="csrf" value="{{session.csrf}}">
-  <input type="hidden" name="action" value="resources">
-  <input type="hidden" name="lab" value="{{lab.id}}">
-  <h2>CPU·메모리 할당</h2>
-  <p class="safe-edit">현재 한도를 기준으로 조절합니다. 0은 제한 없음입니다. 메모리 축소는 재시작, 한도 해제는 재생성 후 적용합니다.</p>
-  {% if current.account_layout != 'shared' and (current.users|unique(attribute="container")|list|length) > 1 %}
-  <label for="limit-scope">적용 범위</label>
-  <select id="limit-scope" name="scope" data-limit-scope>
-    <option value="all">전체 일괄</option>
-    <option value="one" selected>개별 계정</option>
-  </select>
-  {% else %}
-  <input type="hidden" name="scope" value="one">
-  {% endif %}
-  <div data-limit-user-field>
-    <label>{{ "연구실 자원" if current.account_layout=="shared" else "대상 계정" }}</label>
-    <select name="user" data-resource-user>{% for u in current.users|unique(attribute="container") %}<option value="{{u.name}}" data-cpu="{{u.cpu or 0}}" data-ram="{{(u.ram or 0)|int}}">{{ "연구실 전체" if current.account_layout=="shared" else u.name }}</option>{% endfor %}</select>
+<div class="resource-studio-split">
+  <div class="studio-left-col">
+    {% include 'lab_usage.html' %}
+    {% include 'user_limits.html' %}
   </div>
-  <label for="cpu-value">CPU 한도 (코어)</label>
-  <div class="range-pair"><input type="range" min="0" max="{{data.cpu_count}}" step="0.25" value="{{current.users[0].cpu or 0}}" data-pair="cpu-value" aria-label="CPU 한도"><input type="number" id="cpu-value" name="cpu" min="0" max="{{data.cpu_count}}" step="0.25" value="{{current.users[0].cpu or 0}}" required></div>
-  <label for="ram-value">메모리 한도 (GiB)</label>
-  <div class="range-pair"><input type="range" min="0" max="{{data.memory_total_gib}}" value="{{(current.users[0].ram or 0)|int}}" data-pair="ram-value" aria-label="메모리 한도"><input type="number" id="ram-value" name="ram" min="0" max="{{data.memory_total_gib}}" value="{{(current.users[0].ram or 0)|int}}" required></div>
-  <label>연구실 ID 확인</label><input name="confirm" required placeholder="{{lab.id}}">
-  <label class="check-label"><input type="checkbox" name="ack_downtime" value="yes"> 메모리 축소 시 재시작 · 한도 해제 시 재생성 허용</label>
-  <p id="resource-preview" role="status"></p>
-  <button {% if not lab.writable %}disabled{% endif %}>변경 검토</button>
-</form>
+  <div class="studio-right-col">
+    <form method="post" action="/hot-action" class="card card-pad workbench-form" data-lab-title="{{lab.title}}" data-impact="CPU·메모리 한도 조절" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-submit-label="한도 적용" data-review="메모리 축소 또는 한도 해제 시 실행 작업과 접속이 종료됩니다. 저장 파일은 유지됩니다. 0은 제한 없음을 뜻합니다.">
+      <input type="hidden" name="csrf" value="{{session.csrf}}">
+      <input type="hidden" name="action" value="resources">
+      <input type="hidden" name="lab" value="{{lab.id}}">
+      <input type="hidden" name="confirm" value="{{lab.id}}">
+      <input type="hidden" name="ack_downtime" value="">
+      <div class="cockpit-card-head">
+        <div>
+          <h2>CPU·메모리 한도 설정</h2>
+          <p class="muted">{{ '공용 컨테이너 전체가 이 한도를 함께 사용합니다. 스위치를 끄면 상한이 해제됩니다.' if current.account_layout == 'shared' else '대상 범위를 선택해 CPU 코어와 메모리 상한을 설정합니다.' }}</p>
+        </div>
+      </div>
+      {% if current.account_layout != 'shared' and (current.users|unique(attribute="container")|list|length) > 1 %}
+      <label for="limit-scope">적용 범위</label>
+      <select id="limit-scope" name="scope" data-limit-scope>
+        <option value="all">전체 일괄</option>
+        <option value="one" selected>개별 계정</option>
+      </select>
+      {% else %}
+      <input type="hidden" name="scope" value="one">
+      {% endif %}
+      <div data-limit-user-field {% if current.account_layout == 'shared' %}hidden{% endif %}>
+        <label>{{ "연구실 자원" if current.account_layout=="shared" else "대상 계정" }}</label>
+        <select name="user" data-resource-user data-shared-layout="{{ 'yes' if current.account_layout == 'shared' else 'no' }}" data-lab-title="{{lab.title}}" data-member-count="{{lab.users|length}}">{% for u in current.users|unique(attribute="container") %}<option value="{{u.name}}" data-cpu="{{u.cpu or 0}}" data-ram="{{(u.ram or 0)|int}}">{{ "연구실 전체" if current.account_layout=="shared" else u.name }}</option>{% endfor %}</select>
+      </div>
+      {% set init_cpu = current.users[0].cpu or 0 %}
+      {% set init_ram = (current.users[0].ram or 0)|int %}
+      <div class="quota-row-list">
+        <!-- Row 1: CPU Quota Enforcement -->
+        <div class="quota-row" data-limit-box="cpu">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <button type="button" role="switch" class="cloud-switch" data-limit-switch="cpu" aria-checked="{{ 'true' if init_cpu > 0 else 'false' }}" aria-label="CPU 상한 적용"><i></i></button>
+              <label for="cpu-value">CPU 상한 적용</label>
+            </div>
+            <div class="quota-row-right">
+              <div class="quota-num-group" data-limit-cap-wrap="cpu" {% if init_cpu == 0 %}hidden{% endif %}>
+                <input type="number" id="cpu-value" name="cpu" min="0" max="{{data.cpu_count}}" step="0.25" value="{{init_cpu}}" required>
+                <span class="quota-denom">/ {{data.cpu_count}} <span>코어</span></span>
+              </div>
+              <span class="quota-unlim-pill" data-limit-unlim-note="cpu" {% if init_cpu > 0 %}hidden{% endif %}>제한 없음</span>
+            </div>
+          </div>
+          <div class="quota-row-controls" data-limit-cap-wrap="cpu" {% if init_cpu == 0 %}hidden{% endif %}>
+            <input type="range" min="1" max="{{data.cpu_count}}" step="1" value="{{ init_cpu if init_cpu > 0 else [16, data.cpu_count]|min }}" data-pair="cpu-value" aria-label="CPU 한도">
+            <div class="preset-chip-row">
+              {% for val,lbl in [(16,'16 코어'),(32,'32 코어'),(64,'64 코어'),(128,'128 코어')] %}
+              <button type="button" class="chip-preset-btn" data-cpu-preset="{{val}}" {% if val > data.cpu_count %}disabled{% endif %}>{{lbl}}</button>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2: Memory Hard Limit -->
+        <div class="quota-row" data-limit-box="ram">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <button type="button" role="switch" class="cloud-switch" data-limit-switch="ram" aria-checked="{{ 'true' if init_ram > 0 else 'false' }}" aria-label="메모리 상한 적용"><i></i></button>
+              <label for="ram-value">메모리 상한 적용</label>
+            </div>
+            <div class="quota-row-right">
+              <div class="quota-num-group" data-limit-cap-wrap="ram" {% if init_ram == 0 %}hidden{% endif %}>
+                <input type="number" id="ram-value" name="ram" min="0" max="{{data.memory_total_gib}}" value="{{init_ram}}" required>
+                <span class="quota-denom">/ {{data.memory_total_gib}} GiB</span>
+              </div>
+              <span class="quota-unlim-pill" data-limit-unlim-note="ram" {% if init_ram > 0 %}hidden{% endif %}>제한 없음</span>
+            </div>
+          </div>
+          <div class="quota-row-controls" data-limit-cap-wrap="ram" {% if init_ram == 0 %}hidden{% endif %}>
+            <input type="range" min="4" max="{{data.memory_total_gib}}" step="4" value="{{ init_ram if init_ram > 0 else [64, data.memory_total_gib]|min }}" data-pair="ram-value" aria-label="메모리 한도">
+            <div class="preset-chip-row">
+              {% for val,lbl in [(64,'64 GiB'),(128,'128 GiB'),(256,'256 GiB'),(512,'512 GiB')] %}
+              <button type="button" class="chip-preset-btn" data-ram-preset="{{val}}" {% if val > data.memory_total_gib %}disabled{% endif %}>{{lbl}}</button>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: GPU Device Isolation (Context Row) -->
+        <div class="quota-row is-readonly">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <span class="cloud-switch-static" aria-hidden="true"><i></i></span>
+              <strong>GPU 장치 격리</strong>
+            </div>
+            <div class="quota-row-right">
+              <span class="quota-spec-chip">{{ns.lab_gpu_cnt}}× {{ data.gpus[0].name if data.gpus else 'GPU' }} (GPU {{lab_idxs|join(', ')}})</span>
+              <a class="quota-link" href="/labs/{{lab.id}}/gpu">변경 ›</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 4: Shared Storage Cap (Context Row) -->
+        <div class="quota-row is-readonly">
+          <div class="quota-row-top">
+            <div class="quota-row-left">
+              <span class="cloud-switch-static" aria-hidden="true"><i></i></span>
+              <strong>공유 디스크 용량</strong>
+            </div>
+            <div class="quota-row-right">
+              <span class="quota-spec-chip">{{lab.used_gb}} / {{lab.storage_gb}} GB</span>
+              <a class="quota-link" href="/labs/{{lab.id}}/storage">확장 ›</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="resource-preview" class="impact-preview-banner is-idle" role="status" aria-live="polite">
+        <div class="impact-preview-head">
+          <strong id="resource-preview-title">현재 한도와 동일</strong>
+          <span id="resource-preview-badge" class="sig-badge sig-idle">변경 없음</span>
+        </div>
+        <p id="resource-preview-desc" class="muted"></p>
+        <div id="resource-preview-target" class="impact-preview-target"></div>
+      </div>
+      <div class="quota-submit-row">
+        <button {% if not lab.writable %}disabled{% endif %}>한도 변경 적용</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endif %}
 
 {% if section=='gpu' %}
-<section class="card card-pad">
-  <h2>GPU 배정</h2>
-  <p>이 연구실의 모든 사용자 환경을 재생성합니다. 저장공간·접속 정보·기존 개발환경은 유지되며 실행 작업은 종료됩니다.</p>
-  <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="연구실 환경 재생성" data-submit-label="배정 적용" data-review="이 연구실의 모든 사용자 접속과 실행 작업이 종료됩니다. 기존 저장공간과 개발환경은 유지됩니다.">
-    <input type="hidden" name="csrf" value="{{session.csrf}}">
-    <input type="hidden" name="action" value="gpu_reconfigure">
-    <input type="hidden" name="lab" value="{{lab.id}}">
-    <input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
-    <div class="gpu-picker">{% for g in data.gpus %}<label class="gpu-choice"><input type="checkbox" name="gpu_selection" value="{{g.index}}" {% if g.index in lab_idxs %}checked{% endif %}><strong>GPU {{g.index}}</strong><small>{{g.name}}</small><small>{{g.util}}% · {{g.used}} / {{g.total}} MiB</small>{% for owner in data.labs if g.index in (owner.gpu_indices or [owner.gpu]) %}<small>{{owner.title}}</small>{% else %}<small>미배정</small>{% endfor %}</label>{% endfor %}</div>
-    <label class="check-label"><input type="checkbox" name="ack_downtime" value="yes" required> 실행 작업 중단 확인</label>
-    <label class="check-label"><input type="checkbox" name="ack_recreate" value="yes" required> 연구실 환경 재생성 확인</label>
-    <label class="check-label"><input type="checkbox" name="ack_shared" value="yes"> 사용 중인 GPU의 공유 배정 확인</label>
-    <label>연구실 ID 확인</label><input name="confirm" required placeholder="{{lab.id}}">
-    <button {% if not lab.writable %}disabled{% endif %}>변경 검토</button>
-  </form>
-</section>
-<section class="card card-pad"><h2>GPU 변경 기록</h2><div id="backup-jobs" data-lab="{{lab.id}}">{% for j in catalog.jobs if j.lab==lab.id and j.kind=='gpu' %}<p>{{j.time}} · {{j.message}}</p>{% else %}<p>작업 없음</p>{% endfor %}</div></section>
+<div class="resource-studio-split">
+  <div class="studio-left-col">
+    {% include 'lab_configuration.html' %}
+  </div>
+  <div class="studio-right-col">
+    <section class="card card-pad">
+      <div class="cockpit-card-head">
+        <div>
+          <h2>H200 GPU 슬롯 배정</h2>
+          <p class="muted">이 연구실 컨테이너에 연결할 GPU를 선택하세요. 저장공간과 /home/&lt;ID&gt; 계정은 유지되며 타 연구실 GPU 선택 시 적용 모달에서 경고가 표시됩니다.</p>
+        </div>
+        <span class="sig-badge sig-warn">재생성 · 자료 보존</span>
+      </div>
+      <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="연구실 환경 재생성" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-submit-label="경고 확인 및 적용" data-review="이 연구실의 모든 사용자 접속과 실행 작업이 종료됩니다. 기존 저장공간과 개발환경은 유지됩니다.">
+        <input type="hidden" name="csrf" value="{{session.csrf}}">
+        <input type="hidden" name="action" value="gpu_reconfigure">
+        <input type="hidden" name="lab" value="{{lab.id}}">
+        <input type="hidden" name="confirm" value="{{lab.id}}">
+        <input type="hidden" name="ack_downtime" value="yes">
+        <input type="hidden" name="ack_recreate" value="yes">
+        <input type="hidden" name="ack_shared" value="">
+        <input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
+        <div class="gpu-picker">
+          {% for g in data.gpus %}
+          {% set g_owners = [] %}
+          {% for owner in data.labs %}{% if g.index in (owner.gpu_indices or [owner.gpu]) %}{% set _ = g_owners.append(owner) %}{% endif %}{% endfor %}
+          {% set other_owners = g_owners|rejectattr('id','equalto',lab.id)|list %}
+          <label class="gpu-choice {{ 'is-owned' if g.index in lab_idxs else 'is-other' if other_owners else 'is-free' }}">
+            <div class="gpu-choice-top">
+              <input type="checkbox" name="gpu_selection" value="{{g.index}}" data-owner-title="{{other_owners|map(attribute='title')|join(', ')}}" data-gpu-busy="{{ 'yes' if (g.util > 0 or g.used > 32) and g.index not in lab_idxs else 'no' }}" {% if g.index in lab_idxs %}checked{% endif %}>
+              <strong>GPU {{g.index}}</strong>
+              <span class="sig-badge {{ 'sig-safe' if g.index in lab_idxs else 'sig-warn' if other_owners else 'sig-idle' }}">{{ '현재 배정' if g.index in lab_idxs else '타 연구실' if other_owners else '미배정 여유' }}</span>
+            </div>
+            <small>{{g.util}}% · {{"%.1f"|format(g.used/1024.0)}} / {{"%.0f"|format(g.total/1024.0)}} GB · {{g.temp}} °C</small>
+            <small class="gpu-choice-owner">{{ g_owners|map(attribute='title')|join(', ') if g_owners else '즉시 연결 가능' }}</small>
+          </label>
+          {% endfor %}
+        </div>
+        <button {% if not lab.writable %}disabled{% endif %}>GPU 배정 적용</button>
+      </form>
+    </section>
+    <section class="card card-pad"><h2>GPU 변경 기록</h2><div id="backup-jobs" data-lab="{{lab.id}}">{% for j in catalog.jobs if j.lab==lab.id and j.kind=='gpu' %}<p>{{j.time}} · {{j.message}}</p>{% else %}<p>작업 없음</p>{% endfor %}</div></section>
+  </div>
+</div>
 {% endif %}
 
 {% if section=='storage' %}
-<section class="card card-pad">
-  <h2>연구실 디스크</h2>
-  <dl class="storage-location"><dt>서버 저장 경로</dt><dd><code>{{lab.storage_path}}</code></dd>{% if lab.storage_file %}<dt>저장 파일</dt><dd><code>{{lab.storage_file}}</code></dd>{% endif %}</dl>
-  <p>기존 저장 경로는 실행 환경 보호를 위해 조회만 제공합니다. 서버 여유 공간: <strong>{{ hs.free_gb if hs else '—' }} GB</strong></p>
-  <p>{{lab.used_gb}} / {{lab.storage_gb}} GB</p>
-  <form method="post" action="/action" data-lab-title="{{lab.title}}" data-current="{{lab.allocated_gb}} GB" data-impact="재시작 없음" data-review="저장공간을 확장합니다. 기존 파일과 실행 환경은 유지됩니다.">
-    <input type="hidden" name="csrf" value="{{session.csrf}}">
-    <input type="hidden" name="action" value="grow">
-    <input type="hidden" name="lab" value="{{lab.id}}">
-    <label for="storage-value">확대 후 용량 (GB)</label>
-    <div class="range-pair"><input type="range" min="{{(lab.allocated_gb or lab.storage_gb)|int+1}}" max="{{storage_limit}}" value="{{(lab.allocated_gb or lab.storage_gb)|int+1}}" data-pair="storage-value" aria-label="연구실 디스크"><input type="number" id="storage-value" name="size_gb" min="{{(lab.allocated_gb or lab.storage_gb)|int+1}}" max="{{storage_limit}}" value="{{(lab.allocated_gb or lab.storage_gb)|int+1}}" required></div>
-    <label>연구실 ID 확인</label><input name="confirm" required placeholder="{{lab.id}}">
-    <button {% if not lab.writable or lab.imported or (lab.allocated_gb or lab.storage_gb)>=storage_limit %}disabled{% endif %}>저장공간 확장</button>
-  </form>
-</section>
+<div class="resource-studio-split">
+  <div class="studio-left-col">
+    {% include 'lab_configuration.html' %}
+  </div>
+  <div class="studio-right-col">
+    <section class="card card-pad workbench-form">
+      <div class="cockpit-card-head">
+        <div>
+          <h2>연구실 디스크 온라인 확장</h2>
+          <p class="muted">무중단으로 공유 디스크 한도를 확장합니다. 기존 데이터와 실행 프로세스는 중단되지 않습니다.</p>
+        </div>
+        <span class="sig-badge sig-safe">무중단 · 즉시 적용</span>
+      </div>
+      <dl class="storage-location"><dt>서버 저장 경로</dt><dd><code>{{lab.storage_path}}</code></dd>{% if lab.storage_file %}<dt>저장 파일</dt><dd><code>{{lab.storage_file}}</code></dd>{% endif %}<dt>서버 여유 디스크</dt><dd><strong>{{ hs.free_gb if hs else '—' }} GB</strong> (<span>현재 사용</span> {{lab.used_gb}} / {{lab.storage_gb}} GB)</dd></dl>
+      {% set cur_alloc = (lab.allocated_gb or lab.storage_gb)|int %}
+      <form method="post" action="/action" data-lab-title="{{lab.title}}" data-current="{{lab.allocated_gb}} GB" data-impact="재시작 없음" data-review-tone="safe" data-submit-label="용량 확장 적용" data-review="저장공간을 확장합니다. 기존 파일과 실행 환경은 유지됩니다.">
+        <input type="hidden" name="csrf" value="{{session.csrf}}">
+        <input type="hidden" name="action" value="grow">
+        <input type="hidden" name="lab" value="{{lab.id}}">
+        <input type="hidden" name="confirm" value="{{lab.id}}">
+        <label for="storage-value">확대 후 총 용량 (GB)</label>
+        <div class="preset-chip-row">
+          {% for delta,lbl in [(500,'+500 GB'),(1000,'+1 TB'),(2000,'+2 TB'),(5000,'+5 TB')] %}
+          <button type="button" class="chip-preset-btn" data-storage-delta="{{delta}}" data-base-gb="{{cur_alloc}}" {% if not lab.writable or lab.imported or (cur_alloc + delta) > storage_limit %}disabled{% endif %}>{{lbl}}</button>
+          {% endfor %}
+        </div>
+        <div class="range-pair"><input type="range" min="{{cur_alloc+1}}" max="{{storage_limit}}" value="{{[cur_alloc+500, storage_limit]|min}}" data-pair="storage-value" aria-label="연구실 디스크"><input type="number" id="storage-value" name="size_gb" min="{{cur_alloc+1}}" max="{{storage_limit}}" value="{{[cur_alloc+500, storage_limit]|min}}" required></div>
+        <button {% if not lab.writable or lab.imported or cur_alloc>=storage_limit %}disabled{% endif %}>저장공간 확장 적용</button>
+      </form>
+    </section>
+  </div>
+</div>
 {% endif %}
 
 {% elif section=='backups' %}
@@ -528,16 +740,19 @@
   </section>
 
   <section class="card card-pad">
-    <h2>연구실 파일 백업</h2>
+    <div class="cockpit-card-head">
+      <h2>연구실 파일 백업</h2>
+      <span class="sig-badge sig-safe">재시작 없음</span>
+    </div>
     <p>컨테이너 파일시스템과 영구 저장공간을 함께 저장합니다. 재시작·일시정지는 수행하지 않습니다.</p>
     <p class="muted">실행 중 변경되는 파일의 동일 시점 일관성은 보장되지 않습니다. 학습 결과 저장이 완료된 시점에 실행하세요.</p>
-    <form method="post" action="/hot-action">
+    <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="무중단 라이브 백업" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-submit-label="백업 시작" data-review="컨테이너를 정지하지 않고 파일시스템과 영구 저장공간을 백업합니다.">
       <input type="hidden" name="csrf" value="{{session.csrf}}">
       <input type="hidden" name="action" value="backup">
       <input type="hidden" name="lab" value="{{lab.id}}">
+      <input type="hidden" name="confirm" value="{{lab.id}}">
+      <input type="hidden" name="consistency" value="live">
       <input type="hidden" name="user" value="{{lab.users[0].name if lab.users else ''}}">
-      <label class="check-label"><input type="checkbox" name="consistency" value="live" required> 무중단 파일 백업의 일관성 범위를 확인했습니다.</label>
-      <label>연구실 ID 확인</label><input name="confirm" placeholder="{{lab.id}}" required>
       <button {% if not lab.writable %}disabled{% endif %}>백업 시작</button>
     </form>
   </section>

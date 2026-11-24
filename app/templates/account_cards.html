@@ -8,68 +8,177 @@
     <button type="button" class="btn-sm" data-open-add-account {% if not lab.writable %}disabled{% endif %}>+ 계정 추가</button>
   </div>
 </section>
-{% if current.account_backend == "native_etc" %}<p class="safe-edit">비밀번호 변경: 내부 passwd · 관리자 대시보드</p>{% endif %}
-<section class="account-card-grid" aria-label="연구실 구성원" data-access-host="{{access_host}}" data-gpu-lab="{{lab.id}}">
-{% for u in lab.users %}
-{% set runtime=(current.users|selectattr('name','equalto',u.name)|list|first) %}
-{% set role=('권한 설정 확인 필요' if runtime.permissions.status!='configured' else '컨테이너 관리자' if runtime.permissions.container_sudo else '표준 사용자') if runtime else 'N/A' %}
-<details class="person-card" id="account-{{u.name}}" data-account-card data-search="{{u.name}} {{u.profile.display_name or ''}} {{u.profile.student_id or ''}} {{u.port}}">
-  <summary class="person-summary">
-    <span class="person-avatar" aria-hidden="true">{{u.name[:2]|upper}}</span>
-    <span class="person-title">
-      <strong>{{u.name}}</strong>
-      <span class="person-role">{{role}}</span>
-    </span>
-    <span class="person-meta-right">
-      <span class="person-port-chip"><span>포트</span> <strong>{{u.port}}</strong></span>
-      <button type="button" class="btn-chip" data-copy-ssh data-user="{{u.name}}" data-port="{{u.port}}">SSH 복사</button>
-      <span class="person-state {{'online' if u.status=='running' else ''}}"><i></i>{{'실행 중' if u.status=='running' else '중지'}}</span>
-      <svg class="person-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
-    </span>
-  </summary>
-  <div class="person-body">
-    <div data-account-gpu="{{u.name}}"></div>
-    <div class="person-guide-bar">
-      <button type="button" class="secondary btn-sm" data-copy-ssh data-user="{{u.name}}" data-port="{{u.port}}">SSH 명령어 복사</button>
-      <button type="button" class="btn-sm" data-copy-guide data-lab="{{lab.title}}" data-user="{{u.name}}" data-display="{{u.profile.display_name or u.name}}" data-port="{{u.port}}">접속 안내 복사</button>
+{% if current.account_backend == "native_etc" %}<p class="safe-edit">비밀번호는 이 대시보드 또는 서버 접속 후 직접 변경할 수 있습니다.</p>{% endif %}
+
+<div class="account-workbench">
+  {% if lab.users %}
+  <aside class="account-directory-rail" aria-label="구성원 목록">
+    <div class="rail-head">
+      <strong>계정 목록</strong>
+      <small data-rail-visible-count>{{lab.users|length}}</small>
     </div>
-    <dl class="person-facts">
-      <div><dt>사용자명</dt><dd>{{u.profile.display_name or 'N/A'}}</dd></div>
-      <div><dt>학번</dt><dd>{{u.profile.student_id or 'N/A'}}</dd></div>
-      <div><dt>SSH 포트</dt><dd>{{u.port}}</dd></div>{% if current.home_only or current.account_layout == 'shared' %}<div><dt>개인 홈</dt><dd>/home/{{u.name}}</dd></div>{% endif %}
-      <div><dt>이메일</dt><dd>{{u.profile.email or 'N/A'}}</dd></div>
-      <div><dt>추가일자</dt><dd>{{u.profile.joined_on or 'N/A'}}</dd></div>
-      <div><dt>이용 종료일</dt><dd>{{u.profile.expires_on or 'N/A'}}</dd></div>
-    </dl>
-    {% if u.profile.notes %}<p class="person-note">{{u.profile.notes}}</p>{% endif %}
-    <details class="person-action"><summary><span>정보 수정</span><span>›</span></summary>
-      <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="계정 정보 수정" data-review="관리 정보만 저장합니다. 접속 권한과 실행 환경은 변경되지 않습니다.">
-        <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="action" value="account_metadata"><input type="hidden" name="lab" value="{{lab.id}}"><input type="hidden" name="user" value="{{u.name}}"><input type="hidden" name="confirm" value="{{lab.id}}">
-        {% for key,label,kind,limit in [('display_name','사용자명','text',100),('student_id','학번','text',40),('email','이메일','email',160),('joined_on','추가일자','date',10),('expires_on','이용 종료일','date',10)] %}<label for="{{u.name}}-{{key}}">{{label}}</label><input id="{{u.name}}-{{key}}" type="{{kind}}" name="{{key}}" maxlength="{{limit}}" value="{{u.profile[key] or ''}}">{% endfor %}
-        <label for="{{u.name}}-notes">메모</label><textarea id="{{u.name}}-notes" name="notes" maxlength="600">{{u.profile.notes or ''}}</textarea><p class="muted">이용 종료일은 관리용 기록입니다. 계정을 자동으로 정지하지 않습니다.</p><button {% if not lab.writable %}disabled{% endif %}>정보 저장 검토</button>
-      </form>
-    </details>
-    <details class="person-action"><summary><span>비밀번호 변경</span><span>›</span></summary>
-      <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="계정 비밀번호 변경" data-review="선택한 계정의 다음 로그인부터 적용됩니다. 현재 접속·실행 작업과 다른 계정의 비밀번호는 변경하지 않습니다.">
-        <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="action" value="account_password"><input type="hidden" name="lab" value="{{lab.id}}"><input type="hidden" name="user" value="{{u.name}}">
-        <label for="pw-{{u.name}}">새 비밀번호</label><input id="pw-{{u.name}}" type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password">
-        <label for="pw-confirm-{{u.name}}">새 비밀번호 확인</label><input id="pw-confirm-{{u.name}}" type="password" name="password_confirm" minlength="8" maxlength="128" required autocomplete="new-password">
-        <label for="lab-confirm-{{u.name}}">연구실 ID 확인</label><input id="lab-confirm-{{u.name}}" name="confirm" required placeholder="{{lab.id}}"><button {% if not lab.writable %}disabled{% endif %}>비밀번호 변경 검토</button>
-      </form>
-    </details>
-    <details class="person-action"><summary><span>백업·삭제</span><span>›</span></summary>
-      <p class="muted">접속·실행 프로세스가 없는 계정만 처리합니다. 백업에는 개인 폴더와 계정 복구 정보가 포함됩니다. 백업은 관리자 전용 저장공간에 보관하며 연구실 용량을 사용합니다.</p>
-      <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="계정 백업" data-review="개인 폴더와 계정 정보를 백업합니다. 기존 계정과 자료는 유지됩니다.">
-        <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="action" value="account_backup"><input type="hidden" name="lab" value="{{lab.id}}"><input type="hidden" name="confirm" value="{{lab.id}}"><input type="hidden" name="user" value="{{u.name}}"><button class="secondary" {% if not lab.writable %}disabled{% endif %}>계정 백업</button>
-      </form>
-      <details class="person-action"><summary><span>계정 삭제</span><span>›</span></summary>
-      <p class="muted">백업 완료 후 로그인 계정과 개인 폴더를 삭제합니다. 공용 컨테이너와 다른 구성원은 유지됩니다. 개별 컨테이너 구성에서는 해당 계정의 컨테이너도 제거됩니다.</p>
-      <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="백업 후 계정 삭제" data-review="선택한 계정의 로그인을 제거하고 개인 폴더를 삭제합니다. 복구용 백업을 먼저 검증하며 다른 계정의 자료는 삭제하지 않습니다." data-submit-label="백업 후 삭제">
-        <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="action" value="account_delete"><input type="hidden" name="lab" value="{{lab.id}}"><input type="hidden" name="confirm" value="{{lab.id}}"><input type="hidden" name="user" value="{{u.name}}"><label for="delete-{{u.name}}">삭제할 계정 ID</label><input id="delete-{{u.name}}" name="confirm_user" placeholder="{{u.name}}" required autocomplete="off"><label class="check-label"><input type="checkbox" name="ack_delete" value="yes" required> 계정과 개인 자료 삭제 확인</label><button class="danger" {% if not lab.writable or lab.users|length <= 1 %}disabled{% endif %}>계정 삭제 검토</button>
-      </form></details>
-    </details>
-  </div>
-</details>
-{% endfor %}
-</section>
+    <div class="rail-filter-pills" role="group" aria-label="구성원 필터">
+      <button type="button" class="rail-filter-pill active" data-account-filter="all" aria-pressed="true">전체</button>
+      <button type="button" class="rail-filter-pill" data-account-filter="missing" aria-pressed="false">프로필 미입력</button>
+      <button type="button" class="rail-filter-pill" data-account-filter="expiring" aria-pressed="false">종료 임박</button>
+    </div>
+    <div class="rail-list">
+      {% for u in lab.users %}
+      <button type="button" class="rail-account-btn" data-select-account="{{u.name}}" data-missing-profile="{{ 'yes' if (not u.profile.display_name or not u.profile.student_id or not u.profile.email) else 'no' }}" data-has-expiry="{{ 'yes' if u.profile.expires_on else 'no' }}" data-search="{{u.name}} {{u.profile.display_name or ''}} {{u.profile.student_id or ''}} {{u.port}}" aria-pressed="false">
+        <span class="person-avatar is-compact" aria-hidden="true">{{u.name[:2]|upper}}</span>
+        <span class="rail-account-meta">
+          <span class="rail-account-name-line">
+            <strong class="rail-account-id">{{u.profile.display_name or u.name}}</strong>
+            {% if u.profile.display_name %}
+            <span class="rail-id-sub">{{u.name}}</span>
+            {% else %}
+            <span class="rail-missing-tag">이름 미입력</span>
+            {% endif %}
+          </span>
+          <small>{% if u.profile.student_id %}{{u.profile.student_id}} · {% endif %}/home/{{u.name}}</small>
+        </span>
+        <span class="rail-account-tail">
+          <span class="person-port-chip">{{u.port}}</span>
+          <span class="presence {{'online' if u.status=='running' else ''}}" aria-hidden="true"></span>
+        </span>
+      </button>
+      {% endfor %}
+    </div>
+  </aside>
+  {% endif %}
+
+  <section class="account-card-grid" aria-label="연구실 구성원" data-access-host="{{access_host}}" data-gpu-lab="{{lab.id}}">
+  {% for u in lab.users %}
+  {% set runtime=(current.users|selectattr('name','equalto',u.name)|list|first) %}
+  {% set role=('권한 설정 확인 필요' if runtime.permissions.status!='configured' else '컨테이너 관리자' if runtime.permissions.container_sudo else '표준 사용자') if runtime else 'N/A' %}
+  <details class="person-card" id="account-{{u.name}}" data-account-card data-account-name="{{u.name}}" data-missing-profile="{{ 'yes' if (not u.profile.display_name or not u.profile.student_id or not u.profile.email) else 'no' }}" data-has-expiry="{{ 'yes' if u.profile.expires_on else 'no' }}" data-search="{{u.name}} {{u.profile.display_name or ''}} {{u.profile.student_id or ''}} {{u.port}}">
+    <summary class="person-summary">
+      <span class="person-avatar" aria-hidden="true">{{u.name[:2]|upper}}</span>
+      <span class="person-title">
+        <strong>{{u.name}}</strong>
+        <span class="person-role">{{role}}</span>
+      </span>
+      <span class="person-meta-right">
+        <span class="person-port-chip"><span>포트</span> <strong>{{u.port}}</strong></span>
+        <button type="button" class="btn-chip" data-copy-ssh data-user="{{u.name}}" data-port="{{u.port}}">SSH 복사</button>
+        <span class="person-state {{'online' if u.status=='running' else ''}}"><i></i>{{'실행 중' if u.status=='running' else '중지'}}</span>
+        <svg class="person-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+      </span>
+    </summary>
+    <div class="person-body">
+      <div data-account-gpu="{{u.name}}"></div>
+      <div class="person-access-guide">
+        <div class="person-access-head">
+          <div class="ssh-mode-switch" role="tablist" aria-label="접속 방법 선택">
+            <button type="button" role="tab" class="ssh-mode-btn active" data-ssh-guide-tab="terminal" aria-selected="true">터미널 접속</button>
+            <button type="button" role="tab" class="ssh-mode-btn" data-ssh-guide-tab="vscode" aria-selected="false">VS Code 연결</button>
+          </div>
+          <div class="person-guide-bar">
+            <button type="button" class="secondary btn-sm" data-copy-ssh data-user="{{u.name}}" data-port="{{u.port}}">SSH 명령어 복사</button>
+            <button type="button" class="btn-sm" data-copy-guide data-lab="{{lab.title}}" data-user="{{u.name}}" data-display="{{u.profile.display_name or u.name}}" data-port="{{u.port}}">접속 안내 복사</button>
+          </div>
+        </div>
+        <div class="person-ssh-banner">
+          <code>ssh -p {{u.port}} {{u.name}}@{{access_host}}</code>
+        </div>
+        <p class="person-access-steps" data-ssh-guide-pane="terminal">1) Windows PowerShell 또는 Mac 터미널에 위 명령어를 붙여넣으세요. 2) 비밀번호 입력 시 화면에 글자가 보이지 않아도 정상이며 Enter를 누르면 접속됩니다.</p>
+        <p class="person-access-steps" data-ssh-guide-pane="vscode" hidden>1) VS Code에서 Remote - SSH 확장을 설치한 뒤 F1 → Connect to Host를 선택해 위 주소를 입력하세요. 2) 비밀번호 입력 후 <code>/home/{{u.name}}</code> 폴더를 바로 열 수 있습니다.</p>
+      </div>
+
+      <div class="person-seg-bar" role="tablist" aria-label="계정 상세 작업">
+        <button type="button" role="tab" class="active" data-person-tab="profile" aria-selected="true">프로필 · 즉시 수정</button>
+        <button type="button" role="tab" data-person-tab="password" aria-selected="false">비밀번호 재설정</button>
+        <button type="button" role="tab" data-person-tab="lifecycle" aria-selected="false">개인 홈 백업 · 삭제</button>
+      </div>
+
+      <div class="person-tab-pane" data-person-pane="profile">
+        <dl class="person-facts">
+          <div><dt>사용자명</dt><dd>{% if u.profile.display_name %}{{u.profile.display_name}}{% else %}<span class="na-pill">미입력 (N/A)</span>{% endif %}</dd></div>
+          <div><dt>학번</dt><dd>{% if u.profile.student_id %}{{u.profile.student_id}}{% else %}<span class="na-pill">미입력 (N/A)</span>{% endif %}</dd></div>
+          <div><dt>SSH 포트</dt><dd><strong>{{u.port}}</strong></dd></div>
+          <div><dt>개인 홈</dt><dd><code>/home/{{u.name}}</code></dd></div>
+          <div><dt>이메일</dt><dd>{% if u.profile.email %}{{u.profile.email}}{% else %}<span class="na-pill">미입력 (N/A)</span>{% endif %}</dd></div>
+          <div><dt>추가일자 / 종료일</dt><dd>{% if u.profile.joined_on or u.profile.expires_on %}{{u.profile.joined_on or '—'}} ~ {{u.profile.expires_on or '—'}}{% else %}<span class="na-pill">미입력 (N/A)</span>{% endif %}</dd></div>
+        </dl>
+        {% if u.profile.notes %}<p class="person-note">{{u.profile.notes}}</p>{% endif %}
+
+        <form method="post" action="/hot-action" class="person-edit-form" data-lab-title="{{lab.title}}" data-impact="계정 정보 수정" data-review-tone="safe" data-submit-label="프로필 저장" data-review="관리 정보만 저장합니다. 접속 권한과 실행 환경은 변경되지 않습니다.">
+          <input type="hidden" name="csrf" value="{{session.csrf}}">
+          <input type="hidden" name="action" value="account_metadata">
+          <input type="hidden" name="lab" value="{{lab.id}}">
+          <input type="hidden" name="user" value="{{u.name}}">
+          <input type="hidden" name="confirm" value="{{lab.id}}">
+          <div class="form-grid">
+            {% for key,label,kind,limit in [('display_name','사용자명','text',100),('student_id','학번','text',40),('email','이메일','email',160),('joined_on','추가일자','date',10),('expires_on','이용 종료일','date',10)] %}
+            <div>
+              <label for="{{u.name}}-{{key}}">{{label}}</label>
+              <input id="{{u.name}}-{{key}}" type="{{kind}}" name="{{key}}" maxlength="{{limit}}" value="{{u.profile[key] or ''}}">
+            </div>
+            {% endfor %}
+          </div>
+          <label for="{{u.name}}-notes">메모</label>
+          <textarea id="{{u.name}}-notes" name="notes" rows="2" maxlength="600">{{u.profile.notes or ''}}</textarea>
+          <p class="muted">이용 종료일은 관리용 기록입니다. 계정을 자동으로 정지하지 않습니다.</p>
+          <button {% if not lab.writable %}disabled{% endif %}>프로필 저장</button>
+        </form>
+      </div>
+
+      <div class="person-tab-pane" data-person-pane="password" hidden>
+        <p class="safe-edit">선택한 계정의 다음 SSH·로그인 접속부터 새 비밀번호가 적용됩니다. 다른 계정이나 실행 중인 학습 프로세스는 중단되지 않습니다.</p>
+        <form method="post" action="/hot-action" class="person-edit-form" data-lab-title="{{lab.title}}" data-impact="계정 비밀번호 변경" data-review-tone="safe" data-submit-label="비밀번호 변경 적용" data-review="선택한 계정의 다음 로그인부터 적용됩니다. 현재 접속·실행 작업과 다른 계정의 비밀번호는 변경하지 않습니다.">
+          <input type="hidden" name="csrf" value="{{session.csrf}}">
+          <input type="hidden" name="action" value="account_password">
+          <input type="hidden" name="lab" value="{{lab.id}}">
+          <input type="hidden" name="user" value="{{u.name}}">
+          <input type="hidden" name="confirm" value="{{lab.id}}">
+          <div class="form-grid">
+            <div>
+              <label for="pw-{{u.name}}">새 비밀번호</label>
+              <input id="pw-{{u.name}}" type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password">
+            </div>
+            <div>
+              <label for="pw-confirm-{{u.name}}">새 비밀번호 확인</label>
+              <input id="pw-confirm-{{u.name}}" type="password" name="password_confirm" minlength="8" maxlength="128" required autocomplete="new-password">
+            </div>
+          </div>
+          <button {% if not lab.writable %}disabled{% endif %}>비밀번호 변경</button>
+        </form>
+      </div>
+
+      <div class="person-tab-pane" data-person-pane="lifecycle" hidden>
+        <div class="person-lifecycle-grid">
+          <div class="person-lifecycle-card">
+            <strong>개인 홈 무중단 백업</strong>
+            <p class="muted"><code>/home/{{u.name}}</code> <span>폴더와 계정 복구 메타데이터를 관리자 전용 저장공간에 보관합니다.</span></p>
+            <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="계정 백업" data-review-tone="safe" data-submit-label="백업 시작" data-review="개인 폴더와 계정 정보를 백업합니다. 기존 계정과 자료는 유지됩니다.">
+              <input type="hidden" name="csrf" value="{{session.csrf}}">
+              <input type="hidden" name="action" value="account_backup">
+              <input type="hidden" name="lab" value="{{lab.id}}">
+              <input type="hidden" name="confirm" value="{{lab.id}}">
+              <input type="hidden" name="user" value="{{u.name}}">
+              <button class="secondary" {% if not lab.writable %}disabled{% endif %}>개인 홈 백업 시작</button>
+            </form>
+          </div>
+
+          <div class="person-lifecycle-card is-danger">
+            <strong>백업 후 계정 삭제</strong>
+            <p class="muted"><span>백업 완료를 검증한 뒤 로그인 계정과</span> <code>/home/{{u.name}}</code> <span>폴더를 삭제합니다.</span> <span>{{ '공용 컨테이너와 다른 구성원은 유지됩니다.' if current.account_layout == 'shared' else '해당 계정의 개인 컨테이너도 제거됩니다.' }}</span></p>
+            <form method="post" action="/hot-action" data-lab-title="{{lab.title}}" data-impact="백업 후 계정 삭제" data-submit-label="백업 후 영구 삭제" data-review="선택한 계정의 로그인을 제거하고 개인 폴더를 삭제합니다. 복구용 백업을 먼저 검증하며 다른 계정의 자료는 삭제하지 않습니다.">
+              <input type="hidden" name="csrf" value="{{session.csrf}}">
+              <input type="hidden" name="action" value="account_delete">
+              <input type="hidden" name="lab" value="{{lab.id}}">
+              <input type="hidden" name="confirm" value="{{lab.id}}">
+              <input type="hidden" name="user" value="{{u.name}}">
+              <input type="hidden" name="confirm_user" value="{{u.name}}">
+              <input type="hidden" name="ack_delete" value="yes">
+              <button class="danger" {% if not lab.writable or lab.users|length <= 1 %}disabled{% endif %}>계정 삭제 검토</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </details>
+  {% endfor %}
+  </section>
+</div>
 <p data-account-empty hidden>검색 결과 없음</p>

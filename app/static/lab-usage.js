@@ -160,7 +160,10 @@
       const rem = !stale && data.cpu_util != null && data.cpu_count > 0
         ? Math.max(0, data.cpu_count * (1 - data.cpu_util / 100))
         : null;
-      hostFreeCpu.textContent = rem == null ? "N/A" : "(" + t("여유") + " " + rem.toFixed(1) + "c)";
+      hostFreeCpu.textContent =
+        rem == null
+          ? t("전체") + " " + (data.cpu_count || 0) + " " + t("코어") + " · N/A"
+          : data.cpu_util.toFixed(1) + "% (" + t("여유") + " " + rem.toFixed(1) + " / " + data.cpu_count + " " + t("코어") + ")";
     }
   }
   async function refresh() {

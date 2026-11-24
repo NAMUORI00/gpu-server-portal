@@ -41,7 +41,7 @@
   function chart(
     node,
     points,
-    { label, format, color = "#218878", max = null, keyboard = true } = {},
+    { label, format, color = "var(--lab-0)", max = null, keyboard = true } = {},
   ) {
     node.replaceChildren();
     node.setAttribute("viewBox", "0 0 400 100");
@@ -57,7 +57,7 @@
           x2: 394,
           y1: 75,
           y2: 75,
-          stroke: "#d9e5e8",
+          stroke: "var(--border)",
           "stroke-dasharray": "4 5",
         }),
       );
