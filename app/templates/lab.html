@@ -657,14 +657,16 @@
           {% set g_owners = [] %}
           {% for owner in data.labs %}{% if g.index in (owner.gpu_indices or [owner.gpu]) %}{% set _ = g_owners.append(owner) %}{% endif %}{% endfor %}
           {% set other_owners = g_owners|rejectattr('id','equalto',lab.id)|list %}
-          <label class="gpu-choice {{ 'is-owned' if g.index in lab_idxs else 'is-other' if other_owners else 'is-free' }}">
+          {% set external = g.external_containers|default([]) %}
+          {% set occupied = other_owners or external or g.unresolved_work or g.util > 0 or g.used > 32 %}
+          <label class="gpu-choice {{ 'is-owned' if g.index in lab_idxs else 'is-other' if occupied else 'is-free' }}">
             <div class="gpu-choice-top">
-              <input type="checkbox" name="gpu_selection" value="{{g.index}}" data-owner-title="{{other_owners|map(attribute='title')|join(', ')}}" data-gpu-busy="{{ 'yes' if (g.util > 0 or g.used > 32) and g.index not in lab_idxs else 'no' }}" {% if g.index in lab_idxs %}checked{% endif %}>
+              <input type="checkbox" name="gpu_selection" value="{{g.index}}" data-owner-title="{{(other_owners|map(attribute='title')|list + external|map(attribute='name')|list)|join(', ')}}" data-gpu-busy="{{ 'yes' if occupied and g.index not in lab_idxs else 'no' }}" {% if g.index in lab_idxs %}checked{% elif external %}disabled{% endif %}>
               <strong>GPU {{g.index}}</strong>
-              <span class="sig-badge {{ 'sig-safe' if g.index in lab_idxs else 'sig-warn' if other_owners else 'sig-idle' }}">{{ '현재 배정' if g.index in lab_idxs else '타 연구실' if other_owners else '미배정 여유' }}</span>
+              <span class="sig-badge {{ 'sig-safe' if g.index in lab_idxs else 'sig-warn' if occupied else 'sig-idle' }}">{{ '현재 배정' if g.index in lab_idxs else '타 연구실' if other_owners else '연결됨' if external else 'GPU 사용 감지' if occupied else '미배정 여유' }}</span>
             </div>
             <small>{{g.util}}% · {{"%.1f"|format(g.used/1024.0)}} / {{"%.0f"|format(g.total/1024.0)}} GB · {{g.temp}} °C</small>
-            <small class="gpu-choice-owner">{{ g_owners|map(attribute='title')|join(', ') if g_owners else '즉시 연결 가능' }}</small>
+            <small class="gpu-choice-owner">{{ (g_owners|map(attribute='title')|list + external|map(attribute='name')|list)|join(', ') or ('소속 미확인 작업' if occupied else '즉시 연결 가능') }}</small>
           </label>
           {% endfor %}
         </div>

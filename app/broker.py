@@ -350,6 +350,17 @@ def process_request(req):
                 result = __import__("telemetry").latest_lab(req["usage_lab"]) if req.get("usage_lab") else __import__("telemetry").read(
                     req.get("hours", 2), req.get("start"), req.get("end")
                 )
+                if not req.get("usage_lab") and not result.get("historical") and result.get("latest"):
+                    try:
+                        live = {g["index"]: g for g in snapshot()["gpus"]}
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        live = {}
+                    for gpu in result["latest"]["gpus"]:
+                        current = live.get(gpu["index"])
+                        gpu["connections_known"] = current is not None
+                        if current is not None:
+                            gpu["external_containers"] = current.get("external_containers", [])
+                            gpu["unresolved_work"] = current.get("unresolved_work", False)
             elif req.get("action") == "provision_sources":
                 result = __import__("lifecycle").sources()
             elif req.get("action") == "telemetry_retention":

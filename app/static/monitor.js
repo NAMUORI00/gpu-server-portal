@@ -220,6 +220,9 @@
     if (value == null || !(max > 0)) box.append(node("small", "N/A"));
     parent.append(box);
   }
+  function hasWork(gpu) {
+    return gpu.unresolved_work || Number(gpu.util) > 0 || Number(gpu.used) > 32;
+  }
   function renderHeadroom() {
     const d = data.latest;
     const strip = el("monitor-headroom");
@@ -230,7 +233,8 @@
       ...Object.keys(ownedMap).map(Number),
       ...d.disks.flatMap((s) => s.gpu_indices || []),
     ]);
-    const freeGpus = d.gpus.filter((g) => !assignedIdxs.has(g.index));
+    const freeGpus = d.gpus.filter((g) => !assignedIdxs.has(g.index) && !g.external_containers?.length
+      && !hasWork(g) && g.connections_known !== false);
     const freeVramGb = freeGpus.reduce((n, g) => n + (g.total || 0) / 1024, 0);
     const totalCpu = d.cpu_count || 0;
     const cpuUtil = d.cpu_util ?? 0;
@@ -296,11 +300,15 @@
           ownerTitle = diskOwner.title;
         }
       }
+      const services = g.external_containers || [];
+      const occupied = Boolean(ownerLabId || services.length || hasWork(g) || g.connections_known === false);
+      const labels = [ownerTitle, ...services.map(s => s.name)].filter(Boolean);
+      if (g.unresolved_work || (!labels.length && hasWork(g))) labels.push(t("소속 미확인 작업"));
       const tile = node(
         "article",
         "",
         "gpu-rack-tile" +
-          (!ownerLabId ? " unassigned" : "") +
+          (!occupied ? " unassigned" : "") +
           (ownerLabId && ownerLabId === selectedLab ? " active" : ""),
       );
       tile.setAttribute("tabindex", "0");
@@ -310,6 +318,8 @@
           selectedLab = ownerLabId;
           render();
           el("lab-users-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else if (services.length) {
+          window.location.assign("/containers/docker/" + services[0].id);
         } else {
           open("hardware");
         }
@@ -330,12 +340,12 @@
       );
       const ownerEl = node(
         "div",
-        ownerTitle || t("미배정 여유"),
-        "gpu-tile-owner" + (!ownerLabId ? " is-free" : ""),
+        labels.join(" · ") || t(g.connections_known === false ? "수집 대기" : "미배정 여유"),
+        "gpu-tile-owner" + (!occupied ? " is-free" : ""),
       );
       tile.append(head, ownerEl);
 
-      if (ownerLabId) {
+      if (occupied) {
         const smPct = g.util ?? 0;
         const vramPct = g.total ? ((g.used || 0) / g.total) * 100 : 0;
         const smRow = node("div", "", "gpu-tile-row");
