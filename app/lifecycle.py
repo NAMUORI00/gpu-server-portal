@@ -506,7 +506,7 @@ def worker(p, job):
             "--cap-drop",
             "ALL",
             "--pids-limit",
-            "4096",
+            "-1",
             "--shm-size",
             "1g",
             "--log-driver",
