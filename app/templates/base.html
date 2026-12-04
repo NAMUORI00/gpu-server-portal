@@ -4,38 +4,28 @@
   <a class="brand" href="/"><img class="brand-logo" src="/static/models/brand-mark.svg" alt=""><span>Orvia</span></a>
   <div class="side-label">WORKSPACE CONSOLE</div>
   <nav class="nav" aria-label="주 메뉴">
-    <div class="side-group-label">상태 보기</div>
     <a href="/" class="{{ 'active' if request.path == '/' else '' }}">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.2"/><rect x="11" y="3" width="6" height="6" rx="1.2"/><rect x="3" y="11" width="6" height="6" rx="1.2"/><rect x="11" y="11" width="6" height="6" rx="1.2"/></svg>
-      <span>서버 현황</span>
+      <span>현황</span>
     </a>
-    <a href="/monitor" class="{{ 'active' if request.path.startswith('/monitor') else '' }}">
-      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 11h3l2-5.5 3.5 9 2.5-5 1.5 1.5h2.5"/></svg>
-      <span>운영 현황</span>
-    </a>
-    <div class="side-group-label">연구실 · 환경 관리</div>
-    <a href="/labs" class="{{ 'active' if request.path.startswith('/labs') and not request.path.startswith('/labs/add') else '' }}">
+    <a href="/labs" class="{{ 'active' if request.path.startswith('/labs') else '' }}">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5 17 6.5 10 10.5 3 6.5Z"/><path d="M3 10.2 10 14.2 17 10.2"/><path d="M3 13.8 10 17.8 17 13.8"/></svg>
       <span>연구실</span>
-    </a>
-    <a href="/labs/add" class="{{ 'active' if request.path.startswith('/labs/add') else '' }}">
-      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M10 6v8M6 10h8"/></svg>
-      <span>연구실 추가</span>
     </a>
     <a href="/containers" class="{{ 'active' if request.path.startswith('/containers') else '' }}">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 17 6v8l-7 4-7-4V6ZM3 6l7 4 7-4M10 10v8"/></svg>
       <span>컨테이너 관리</span>
     </a>
-    <div class="side-group-label">문서 · 기록</div>
     <a href="/manual" class="{{ 'active' if request.path.startswith('/manual') else '' }}">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3h7l3 3v11a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M12.5 3v3h3"/><path d="M7.5 9.5h5"/><path d="M7.5 13h5"/></svg>
       <span>이용 안내서</span>
     </a>
-    <details class="advanced-menu" {% if request.path.startswith('/activity') %}open{% endif %}>
+    <details class="advanced-menu" {% if request.path.startswith('/activity') or request.path.startswith('/monitor') %}open{% endif %}>
       <summary>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6.5v4l2.5 1.5"/></svg>
         <span>고급 관리</span>
       </summary>
+      <a href="/monitor" class="{{ 'active' if request.path.startswith('/monitor') else '' }}"><span>사용 기록</span></a>
       <a href="/activity" class="{{ 'active' if request.path.startswith('/activity') else '' }}"><span>작업 기록</span></a>
     </details>
   </nav>

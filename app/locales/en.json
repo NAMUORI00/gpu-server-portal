@@ -1291,5 +1291,20 @@
   "검토된 SSH·개발 도구·유휴 MPS": "Reviewed SSH, development tools and idle MPS sessions",
   "세션 유지": "Keep sessions",
   "검토된 세션 종료 허용": "Allow closing reviewed sessions",
-  "배정 대상": "Assigned to"
+  "배정 대상": "Assigned to",
+  "현황": "Overview",
+  "사용 기록": "Usage history",
+  "사용 기록 ›": "Usage history ›",
+  "기간별 사용 추이와 기록 보관 설정입니다.": "Usage trends by period and history retention settings.",
+  "현재 상태 보기 ›": "View current status ›",
+  "서버 사용 추이": "Server usage trends",
+  "연구실별 사용 기록": "Usage by lab",
+  "연구실을 선택하면 사용자별 기록이 열립니다.": "Select a lab to open per-user history.",
+  "연구실 자원 사용": "Lab resource usage",
+  "자원 사용": "Resource usage",
+  "한도·배정": "Limit / allocation",
+  "서버 전체 대비": "Share of the whole server",
+  "할당": "Allocated",
+  "한도": "Limit",
+  "자원 종류": "Resource"
 }

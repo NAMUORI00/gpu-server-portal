@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>서버 현황</span>{% endblock %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>현황</span>{% endblock %}
 {% block topbar_tools %}<button type="button" class="secondary help-toggle-btn" data-help-toggle aria-expanded="false"><span>?</span><span>화면 도움말</span></button>{% endblock %}
 {% block help_banner %}
 <div id="help-banner" class="help-banner" hidden>
@@ -11,7 +11,7 @@
 <section class="page-head">
   <div>
     <div class="vm-title-row">
-      <h1>서버 현황</h1>
+      <h1>현황</h1>
       <span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i><span id="twin-sync">실시간 동기화</span> <small id="twin-time">{{data.updated}}</small></span>
     </div>
     <p class="vm-sub-meta"><span>{{ data.gpus[0].name if data.gpus else 'GPU Server' }}</span> · <span>{{data.cpu_count}} 스레드</span> · <span>{{data.memory_total_gib}} GiB RAM</span></p>
@@ -67,7 +67,7 @@
             <h2>{{ data.gpus[0].name if data.gpus else 'GPU Server' }} ({{data.gpus|length}}-GPU)</h2>
             <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
           </div>
-          <span class="cloud-panel-meta">{{data.gpus|length}} Slots</span>
+          <a class="cloud-panel-link" href="/monitor">사용 기록 ›</a>
         </div>
         <div class="rack-table-head" aria-hidden="true">
           <span>슬롯</span>
