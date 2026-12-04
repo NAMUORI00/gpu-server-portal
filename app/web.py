@@ -254,7 +254,39 @@ def lab_add_page():
 def containers_page():
     data = call({"action": "status"})
     catalog = call({"action": "catalog"})
-    return render_template("containers.html", data=data, catalog=catalog, containers=container_rows(data, catalog))
+    state = request.args.get("state", "running")
+    query = request.args.get("q", "").strip()[:128]
+    inventory = data.get("engine_containers", [])
+    matches = [row for row in inventory if (state == "all" or (row["state"] == "running") == (state != "stopped"))
+               and query.casefold() in (row["name"] + " " + row["image"] + " " + row["id"]).casefold()]
+    return render_template("containers.html", data=data, catalog=catalog, containers=container_rows(data, catalog),
+                           engine=matches, engine_total=len(inventory), state=state, query=query)
+
+
+@app.get("/containers/docker/<cid>")
+def docker_detail(cid):
+    try:
+        item = call(dict(action="docker_detail", cid=cid))
+    except ValueError as exc:
+        return str(exc), 404
+    return render_template("docker_detail.html", item=item)
+
+
+@app.get("/api/docker/<cid>/logs")
+def docker_logs(cid):
+    try:
+        return jsonify(call(dict(action="docker_logs", cid=cid)))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/docker/<cid>/metrics")
+def docker_metrics(cid):
+    try:
+        item = call(dict(action="docker_detail", cid=cid))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 404
+    return jsonify({key: item[key] for key in ("stats", "state", "gpu_memory", "gpus", "processes", "started")})
 
 
 def container_rows(data, catalog):
@@ -297,9 +329,7 @@ def lab_page(lab_id, section="overview"):
         limits="CPU·메모리 점유율",
         gpu="GPU",
         storage="연구실 디스크",
-        images="환경 템플릿",
         backups="백업 · 안내서",
-        maintenance="환경 관리",
         files="저장공간 분석",
     )
     if section not in titles:
@@ -444,6 +474,9 @@ def images_api(provider):
 @app.post("/hot-action")
 def hot_action():
     fields = [
+        "ack_idle_sessions",
+        "review_token",
+        "native_accounts",
         "ack_downtime",
         "ack_recreate",
         "ack_environment",

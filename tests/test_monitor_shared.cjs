@@ -27,6 +27,7 @@ async function render({missing=false,stopped=false,english=false}={}) {
   const messages=english?JSON.parse(fs.readFileSync(path.join(__dirname,'../app/locales/en.json'),'utf8')):{};
   const viz={svg:tag=>new Element(tag),chart(){},hint(){},hide(){},show(){}};
   const context={document:{documentElement:{lang:english?"en":"ko"},getElementById:get,createElement:tag=>new Element(tag),addEventListener(){}},window:{OrviaViz:viz},fetch:async url=>({ok:true,json:async()=>url==='/api/translations'?messages:data}),setTimeout(){},clearTimeout(){},Date};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../app/static/gpu-usage.js'),'utf8'),context);
   vm.runInNewContext(code,context);
   await new Promise(setImmediate);
   assert.equal(get('monitor-error').textContent,'');
@@ -40,7 +41,7 @@ async function render({missing=false,stopped=false,english=false}={}) {
   assert.match(cards[0].text(),/1.0 KiB[/]s.*2.0 KiB[/]s/);
   assert.doesNotMatch(cards[0].text(),/30.0c/);
   assert.equal(get('monitor-users').children.length,12);
-  assert.match(get('lab-users-panel').note.text(),/공용 컨테이너 전체 사용량/);
+  assert.match(get('lab-users-panel').note.text(),/공용 컨테이너 기준/);
   for(const c of get('monitor-users').children) {assert.match(c.text(),/개별 집계 미지원/);assert.doesNotMatch(c.text(),/N[/]A/);}
   assert.match(get('network-ranking').text(),/개별 집계 미지원/);
   assert.doesNotMatch(get('network-ranking').text(),/N[/]A/);

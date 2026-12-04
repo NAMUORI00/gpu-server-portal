@@ -1,7 +1,6 @@
 """Bounded, read-only text browsing within configured laboratory mounts."""
 
 import os
-import pathlib
 import stat
 import hotops
 

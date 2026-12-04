@@ -1,6 +1,6 @@
 """Root-owned management boundary. Policy precedes every mutation."""
 
-import crypt, fcntl, json, os, pathlib, socketserver, subprocess, threading, time
+import json, os, pathlib, socketserver, subprocess, threading, time
 
 ETC = pathlib.Path("/etc/h200-console")
 STATE = pathlib.Path("/var/lib/h200-console")
@@ -196,6 +196,7 @@ def snapshot():
     data = dict(
         labs=labs,
         gpus=gpus,
+        engine_containers=__import__("docker_console").inventory(objects, c, gpus),
         events=events,
         host_storage=_host_storage_info(c, labs),
         load=os.getloadavg()[0],
@@ -341,10 +342,25 @@ def process_request(req):
         with LOCK:
             if req.get("action") == "status":
                 result = snapshot()
+            elif req.get("action") == "docker_detail":
+                result = __import__("docker_console").detail(req["cid"], snapshot())
+            elif req.get("action") == "docker_logs":
+                result = __import__("docker_console").logs(req["cid"])
             elif req.get("action") == "telemetry":
                 result = __import__("telemetry").latest_lab(req["usage_lab"]) if req.get("usage_lab") else __import__("telemetry").read(
                     req.get("hours", 2), req.get("start"), req.get("end")
                 )
+                if not req.get("usage_lab") and not result.get("historical") and result.get("latest"):
+                    try:
+                        live = {g["index"]: g for g in snapshot()["gpus"]}
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        live = {}
+                    for gpu in result["latest"]["gpus"]:
+                        current = live.get(gpu["index"])
+                        gpu["connections_known"] = current is not None
+                        if current is not None:
+                            gpu["external_containers"] = current.get("external_containers", [])
+                            gpu["unresolved_work"] = current.get("unresolved_work", False)
             elif req.get("action") == "provision_sources":
                 result = __import__("lifecycle").sources()
             elif req.get("action") == "telemetry_retention":
@@ -402,6 +418,8 @@ def process_request(req):
                 result = operate(req)
         if req.get("action") not in {
             "status",
+            "docker_detail",
+            "docker_logs",
             "catalog",
             "provision_sources",
             "telemetry",
@@ -413,6 +431,8 @@ def process_request(req):
     except Exception as e:
         if req.get("action") not in {
             "status",
+            "docker_detail",
+            "docker_logs",
             "catalog",
             "provision_sources",
             "telemetry",

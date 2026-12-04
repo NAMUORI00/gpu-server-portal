@@ -220,6 +220,9 @@
     if (value == null || !(max > 0)) box.append(node("small", "N/A"));
     parent.append(box);
   }
+  function hasWork(gpu) {
+    return gpu.unresolved_work || Number(gpu.util) > 0 || Number(gpu.used) > 32;
+  }
   function renderHeadroom() {
     const d = data.latest;
     const strip = el("monitor-headroom");
@@ -230,7 +233,8 @@
       ...Object.keys(ownedMap).map(Number),
       ...d.disks.flatMap((s) => s.gpu_indices || []),
     ]);
-    const freeGpus = d.gpus.filter((g) => !assignedIdxs.has(g.index));
+    const freeGpus = d.gpus.filter((g) => !assignedIdxs.has(g.index) && !g.external_containers?.length
+      && !hasWork(g) && g.connections_known !== false);
     const freeVramGb = freeGpus.reduce((n, g) => n + (g.total || 0) / 1024, 0);
     const totalCpu = d.cpu_count || 0;
     const cpuUtil = d.cpu_util ?? 0;
@@ -296,11 +300,15 @@
           ownerTitle = diskOwner.title;
         }
       }
+      const services = g.external_containers || [];
+      const occupied = Boolean(ownerLabId || services.length || hasWork(g) || g.connections_known === false);
+      const labels = [ownerTitle, ...services.map(s => s.name)].filter(Boolean);
+      if (g.unresolved_work || (!labels.length && hasWork(g))) labels.push(t("소속 미확인 작업"));
       const tile = node(
         "article",
         "",
         "gpu-rack-tile" +
-          (!ownerLabId ? " unassigned" : "") +
+          (!occupied ? " unassigned" : "") +
           (ownerLabId && ownerLabId === selectedLab ? " active" : ""),
       );
       tile.setAttribute("tabindex", "0");
@@ -310,6 +318,8 @@
           selectedLab = ownerLabId;
           render();
           el("lab-users-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else if (services.length) {
+          window.location.assign("/containers/docker/" + services[0].id);
         } else {
           open("hardware");
         }
@@ -330,12 +340,12 @@
       );
       const ownerEl = node(
         "div",
-        ownerTitle || t("미배정 여유"),
-        "gpu-tile-owner" + (!ownerLabId ? " is-free" : ""),
+        labels.join(" · ") || t(g.connections_known === false ? "수집 대기" : "미배정 여유"),
+        "gpu-tile-owner" + (!occupied ? " is-free" : ""),
       );
       tile.append(head, ownerEl);
 
-      if (ownerLabId) {
+      if (occupied) {
         const smPct = g.util ?? 0;
         const vramPct = g.total ? ((g.used || 0) / g.total) * 100 : 0;
         const smRow = node("div", "", "gpu-tile-row");
@@ -478,7 +488,7 @@
       d.disks.find((s) => s.lab === selectedLab)?.title || "";
     const scopeNote = el("lab-users-panel").querySelector(":scope > p.muted");
     if (scopeNote) scopeNote.textContent = t(sharedLab(selectedLab)
-      ? "공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다."
+      ? "CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."
       : "CPU·메모리는 계정 환경 기준이며 GPU·연구실 디스크는 연구실 단위 공동 자원입니다.");
   }
   function render() {
@@ -490,6 +500,8 @@
         "monitor-labs",
         "monitor-users",
         "network-ranking",
+        "gpu-attribution",
+        "selected-gpu-unassigned",
       ].forEach((id) => el(id)?.replaceChildren());
       el("monitor-health").textContent = t("기록 없음");
       el("monitor-time").textContent = "—";
@@ -654,6 +666,8 @@
     });
 
     renderGpuRack();
+    el("gpu-attribution").replaceChildren();
+    window.OrviaGpuUsage.renderUnassigned(el("gpu-attribution"), d.gpu_attribution, {translate:t, stale});
     renderLabs();
 
     const users = el("monitor-users");
@@ -678,9 +692,10 @@
         );
         button.onclick = () => open("account", a.lab + "/" + a.user);
         card.append(button);
+        window.OrviaGpuUsage.renderAccount(card, a.gpu_usage, {translate:t, stale});
         if (sharedLab(a.lab)) {
-          card.append(node("p", t("개별 집계 미지원"), "metric-caption"));
-          card.append(node("p", t("공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다."), "muted"));
+          card.append(node("p", "CPU · RAM · " + t("네트워크") + ": " + t("개별 집계 미지원"), "metric-caption"));
+          card.append(node("p", t("CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."), "muted"));
           users.append(card);
           return;
         }
@@ -718,6 +733,8 @@
         card.append(traffic);
         users.append(card);
       });
+    el("selected-gpu-unassigned").replaceChildren();
+    window.OrviaGpuUsage.renderUnassigned(el("selected-gpu-unassigned"), d.gpu_attribution, {translate:t, stale, lab:selectedLab});
     renderNetwork(el("network-ranking"), selectedLab);
     if (el("monitor-detail").open) renderDetail();
   }
@@ -892,13 +909,15 @@
       const a = d.accounts.find((a) => a.lab + "/" + a.user === selected);
       if (!a) return;
       title = a.user;
+      window.OrviaGpuUsage.renderAccount(body, a.gpu_usage, {translate:t,
+        stale:!data.historical && Date.now()/1000-d.ts>180});
       if (sharedLab(a.lab)) {
         const list = node("dl", "", "detail-values");
         row(list, "공용 컨테이너", t(a.running ? "실행 중" : "정지"));
-        for (const label of ["CPU 사용량", "메모리", "GPU", "네트워크", "디스크 읽기 / 쓰기", "주요 프로세스"]) {
+        for (const label of ["CPU 사용량", "메모리", "네트워크", "디스크 읽기 / 쓰기", "주요 프로세스"]) {
           row(list, label, t("개별 집계 미지원"));
         }
-        body.append(list, node("p", t("공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다."), "muted"));
+        body.append(list, node("p", t("CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."), "muted"));
         const link = node("a", t("연구실"), "button");
         link.href = "/labs/" + encodeURIComponent(a.lab);
         body.append(link);
@@ -913,7 +932,6 @@
         a.cpu == null ? "N/A" : (a.cpu / 100).toFixed(2) + " " + t("코어"),
       );
       row(list, "메모리", a.memory || "N/A");
-      row(list, "GPU", t("연구실 공동 사용 · 사용자별 미집계"));
       row(list, "연구실", d.disks.find((s) => s.lab === a.lab)?.title || a.lab);
       row(
         list,

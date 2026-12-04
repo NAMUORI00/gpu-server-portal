@@ -1,8 +1,8 @@
 """Root worker entered through the authenticating Linux user's sudo command."""
-import sys,pathlib,os,json,fcntl,select,time,threading,subprocess
+import sys,pathlib,os,json,fcntl,select,time
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
 import broker,hotops
-READS={'status','catalog','provision_sources','provision_plans','telemetry','storage_usage','files'}
+READS={'status','catalog','provision_sources','provision_plans','telemetry','storage_usage','files','docker_detail','docker_logs'}
 
 def main():
     if os.geteuid()!=0 or not os.environ.get('SUDO_USER') or not os.environ.get('SUDO_UID'): raise SystemExit(1)

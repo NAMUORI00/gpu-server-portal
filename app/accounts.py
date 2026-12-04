@@ -1,6 +1,6 @@
 """Add a separate account container to an existing shared laboratory mount."""
 
-import crypt, json, os, pathlib, pwd, re, shutil, socket, subprocess, threading, time, uuid
+import crypt, os, pathlib, pwd, re, shutil, socket, subprocess, threading, time, uuid
 import account_profile, hotops, lifecycle, maintenance, recovery
 
 
@@ -209,7 +209,7 @@ def worker(lab, name, password_hash, profile, source, job):
             "KILL",
         ]
         h["SecurityOpt"] = ["no-new-privileges:true"]
-        h["PidsLimit"] = 4096
+        h["PidsLimit"] = -1
         h["Tmpfs"] = {
             "/tmp": "rw,nosuid,nodev,size=1073741824,mode=1777",
             "/run": "rw,nosuid,nodev,size=16777216,mode=755",

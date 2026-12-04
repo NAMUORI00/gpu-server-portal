@@ -62,6 +62,9 @@
 
   const indices = (lab) => (lab.gpu_indices && lab.gpu_indices.length ? lab.gpu_indices : [Number(lab.gpu)]).map(Number);
   const owners = (gpuIdx) => data.labs.filter((l) => indices(l).includes(Number(gpuIdx)));
+  const external = (gpu) => gpu.external_containers || [];
+  const hasWork = (gpu) => Boolean(gpu.unresolved_work) || Number(gpu.util || 0) > 0 || Number(gpu.used || 0) > 32;
+  const isFree = (gpu) => !owners(gpu.index).length && !external(gpu).length && !hasWork(gpu);
   const catalogLab = (labId) => (catalog.labs || []).find((l) => l.id === labId) || null;
   const cssVar = (name) =>
     getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -85,6 +88,19 @@
     const idxs = indices(lab);
     const utils = data.gpus.filter((g) => idxs.includes(g.index)).map((g) => Number(g.util || 0));
     return utils.length ? Math.max(...utils) : 0;
+  };
+  const maxLabGpuVram = (lab) => {
+    const idxs = indices(lab);
+    let maxUsed = 0;
+    let maxPct = 0;
+    for (const g of data.gpus) {
+      if (!idxs.includes(g.index)) continue;
+      const used = Number(g.used || 0);
+      const pct = g.total ? Math.round((used / Number(g.total)) * 100) : 0;
+      if (used > maxUsed) maxUsed = used;
+      if (pct > maxPct) maxPct = pct;
+    }
+    return { usedMib: maxUsed, vramPct: maxPct };
   };
 
   function syncUrlState() {
@@ -180,7 +196,7 @@
 
   /* ===================== STAGE RENDERING ===================== */
   function renderMetrics() {
-    const freeCount = data.gpus.filter((g) => !owners(g.index).length).length;
+    const freeCount = data.gpus.filter(isFree).length;
     const totalUsers = data.labs.reduce((n, l) => n + l.users.length, 0);
     const liveUsers = data.labs.reduce(
       (n, l) => n + l.users.filter((u) => u.status === "running").length,
@@ -205,7 +221,7 @@
 
   function renderChassis() {}
 
-  function makeFlatBarSvg(pct, high = false) {
+  function makeFlatBarSvg(pct, high = false, tone = "") {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct || 0))));
     const svg = svgNode("svg", {
       viewBox: "0 0 100 6",
@@ -213,6 +229,7 @@
       class: "cloud-bar-svg",
       "aria-hidden": "true",
     });
+    const fillCls = "cloud-bar-fill" + (tone ? " " + tone : "") + (high ? " is-high" : "");
     svg.append(
       svgNode("rect", { x: 0, y: 0, width: 100, height: 6, rx: 3, fill: "var(--track-bg)" }),
       svgNode("rect", {
@@ -221,7 +238,7 @@
         width: clamped,
         height: 6,
         rx: 3,
-        class: "cloud-bar-fill" + (high ? " is-high" : ""),
+        class: fillCls,
       }),
     );
     return svg;
@@ -284,13 +301,16 @@
     for (const gpu of sortedGpus) {
       const gpuOwners = owners(gpu.index);
       const effectiveOwner = effectiveOwnerFor(gpu);
-      const assigned = Boolean(effectiveOwner);
+      const services = external(gpu);
+      const activeWork = hasWork(gpu) || services.some((s) => s.active);
+      const assigned = Boolean(effectiveOwner) || services.length > 0 || activeWork;
       const isAssigning = assigningGpu === gpu.index;
       const highlighted =
         isAssigning ||
         (focusLabId &&
           (gpuOwners.some((o) => o.id === focusLabId) ||
             (stagedGpu && stagedGpu.gpu === gpu.index && stagedGpu.labId === focusLabId)));
+      const utilPct = Math.max(0, Math.min(100, Number(gpu.util || 0)));
       const vramPct = gpu.total ? Math.round((Number(gpu.used || 0) / Number(gpu.total)) * 100) : 0;
 
       const row = document.createElement("div");
@@ -302,31 +322,59 @@
       if (isAssigning) row.classList.add("is-assigning");
       if (highlighted) row.classList.add("is-selected");
       if (focusLabId && !highlighted) row.classList.add("is-dimmed");
+      const ownerSummary = [effectiveOwner?.title, ...services.map((s) => s.name)]
+        .filter(Boolean)
+        .join(", ");
       row.setAttribute(
         "aria-label",
-        "GPU " + gpu.index + " · " + (effectiveOwner ? effectiveOwner.title : t("미배정")),
+        "GPU " + gpu.index + " · " + (ownerSummary || t(activeWork ? "GPU 사용 감지" : "미배정")),
       );
 
       const slotCol = rawEl("strong", "GPU " + gpu.index, "rack-slot");
 
-      const statusCol = el("span", null, "rack-status " + (assigned ? "is-running" : "is-idle"));
-      statusCol.append(
-        el("i", null, "vm-dot"),
-        el("span", assigned ? "실행 중" : "미배정"),
-      );
+      const statusStateCls = activeWork ? "is-active" : assigned ? "is-running" : "is-idle";
+      const statusText = activeWork ? "GPU 사용 감지" : assigned ? "연결됨" : "미배정";
+      const statusCol = el("span", null, "rack-status " + statusStateCls);
+      statusCol.append(el("i", null, "vm-dot"), el("span", statusText));
 
-      const usageCol = el("div", null, "rack-usage");
-      const usageMeta = el("div", null, "rack-usage-meta");
-      usageMeta.append(
-        rawEl("strong", t("연산") + " " + gpu.util + "%", "rack-pct"),
-        rawEl("span", vramGb(gpu.used, gpu.total), "rack-vram"),
+      const computeCol = el("div", null, "rack-metric rack-compute");
+      const computeHead = el("div", null, "rack-metric-head");
+      computeHead.append(
+        el("small", "연산", "rack-mobile-label"),
+        rawEl("strong", utilPct + "%", "rack-metric-val" + (utilPct > 0 ? " is-live" : "")),
       );
-      usageCol.append(usageMeta, makeFlatBarSvg(vramPct, vramPct >= 85 || Number(gpu.util) >= 85));
+      computeCol.append(computeHead, makeFlatBarSvg(utilPct, utilPct >= 85, "is-compute"));
+
+      const vramCol = el("div", null, "rack-metric rack-vram-col");
+      const vramHead = el("div", null, "rack-metric-head");
+      vramHead.append(
+        el("small", "GPU 메모리", "rack-mobile-label"),
+        rawEl(
+          "span",
+          vramGb(gpu.used, gpu.total),
+          "rack-metric-val" + (Number(gpu.used || 0) > 32 ? " is-live" : ""),
+        ),
+      );
+      vramCol.append(vramHead, makeFlatBarSvg(vramPct, vramPct >= 85, "is-vram"));
 
       const ownerCol = el("div", null, "rack-owner");
-      if (assigned) {
-        ownerCol.append(rawEl("span", effectiveOwner.title, "rack-owner-name"));
-      } else {
+      if (effectiveOwner) {
+        const nameEl = rawEl("span", effectiveOwner.title, "rack-owner-name");
+        nameEl.title = effectiveOwner.title;
+        ownerCol.append(nameEl);
+      }
+      for (const service of services) {
+        const label = service.name + (service.active ? " · " + t("GPU 작업") : "");
+        const link = rawEl("a", label, "rack-owner-link");
+        link.href = "/containers/docker/" + encodeURIComponent(service.id);
+        link.title = label;
+        link.addEventListener("click", (event) => event.stopPropagation());
+        ownerCol.append(link);
+      }
+      if (gpu.unresolved_work || (activeWork && !effectiveOwner && !services.length)) {
+        ownerCol.append(el("span", "소속 미확인 작업", "rack-owner-name is-muted"));
+      }
+      if (!assigned) {
         const assignBtn = el(
           "button",
           isAssigning ? "대상 선택" : "+ 배정",
@@ -341,7 +389,7 @@
         ownerCol.append(assignBtn);
       }
 
-      row.append(slotCol, statusCol, usageCol, ownerCol);
+      row.append(slotCol, statusCol, computeCol, vramCol, ownerCol);
       row.addEventListener("pointerenter", () => {
         if (effectiveOwner) {
           hoveredLabId = effectiveOwner.id;
@@ -355,14 +403,19 @@
         }
       });
       row.addEventListener("click", () => {
-        if (assigned && effectiveOwner) {
+        if (effectiveOwner) {
           openLab(effectiveOwner.id, "resources");
+        } else if (services.length) {
+          window.location.assign("/containers/docker/" + encodeURIComponent(services[0].id));
+        } else if (activeWork) {
+          window.location.assign("/monitor");
         } else {
           assigningGpu = assigningGpu === gpu.index ? null : gpu.index;
           renderStage();
         }
       });
       row.addEventListener("keydown", (e) => {
+        if (e.target !== row) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           row.click();
@@ -401,6 +454,8 @@
       const isDimmed = Boolean(focusLabId && focusLabId !== lab.id);
       const idxs = indices(lab);
       const util = maxLabGpuUtil(lab);
+      const vram = maxLabGpuVram(lab);
+      const hasActiveVram = vram.usedMib > 32;
       const diskPct = Math.min(
         100,
         Math.max(0, Math.round((Number(lab.used_gb || 0) / Math.max(1, Number(lab.storage_gb || 1))) * 100)),
@@ -421,11 +476,13 @@
       const subText = isShared
         ? t("공용 컨테이너") + (commonPort ? " · " + t("포트") + " " + commonPort : "")
         : t("개별 컨테이너");
+      const titleEl = rawEl("strong", lab.title);
+      titleEl.title = lab.title;
       const subEl = rawEl("small", subText);
       subEl.title = isShared
         ? t("실행환경은 공유하지만 개인 폴더(/home)는 계정별로 격리 보호됩니다.")
         : t("계정마다 독립된 컨테이너와 SSH 포트를 사용합니다.");
-      nameCol.append(rawEl("strong", lab.title), subEl);
+      nameCol.append(titleEl, subEl);
 
       const accCol = rawEl("span", String(lab.users.length), "alloc-num");
       const gpuCol = rawEl("span", idxs.length ? "GPU " + idxs.join(", ") : t("미배정"), "alloc-mono");
@@ -436,15 +493,19 @@
         makeFlatBarSvg(diskPct, diskPct >= 85),
       );
 
+      const labBusyWarn = util >= 80 || vram.vramPct >= 90;
+      const labActive = util > 0 || hasActiveVram;
       const stateCol = el(
         "span",
         null,
-        "alloc-status " + (util >= 80 ? "is-warn" : util > 0 ? "is-running" : "is-idle"),
+        "alloc-status " + (labBusyWarn ? "is-warn" : labActive ? "is-running" : "is-idle"),
       );
-      stateCol.append(
-        el("i", null, "vm-dot"),
-        rawEl("span", util > 0 ? t("연산") + " " + util + "%" : t("대기")),
-      );
+      const stateText = util > 0
+        ? t("연산") + " " + util + "%"
+        : hasActiveVram
+          ? "VRAM " + vram.vramPct + "%"
+          : t("대기");
+      stateCol.append(el("i", null, "vm-dot"), rawEl("span", stateText));
 
       const actionsCol = el("div", null, "alloc-actions");
       if (assigningGpu !== null && lab.writable) {
@@ -501,7 +562,7 @@
       labFragments.push(row);
     }
 
-    const freeCount = data.gpus.filter((g) => !owners(g.index).length).length;
+    const freeCount = data.gpus.filter(isFree).length;
     const createRow = document.createElement("button");
     createRow.type = "button";
     createRow.className = "alloc-create-row";
@@ -1096,12 +1157,13 @@
       cb.checked = selectedGpus.has(g.index);
 
       const other = owners(g.index).filter((o) => o.id !== lab.id);
-      const otherTitles = other.map((o) => o.title).join(", ");
+      const otherTitles = [...other.map((o) => o.title), ...external(g).map((s) => s.name)].join(", ");
+      cb.disabled = external(g).length > 0 && !cb.checked;
       const isBusyOther = !idxs.includes(g.index) && (Number(g.util) > 0 || Number(g.used) > 32);
       if (otherTitles) cb.dataset.ownerTitle = otherTitles;
       cb.dataset.gpuBusy = isBusyOther ? "yes" : "no";
 
-      const subText = other.length
+      const subText = otherTitles
         ? otherTitles
         : Number(g.util) > 0
           ? g.util + "%"
@@ -1511,9 +1573,7 @@
         ? createGpu
         : [...data.gpus]
             .sort((a, b) => b.index - a.index)
-            .find((g) => !owners(g.index).length && !g.util && g.used <= 32)?.index ??
-          data.gpus[0]?.index ??
-          0;
+            .find((g) => isFree(g) && !g.util && g.used <= 32)?.index;
 
     const gpuGrid = el("div", null, "gpu-toggle-grid");
     for (const g of data.gpus) {
@@ -1524,15 +1584,16 @@
       rb.name = "gpu_index";
       rb.value = String(g.index);
       rb.required = true;
-      rb.checked = g.index === defaultIdx;
+      rb.disabled = external(g).length > 0;
+      rb.checked = !rb.disabled && g.index === defaultIdx;
       const gOwners = owners(g.index);
-      const ownerTitles = gOwners.map((o) => o.title).join(", ");
+      const ownerTitles = [...gOwners.map((o) => o.title), ...external(g).map((s) => s.name)].join(", ");
       if (ownerTitles) rb.dataset.ownerTitle = ownerTitles;
       rb.dataset.gpuBusy = Number(g.util) > 0 || Number(g.used) > 32 ? "yes" : "no";
       pill.append(
         rb,
         rawEl("span", "GPU " + g.index),
-        rawEl("small", gOwners.length ? ownerTitles : t("미배정")),
+        rawEl("small", ownerTitles || t("미배정")),
       );
       gpuGrid.append(pill);
     }
@@ -1707,7 +1768,7 @@
         data.labs.find((l) => l.writable) ||
         data.labs[0];
       if (task === "assign-gpu") {
-        const free = data.gpus.find((g) => !owners(g.index).length);
+        const free = data.gpus.find(isFree);
         if (!free) {
           window.orviaToast?.("현재 미배정 여유 GPU가 없습니다.");
           return;

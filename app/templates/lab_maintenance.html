@@ -118,6 +118,11 @@
     <input type="hidden" name="ack_downtime" value="yes">
     <input type="hidden" name="ack_recreate" value="yes">
     <input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
+<label class="check-label"><input type="checkbox" name="native_accounts" value="yes" checked> 내부 passwd와 대시보드 비밀번호 변경 지원</label>
+{% set review=(catalog.get('merge_reviews') or {}).get(lab.id) %}
+{% if review %}<input type="hidden" name="review_token" value="{{review.token}}"><p>관리자가 현재 접속과 유휴 프로세스를 사전 검토했습니다. 새 GPU·CPU 작업이 감지되면 중단합니다.</p>
+<label for="idle-session-choice">검토된 SSH·개발 도구·유휴 MPS</label><select name="ack_idle_sessions" id="idle-session-choice"><option value="">세션 유지</option><option value="yes">검토된 세션 종료 허용</option></select>
+<p><span>통합 호스트네임</span>: {{review.hostname}}</p>{% endif %}
     <label for="shared-port-user">공용 접속 포트 선택</label>
     <select id="shared-port-user" name="user">{% for u in lab.users %}<option value="{{u.name}}">{{u.port}} · {{u.name}}</option>{% endfor %}</select>
     <button {% if not lab.writable %}disabled{% endif %}>공용 컨테이너 전환</button>

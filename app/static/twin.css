@@ -50,9 +50,13 @@
   flex-shrink: 0;
 }
 .vm-status-pill.is-running .vm-dot,
+.rack-status.is-active .vm-dot,
 .rack-status.is-running .vm-dot,
 .alloc-status.is-running .vm-dot {
   background: var(--safe-fg);
+}
+.rack-status.is-running .vm-dot {
+  opacity: 0.7;
 }
 .alloc-status.is-warn .vm-dot {
   background: var(--warn-fg);
@@ -131,7 +135,7 @@
 }
 .cloud-console-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  grid-template-columns: minmax(0, 0.93fr) minmax(0, 1.07fr);
   gap: 16px;
   align-items: start;
 }
@@ -175,9 +179,9 @@
 /* Left Panel: NVIDIA H200 8-GPU Rack Table */
 .rack-table-head {
   display: grid;
-  grid-template-columns: 62px 74px minmax(150px, 1fr) minmax(112px, 0.85fr);
+  grid-template-columns: 52px 106px 72px minmax(112px, 0.95fr) minmax(130px, 1.15fr);
   gap: 10px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
@@ -188,15 +192,18 @@
 .alloc-table-head .is-right {
   text-align: right;
 }
+.alloc-table-head .is-center {
+  text-align: center;
+}
 .rack-table-body {
   display: grid;
 }
 .rack-row {
   display: grid;
-  grid-template-columns: 62px 74px minmax(150px, 1fr) minmax(112px, 0.85fr);
+  grid-template-columns: 52px 106px 72px minmax(112px, 0.95fr) minmax(130px, 1.15fr);
   gap: 10px;
   align-items: center;
-  padding: 11px 16px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: background 0.12s ease, opacity 0.12s ease;
@@ -212,7 +219,7 @@
   background: var(--accent-soft);
 }
 .rack-row.is-dimmed {
-  opacity: 0.45;
+  opacity: 0.6;
 }
 .rack-slot {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -228,30 +235,50 @@
   font-size: 12px;
   color: var(--text);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rack-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rack-status.is-active {
+  color: var(--safe-fg);
+  font-weight: 600;
 }
 .rack-status.is-idle {
   color: var(--muted);
 }
-.rack-usage {
+.rack-metric {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
-.rack-usage-meta {
+.rack-metric-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
-.rack-pct {
+.rack-mobile-label {
+  display: none;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.rack-metric-val {
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rack-metric-val.is-live {
   color: var(--ink);
   font-weight: 600;
-}
-.rack-vram {
-  color: var(--muted);
-  white-space: nowrap;
 }
 .cloud-bar-svg {
   display: block;
@@ -261,13 +288,19 @@
 .cloud-bar-fill {
   fill: var(--accent);
 }
+.cloud-bar-fill.is-vram {
+  fill: var(--safe-fg);
+}
 .cloud-bar-fill.is-high {
   fill: var(--warn-fg);
 }
 .rack-owner {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 6px;
   min-width: 0;
+  overflow: hidden;
 }
 .rack-owner-name {
   font-size: 12px;
@@ -276,13 +309,28 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.rack-owner-name.is-muted {
+  color: var(--muted);
+}
+.rack-owner-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rack-owner-link:hover {
+  text-decoration: underline;
+}
 
 /* Right Panel: University Labs Allocation Table */
 .alloc-table-head {
   display: grid;
-  grid-template-columns: minmax(140px, 1.45fr) 44px 72px minmax(105px, 0.95fr) 76px 112px;
-  gap: 10px;
-  padding: 8px 16px;
+  grid-template-columns: minmax(150px, 1.45fr) 48px 66px minmax(112px, 0.95fr) 92px 132px;
+  gap: 8px;
+  padding: 8px 14px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
@@ -294,10 +342,10 @@
 }
 .alloc-row {
   display: grid;
-  grid-template-columns: minmax(140px, 1.45fr) 44px 72px minmax(105px, 0.95fr) 76px 112px;
-  gap: 10px;
+  grid-template-columns: minmax(150px, 1.45fr) 48px 66px minmax(112px, 0.95fr) 92px 132px;
+  gap: 8px;
   align-items: center;
-  padding: 13px 16px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: background 0.12s ease, opacity 0.12s ease;
@@ -309,7 +357,7 @@
   background: var(--accent-soft);
 }
 .alloc-row.is-dimmed {
-  opacity: 0.45;
+  opacity: 0.6;
 }
 .alloc-row.can-assign {
   background: var(--accent-soft);
@@ -320,12 +368,12 @@
   min-width: 0;
 }
 .alloc-name strong {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 .alloc-name small {
   font-size: 11px;
@@ -339,10 +387,11 @@
   font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 .alloc-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text);
   white-space: nowrap;
 }
@@ -354,6 +403,11 @@
   font-variant-numeric: tabular-nums;
   min-width: 0;
 }
+.alloc-disk > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .alloc-status {
   display: inline-flex;
   align-items: center;
@@ -361,6 +415,9 @@
   font-size: 12px;
   color: var(--text);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .alloc-status.is-idle {
   color: var(--muted);
@@ -373,15 +430,17 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 9px;
+  gap: 8px;
+  white-space: nowrap;
 }
 .alloc-link-btn {
   border: 0;
   background: transparent;
   padding: 2px 0;
   color: var(--accent-text);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 .alloc-link-btn:hover {
@@ -476,18 +535,29 @@
   color: var(--accent-fg);
 }
 
-@container workspace (max-width: 1160px) {
-  .kpi-strip-5 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+@container workspace (max-width: 1280px) {
   .cloud-console-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@container workspace (max-width: 680px) {
+@container workspace (max-width: 1120px) {
+  .kpi-strip-5 {
+    gap: 10px;
+  }
+  .kpi-tile {
+    padding: 12px 10px;
+  }
+  .kpi-tile strong {
+    font-size: 17px;
+  }
+}
+@container workspace (max-width: 860px) {
   .kpi-strip-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+  .kpi-tile:last-child {
+    grid-column: 1 / -1;
   }
   .kpi-tile {
     padding: 11px 10px;
@@ -495,21 +565,27 @@
   .kpi-tile strong {
     font-size: 16px;
   }
+}
+@container topo (max-width: 650px) {
   .rack-table-head,
   .alloc-table-head {
     display: none;
   }
   .rack-row {
-    grid-template-columns: auto 1fr;
-    gap: 6px 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
     padding: 11px 12px;
   }
-  .rack-usage {
-    grid-column: 1 / -1;
+  .rack-status {
+    justify-content: flex-end;
+  }
+  .rack-mobile-label {
+    display: inline;
   }
   .rack-owner {
     grid-column: 1 / -1;
     justify-content: flex-start;
+    padding-top: 2px;
   }
   .alloc-row {
     grid-template-columns: 1fr auto;
@@ -519,6 +595,9 @@
   .alloc-name {
     grid-column: 1 / -1;
   }
+  .alloc-num {
+    text-align: left;
+  }
   .alloc-disk {
     grid-column: 1 / -1;
   }
@@ -527,11 +606,6 @@
     justify-content: flex-start;
     padding-top: 4px;
     border-top: 1px solid var(--border-subtle);
-  }
-}
-@container workspace (max-width: 420px) {
-  .kpi-strip-5 {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

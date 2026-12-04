@@ -1,6 +1,6 @@
 """Transactional laboratory GPU reassignment with retained containers and bind data."""
 
-import copy, hashlib, json, pathlib, subprocess, time, uuid
+import copy, hashlib, json, subprocess, time, uuid
 from urllib.parse import quote
 import hotops, maintenance, recovery
 

@@ -1,0 +1,11 @@
+# Native-account laboratory consolidation
+
+The laboratory consolidation form can preserve Linux account records in a writable, persistent /etc mount. Personal homes retain their original storage paths, ownership and 0700 permissions. The storage pool root becomes 0711 so shared /home can be traversed without allowing its directory listing. Its former mode is recorded for rollback. No shared data folder is created when none existed.
+
+Native passwd requires setuid execution. Only no-new-privileges is removed from the recreated container; the existing capability bounding set, GPU allocation, resource limits, image, private networking and read-only root filesystem remain. Account database merging retains user password records verbatim. Legacy layouts that mount only /etc/shadow read the remaining databases through the live container root before migration.
+
+The normal gate still rejects any active GPU process or user process. Ending known idle SSH/development sessions requires explicit acknowledgement and a root-owned, private, expiring review record under the state directory's merge-reviews folder. That record binds a token to the container fingerprint and reviewed PID/start-time/executable/UID identities. New research processes, unexpected identities, CPU activity or GPU work reject the operation. Only reviewed idle MPS contexts and narrowly identified read-only monitoring children are allowed. The review creator is an operator procedure, not a public endpoint; the dashboard cannot generate its own bypass record.
+
+Only the selected laboratory's containers and recovery configuration are replaced. Original containers remain stopped with merge suffixes and are excluded from registration candidates. Shared account metadata, hostname, SSH port and backend are recorded in the normal policy, so account management, telemetry, guides and mount-first recovery use the new environment.
+
+Validation includes database collision checks, rollback metadata, native passwd and dashboard chpasswd tests in isolated containers without GPUs, private-home access checks, and SSH/SFTP tests with the previously distributed credentials. Research data backups remain the laboratory's responsibility; retained containers share the live storage and are not independent data backups.
