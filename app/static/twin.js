@@ -195,28 +195,168 @@
   }
 
   /* ===================== STAGE RENDERING ===================== */
+  const pctOf = (used, total) =>
+    Number(total) > 0 ? Math.round((Number(used || 0) / Number(total)) * 100) : null;
+  // One plain word per resource level so a reader does not have to judge raw numbers.
+  const LEVEL_TEXT = { low: "여유 있음", mid: "보통", high: "빠듯함" };
+  const levelOf = (pct) => (pct == null ? null : pct >= 85 ? "high" : pct >= 60 ? "mid" : "low");
+  const unattributedGpus = () =>
+    data.gpus
+      .filter((g) => {
+        const services = external(g);
+        const active = hasWork(g) || services.some((s) => s.active);
+        return Boolean(g.unresolved_work) || (active && !owners(g.index).length && !services.length);
+      })
+      .map((g) => g.index);
+
+  function setText(id, value) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = value;
+  }
+
+  function setLevel(id, pct) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const level = levelOf(pct);
+    node.textContent = level ? t(LEVEL_TEXT[level]) : "";
+    node.className = "kpi-level" + (level ? " is-" + level : "");
+  }
+
   function renderMetrics() {
-    const freeCount = data.gpus.filter(isFree).length;
+    const free = data.gpus.filter(isFree).map((g) => g.index).sort((a, b) => a - b);
     const totalUsers = data.labs.reduce((n, l) => n + l.users.length, 0);
     const liveUsers = data.labs.reduce(
       (n, l) => n + l.users.filter((u) => u.status === "running").length,
       0,
     );
+    const stopped = totalUsers - liveUsers;
     const usedStorage = data.labs.reduce((n, l) => n + Number(l.used_gb || 0), 0);
     const totalStorage = data.labs.reduce((n, l) => n + Number(l.storage_gb || 0), 0);
+    const cpuCount = Number(data.cpu_count || 0);
+    const load = Number(data.load);
+    const cpuPct = cpuCount > 0 && Number.isFinite(load) ? Math.round((load / cpuCount) * 100) : null;
+    const memPct = pctOf(data.memory_used_gib, data.memory_total_gib);
+    const diskPct = pctOf(usedStorage, totalStorage);
 
-    document.getElementById("twin-labs").textContent = data.labs.length;
-    document.getElementById("twin-users").textContent = totalUsers;
-    const liveEl = document.getElementById("twin-users-live");
-    if (liveEl) liveEl.textContent = "(" + liveUsers + " " + t("실행 중") + ")";
-    document.getElementById("twin-free").textContent = freeCount + " / " + data.gpus.length;
-    document.getElementById("twin-storage-text").textContent =
-      capGb(usedStorage) + " / " + capGb(totalStorage);
+    setText("twin-labs", data.labs.length);
+    setText("twin-users", totalUsers);
+    setText("twin-users-live", "· " + (stopped > 0 ? t("꺼짐") + " " + stopped : t("모두 켜짐")));
+    setText("twin-free", free.length);
+    setText(
+      "twin-free-detail",
+      (free.length ? "GPU " + free.join(", ") : t("모두 배정됨")) + " · " + t("전체") + " " + data.gpus.length,
+    );
+    setText("twin-cpu-pct", cpuPct == null ? "N/A" : cpuPct + "%");
+    setText("twin-cpu-detail", t("최근 1분 평균") + (cpuCount ? " · " + cpuCount + " " + t("스레드") : ""));
+    setLevel("twin-cpu-level", cpuPct);
     const memStr = data.memory_used_gib + " / " + data.memory_total_gib + " GiB";
-    document.getElementById("twin-memory-text").textContent = memStr;
-    const hostRam = document.getElementById("twin-host-ram");
-    if (hostRam) hostRam.textContent = memStr;
-    document.getElementById("twin-time").textContent = data.updated;
+    setText("twin-memory-pct", memPct == null ? "N/A" : memPct + "%");
+    setText("twin-memory-text", memStr);
+    setLevel("twin-memory-level", memPct);
+    setText("twin-host-ram", memStr);
+    setText("twin-storage-pct", diskPct == null ? "N/A" : diskPct + "%");
+    setText("twin-storage-text", capGb(usedStorage) + " / " + capGb(totalStorage));
+    setLevel("twin-storage-level", diskPct);
+    setText("twin-time", data.updated);
+    renderSummary({ free, stopped, cpuPct, memPct });
+  }
+
+  // "지금 상태": one sentence for the whole server, then only the items someone should act on.
+  function renderSummary({ free, stopped, cpuPct, memPct }) {
+    const box = document.getElementById("status-summary");
+    const list = document.getElementById("status-items");
+    if (!box || !list) return;
+    const warns = [];
+    const infos = [];
+    const unknown = unattributedGpus();
+    if (unknown.length) {
+      warns.push({
+        title: t("소속을 알 수 없는 GPU 작업") + " · GPU " + unknown.join(", "),
+        text: "어느 연구실의 작업인지 확인되지 않았습니다. 사용 기록에서 확인하세요.",
+        action: "사용 기록 보기",
+        href: "/monitor",
+      });
+    }
+    for (const lab of data.labs) {
+      const pct = pctOf(lab.used_gb, lab.storage_gb);
+      if (pct == null || pct < 85) continue;
+      warns.push({
+        title: lab.title + " · " + t("디스크") + " " + pct + "%",
+        text: "연구실 디스크가 거의 찼습니다. 용량을 늘리거나 파일을 정리해야 합니다.",
+        action: "용량 관리",
+        href: "/labs/" + encodeURIComponent(lab.id) + "/storage",
+      });
+    }
+    if (memPct != null && memPct >= 85) {
+      warns.push({
+        title: t("서버 메모리") + " " + memPct + "%",
+        text: "서버 메모리가 거의 찼습니다. 메모리를 많이 쓰는 연구실을 확인하세요.",
+        action: "사용 기록 보기",
+        href: "/monitor",
+      });
+    }
+    if (cpuPct != null && cpuPct >= 85) {
+      warns.push({
+        title: t("CPU 부하") + " " + cpuPct + "%",
+        text: "CPU가 매우 바쁩니다. 작업이 평소보다 느려질 수 있습니다.",
+        action: "사용 기록 보기",
+        href: "/monitor",
+      });
+    }
+    if (free.length) {
+      infos.push({
+        title: t("비어 있는 GPU") + " · GPU " + free.join(", "),
+        text: "아직 어느 연구실에도 배정되지 않았습니다. 필요하면 연구실에 배정하세요.",
+        action: "GPU 배정",
+        onClick: () => {
+          assigningGpu = free[0];
+          renderStage();
+          document.getElementById("twin-pending-bar")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        },
+      });
+    }
+    if (stopped > 0) {
+      infos.push({
+        title: t("꺼져 있는 계정") + " · " + stopped,
+        text: "필요하면 컨테이너 관리에서 다시 켤 수 있습니다.",
+        action: "컨테이너 관리",
+        href: "/containers",
+      });
+    }
+
+    box.classList.toggle("is-warn", warns.length > 0);
+    box.classList.toggle("is-ok", warns.length === 0);
+    setText(
+      "status-headline",
+      warns.length ? t("확인이 필요한 일이 있습니다") + " · " + warns.length : t("지금은 모두 정상입니다"),
+    );
+    setText(
+      "status-subline",
+      warns.length ? t("아래 주황색 항목부터 확인하세요.") : t("급하게 확인할 문제는 없습니다."),
+    );
+    const items = [...warns.map((w) => ({ ...w, level: "is-warn" })), ...infos.map((i) => ({ ...i, level: "is-info" }))];
+    list.hidden = items.length === 0;
+    list.replaceChildren(
+      ...items.map((item) => {
+        const li = el("li", null, "status-item " + item.level);
+        const body = el("div", null, "status-item-body");
+        body.append(
+          rawEl("strong", item.title),
+          el("span", item.text),
+        );
+        let action;
+        if (item.href) {
+          action = el("a", item.action + " ›", "status-item-action");
+          action.href = item.href;
+        } else {
+          action = el("button", item.action + " ›", "status-item-action");
+          action.type = "button";
+          action.addEventListener("click", item.onClick);
+        }
+        li.append(el("i", null, "vm-dot"), body, action);
+        return li;
+      }),
+    );
   }
 
   function renderChassis() {}
@@ -263,7 +403,7 @@
       lbl.replaceChildren(
         rawEl("strong", "GPU " + assigningGpu),
         document.createTextNode(" · "),
-        el("span", "오른쪽 연구실에서 연결할 대상을 선택하세요"),
+        el("span", "연구실 목록에서 연결할 곳을 고르세요"),
       );
       if (pendingApply) pendingApply.hidden = true;
       if (pendingClear) pendingClear.textContent = t("취소");
@@ -327,20 +467,27 @@
         .join(", ");
       row.setAttribute(
         "aria-label",
-        "GPU " + gpu.index + " · " + (ownerSummary || t(activeWork ? "GPU 사용 감지" : "미배정")),
+        "GPU " + gpu.index + " · " + (ownerSummary || t(activeWork ? "소속 미확인 작업" : "비어 있음")),
       );
 
       const slotCol = rawEl("strong", "GPU " + gpu.index, "rack-slot");
 
-      const statusStateCls = activeWork ? "is-active" : assigned ? "is-running" : "is-idle";
-      const statusText = activeWork ? "GPU 사용 감지" : assigned ? "연결됨" : "미배정";
+      const unattributed = activeWork && !effectiveOwner && !services.length;
+      const statusStateCls = unattributed
+        ? "is-warn"
+        : activeWork
+          ? "is-active"
+          : assigned
+            ? "is-running"
+            : "is-idle";
+      const statusText = unattributed ? "확인 필요" : activeWork ? "사용 중" : assigned ? "쉬는 중" : "비어 있음";
       const statusCol = el("span", null, "rack-status " + statusStateCls);
       statusCol.append(el("i", null, "vm-dot"), el("span", statusText));
 
       const computeCol = el("div", null, "rack-metric rack-compute");
       const computeHead = el("div", null, "rack-metric-head");
       computeHead.append(
-        el("small", "연산", "rack-mobile-label"),
+        el("small", "사용률", "rack-mobile-label"),
         rawEl("strong", utilPct + "%", "rack-metric-val" + (utilPct > 0 ? " is-live" : "")),
       );
       computeCol.append(computeHead, makeFlatBarSvg(utilPct, utilPct >= 85, "is-compute"));
@@ -427,7 +574,7 @@
           "GPU " +
             gpu.index +
             " · " +
-            t("연산") +
+            t("사용률") +
             " " +
             gpu.util +
             "%\n" +
@@ -449,7 +596,6 @@
     for (const lab of data.labs) {
       const cat = catalogLab(lab.id);
       const isShared = cat?.account_layout === "shared";
-      const commonPort = lab.users[0]?.port;
       const isSelected = mode === "lab" && activeLabId === lab.id;
       const isDimmed = Boolean(focusLabId && focusLabId !== lab.id);
       const idxs = indices(lab);
@@ -473,9 +619,7 @@
       row.setAttribute("aria-pressed", String(isSelected));
 
       const nameCol = el("div", null, "alloc-name");
-      const subText = isShared
-        ? t("공용 컨테이너") + (commonPort ? " · " + t("포트") + " " + commonPort : "")
-        : t("개별 컨테이너");
+      const subText = isShared ? t("공용 컨테이너") : t("개별 컨테이너");
       const titleEl = rawEl("strong", lab.title);
       titleEl.title = lab.title;
       const subEl = rawEl("small", subText);
@@ -485,13 +629,16 @@
       nameCol.append(titleEl, subEl);
 
       const accCol = rawEl("span", String(lab.users.length), "alloc-num");
-      const gpuCol = rawEl("span", idxs.length ? "GPU " + idxs.join(", ") : t("미배정"), "alloc-mono");
+      accCol.dataset.label = t("계정");
+      const gpuCol = rawEl("span", idxs.length ? "GPU " + idxs.join(", ") : "—", "alloc-mono");
 
       const diskCol = el("div", null, "alloc-disk");
-      diskCol.append(
-        rawEl("span", capUsage(lab.used_gb) + " / " + capGb(lab.storage_gb)),
-        makeFlatBarSvg(diskPct, diskPct >= 85),
+      const diskText = el("span", null, "alloc-disk-text");
+      diskText.append(
+        rawEl("strong", diskPct + "%"),
+        rawEl("small", capUsage(lab.used_gb) + " / " + capGb(lab.storage_gb)),
       );
+      diskCol.append(diskText, makeFlatBarSvg(diskPct, diskPct >= 85));
 
       const labBusyWarn = util >= 80 || vram.vramPct >= 90;
       const labActive = util > 0 || hasActiveVram;
@@ -500,12 +647,10 @@
         null,
         "alloc-status " + (labBusyWarn ? "is-warn" : labActive ? "is-running" : "is-idle"),
       );
-      const stateText = util > 0
-        ? t("연산") + " " + util + "%"
-        : hasActiveVram
-          ? "VRAM " + vram.vramPct + "%"
-          : t("대기");
-      stateCol.append(el("i", null, "vm-dot"), rawEl("span", stateText));
+      // Plain words in the list; the exact GPU numbers stay in the GPU table and the hover hint.
+      const stateText = labBusyWarn ? "GPU 많이 사용 중" : labActive ? "GPU 사용 중" : "쉬는 중";
+      stateCol.append(el("i", null, "vm-dot"), el("span", stateText));
+      stateCol.title = t("사용률") + " " + util + "% · " + t("GPU 메모리") + " " + vram.vramPct + "%";
 
       const actionsCol = el("div", null, "alloc-actions");
       if (assigningGpu !== null && lab.writable) {
@@ -522,25 +667,14 @@
         });
         actionsCol.append(assignTargetBtn);
       } else {
-        const manageBtn = el("button", "관리", "alloc-link-btn");
+        // One clear entry point; accounts, resources and guides are tabs inside the panel.
+        const manageBtn = el("button", "관리 ›", "alloc-link-btn");
         manageBtn.type = "button";
-        const limitBtn = el("button", "자원", "alloc-link-btn");
-        limitBtn.type = "button";
-        const docBtn = el("button", "안내서", "alloc-link-btn");
-        docBtn.type = "button";
         manageBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          openLab(lab.id, "accounts");
+          openLab(lab.id, "summary");
         });
-        limitBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          openLab(lab.id, "resources");
-        });
-        docBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          openLab(lab.id, "backups");
-        });
-        actionsCol.append(manageBtn, limitBtn, docBtn);
+        actionsCol.append(manageBtn);
       }
 
       row.append(nameCol, accCol, gpuCol, diskCol, stateCol, actionsCol);

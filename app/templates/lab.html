@@ -107,11 +107,11 @@
     </div>
     <div class="res-row">
       <div class="res-name">
-        <div class="cloud-panel-title"><strong>GPU</strong><button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button></div>
-        <small>{% if ns.lab_gpu_cnt %}GPU {{lab_idxs|join(', ')}} · {{ns.lab_temp}} °C{% else %}<span>배정된 GPU 없음</span>{% endif %}</small>
+        <div class="cloud-panel-title"><strong>GPU</strong>{% if ns.lab_gpu_cnt %}{% if lab_gpu_avg > 0 or ns.lab_vram_used > 0.05 %}<span class="kpi-level is-low">사용 중</span>{% else %}<span class="kpi-level is-mid">쉬는 중</span>{% endif %}{% endif %}<button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button></div>
+        <small{% if ns.lab_gpu_cnt %} title="{{ns.lab_temp}} °C"{% endif %}>{% if ns.lab_gpu_cnt %}GPU {{lab_idxs|join(', ')}}{% else %}<span>배정된 GPU 없음</span>{% endif %}</small>
       </div>
       <div class="res-usage">
-        <div class="res-usage-line"><span><span>연산</span> <strong>{{"%.0f"|format(lab_gpu_avg)}}%</strong></span><span><span>메모리</span> {{"%.1f"|format(ns.lab_vram_used)}} / {{"%.0f"|format(ns.lab_vram_total)}} GB</span></div>
+        <div class="res-usage-line"><span><span>사용률</span> <strong>{{"%.0f"|format(lab_gpu_avg)}}%</strong></span><span><span>GPU 메모리</span> {{"%.1f"|format(ns.lab_vram_used)}} / {{"%.0f"|format(ns.lab_vram_total)}} GB</span></div>
         <svg class="cloud-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" fill="var(--track-bg)"/><rect class="cloud-bar-fill{{ ' is-high' if lab_gpu_avg >= 75 else '' }}" x="0" y="0" width="{{"%.1f"|format([100, [0, lab_gpu_avg]|max]|min)}}" height="6" rx="3"/></svg>
       </div>
       <div class="res-limit"><span>배정</span> {{ns.lab_gpu_cnt}} / {{data.gpus|length}}</div>
@@ -136,7 +136,7 @@
       <div class="res-actions"><a href="/labs/{{lab.id}}/limits">한도 조절 ›</a></div>
     </div>
     <div class="res-row">
-      <div class="res-name"><strong>연구실 디스크</strong><small><span>남은 공간</span> {{"%.1f"|format(lab_disk_free)}} GB</small></div>
+      <div class="res-name"><div class="cloud-panel-title"><strong>연구실 디스크</strong>{% if lab_disk_pct >= 85 %}<span class="kpi-level is-high">빠듯함</span>{% elif lab_disk_pct >= 60 %}<span class="kpi-level is-mid">보통</span>{% else %}<span class="kpi-level is-low">여유 있음</span>{% endif %}</div><small><span>남은 공간</span> {{"%.1f"|format(lab_disk_free)}} GB</small></div>
       <div class="res-usage">
         <div class="res-usage-line"><strong>{{lab.used_gb}} / {{lab.storage_gb}} GB</strong><span>{{"%.1f"|format(lab_disk_pct)}}%</span></div>
         <svg class="cloud-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" fill="var(--track-bg)"/><rect class="cloud-bar-fill{{ ' is-high' if lab_disk_pct >= 85 else '' }}" x="0" y="0" width="{{"%.1f"|format([100, [0, lab_disk_pct]|max]|min)}}" height="6" rx="3"/></svg>
