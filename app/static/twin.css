@@ -2003,3 +2003,342 @@
     color: var(--muted);
   }
 }
+
+/* ===== Stage 2: plain-language overview (readable for non-experts) ===== */
+.vm-sub-meta.plain-meta {
+  font-family: inherit;
+  font-size: 14px;
+}
+
+/* "지금 상태" summary: one sentence first, then only actionable items */
+.status-summary {
+  margin-bottom: 16px;
+}
+.status-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+}
+.status-summary-mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--safe-fg);
+  box-shadow: 0 0 0 5px var(--safe-bg);
+}
+.status-summary.is-warn .status-summary-mark {
+  background: var(--warn-fg);
+  box-shadow: 0 0 0 5px var(--warn-bg);
+}
+.status-summary h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.status-summary-head p {
+  margin: 3px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.status-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.status-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.status-item:last-child {
+  border-bottom: 0;
+}
+.status-item .vm-dot {
+  width: 9px;
+  height: 9px;
+}
+.status-item.is-warn {
+  background: var(--warn-bg);
+}
+.status-item.is-warn .vm-dot {
+  background: var(--warn-fg);
+}
+.status-item.is-info .vm-dot {
+  background: var(--accent);
+}
+.status-item-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.status-item-body strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.status-item-body span {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.5;
+}
+.status-item-action {
+  justify-self: end;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.status-item-action:hover {
+  border-color: var(--accent);
+  filter: none;
+}
+.status-item.is-warn .status-item-action {
+  border-color: var(--warn-border);
+}
+
+/* KPI tiles: label + plain level word, big value, exact numbers underneath */
+.plain-kpi .kpi-tile {
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  padding: 14px 16px;
+}
+.plain-kpi .kpi-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.plain-kpi .kpi-tile strong {
+  font-size: 26px;
+  line-height: 1.15;
+}
+.plain-kpi .kpi-tile small {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.plain-kpi .kpi-label > span:first-child {
+  white-space: nowrap;
+}
+.kpi-level {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.kpi-level:empty {
+  display: none;
+}
+.kpi-level.is-low {
+  background: var(--safe-bg);
+  color: var(--safe-fg);
+}
+.kpi-level.is-mid {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.kpi-level.is-high {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+/* Larger, calmer table text on the overview */
+.cloud-panel-head h2 {
+  font-size: 16px;
+}
+.rack-table-head,
+.alloc-table-head {
+  font-size: 13px;
+  padding: 9px 16px;
+}
+.rack-table-head,
+.rack-row {
+  grid-template-columns: 64px 104px 88px minmax(140px, 1fr) minmax(170px, 1.2fr);
+  gap: 12px;
+}
+.rack-row {
+  padding: 11px 16px;
+}
+.rack-slot {
+  font-family: inherit;
+  font-size: 14px;
+}
+.rack-status,
+.rack-owner-name {
+  font-size: 14px;
+}
+.rack-owner-link {
+  font-size: 13.5px;
+}
+.rack-status.is-warn {
+  color: var(--warn-fg);
+  font-weight: 600;
+}
+.rack-status.is-warn .vm-dot {
+  background: var(--warn-fg);
+}
+.rack-metric-head {
+  font-size: 13.5px;
+}
+.rack-mobile-label {
+  font-size: 12.5px;
+}
+.gpu-assign-btn,
+.alloc-assign-btn,
+.pending-btn-muted,
+.pending-btn-teal {
+  font-size: 13px;
+  padding: 5px 11px;
+}
+.pending-wire-bar {
+  font-size: 14px;
+}
+.alloc-table-head,
+.alloc-row {
+  grid-template-columns: minmax(180px, 1.5fr) 56px 84px minmax(150px, 1fr) 150px 72px;
+  gap: 12px;
+}
+.alloc-row {
+  padding: 13px 16px;
+}
+.alloc-name strong {
+  font-size: 15px;
+}
+.alloc-name small {
+  font-size: 13px;
+}
+.alloc-num {
+  font-size: 14px;
+}
+.alloc-mono {
+  font-family: inherit;
+  font-size: 14px;
+}
+.alloc-disk {
+  font-size: 13px;
+}
+.alloc-disk-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.alloc-disk-text strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+.alloc-disk-text small {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alloc-status {
+  font-size: 14px;
+}
+.alloc-link-btn {
+  font-size: 14px;
+}
+.alloc-create-row {
+  font-size: 14px;
+}
+.alloc-create-meta {
+  font-size: 13px;
+}
+
+@container workspace (max-width: 1120px) {
+  .plain-kpi .kpi-tile strong {
+    font-size: 22px;
+  }
+}
+@container workspace (max-width: 860px) {
+  .plain-kpi .kpi-tile strong {
+    font-size: 20px;
+  }
+  .status-item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .status-item-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@container topo (max-width: 650px) {
+  .rack-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .alloc-row {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+/* Lab overview resource table: same readable sizes as the overview */
+.res-table-head {
+  font-size: 13px;
+}
+.res-name strong {
+  font-size: 15px;
+}
+.res-name small {
+  font-size: 13px;
+}
+.res-usage-line,
+.res-limit,
+.res-actions {
+  font-size: 14px;
+}
+.res-name .cloud-panel-title {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Usage history: same readable sizes */
+.cloud-panel-link,
+.cloud-panel-note,
+.trend-card-figure {
+  font-size: 13.5px;
+}
+.trend-card-value {
+  font-size: 20px;
+}
+.trend-lab-head {
+  font-size: 13px;
+}
+.trend-lab-name strong {
+  font-size: 15px;
+}
+.trend-lab-name small {
+  font-size: 13px;
+}
+.trend-lab-metric {
+  font-size: 13.5px;
+}
+@container topo (max-width: 650px) {
+  .alloc-num::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+    font-weight: 500;
+  }
+}
