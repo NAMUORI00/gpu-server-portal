@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>운영 현황</span>{% endblock %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>고급 관리</span><span class="crumb-sep" aria-hidden="true">/</span><span>사용 기록</span>{% endblock %}
 {% block content %}
 <section class="page-head monitor-head">
   <div>
-    <p class="eyebrow">ORVIA TELEMETRY CLUSTER</p>
-    <h1>운영 현황</h1>
+    <h1>사용 기록</h1>
+    <p class="muted"><span>기간별 사용 추이와 기록 보관 설정입니다.</span> <a href="/">현재 상태 보기 ›</a></p>
   </div>
   <div class="monitor-tools">
     <label
@@ -36,33 +36,21 @@
   </div>
 </div>
 
-<!-- Server Allocatable Headroom Strip -->
-<section id="monitor-headroom" class="host-headroom-strip" aria-label="서버 가용 자원 여유"></section>
-
-<!-- 4 Master Server Dials + Sparklines -->
-<h2>전체 서버</h2>
-<div id="monitor-overview" class="cockpit-dial-grid"></div>
-
-<!-- Live 8-GPU Hardware & Thermal Strip -->
-<section id="monitor-gpu-section" class="card card-pad lab-resource-section">
-  <div class="usage-heading">
-    <div class="cockpit-badge-row">
-      <h2>GPU 물리 슬롯 · 미배정 여유 현황</h2>
-      <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
-    </div>
-    <span class="muted">슬롯 선택 시 해당 연구실 상세 확인</span>
-  </div>
-  <div id="monitor-gpu-rack" class="gpu-rack-grid"></div>
-</section>
+<!-- Server-wide trends for the selected period -->
+<h2>서버 사용 추이</h2>
+<div id="monitor-overview" class="trend-grid"></div>
 <div id="gpu-attribution"></div>
 
-<!-- Per-Lab 4-Resource Instrument Clusters -->
-<section class="card card-pad lab-resource-section">
-  <div class="usage-heading">
-    <h2>연구실별 4대 자원 계기판</h2>
-    <span class="muted">연구실 선택 · 사용자별 사용량</span>
+<!-- Lab selector for the per-user drilldown -->
+<section class="cloud-panel trend-lab-panel" aria-label="연구실별 사용 기록">
+  <div class="cloud-panel-head">
+    <h2>연구실별 사용 기록</h2>
+    <span class="cloud-panel-note">연구실을 선택하면 사용자별 기록이 열립니다.</span>
   </div>
-  <div id="monitor-labs" class="monitor-lab-grid"></div>
+  <div class="trend-lab-head" aria-hidden="true">
+    <span>연구실</span><span>GPU</span><span>CPU</span><span>메모리</span><span>디스크</span>
+  </div>
+  <div id="monitor-labs" class="trend-lab-list"></div>
 </section>
 
 <!-- Selected Lab Inline Member Drilldown -->

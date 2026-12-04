@@ -19,7 +19,6 @@
           : n >= 1e6
             ? (n / 1e6).toFixed(1) + " MB"
             : (n / 1024).toFixed(1) + " KiB";
-  const mibToGb = (mib) => (mib == null ? "N/A" : (mib / 1024).toFixed(1) + " GB");
   const colors = ["var(--lab-0)", "var(--lab-1)", "var(--lab-2)", "var(--lab-3)"];
   let selectedLab = null;
   let data,
@@ -37,94 +36,20 @@
     V.chart(graph, points, { label, format, color, max });
     return graph;
   }
-  function statusForPct(p) {
-    if (p == null) return { badge: "sig-idle", arc: "is-teal", label: "수집 대기" };
-    if (p >= 85) return { badge: "sig-crit", arc: "is-crit", label: "혼잡" };
-    if (p >= 65) return { badge: "sig-warn", arc: "is-amber", label: "주의" };
-    if (p >= 25) return { badge: "sig-info", arc: "is-sky", label: "활발" };
-    if (p >= 5) return { badge: "sig-safe", arc: "is-teal", label: "쾌적" };
-    return { badge: "sig-safe", arc: "is-teal", label: "여유" };
-  }
-  function buildGaugeSvg(pct, centerMain, centerSub, { innerPct = null, arcCls = null } = {}) {
-    const clamped = pct == null ? 0 : Math.max(0, Math.min(100, pct));
-    const vis = clamped === 0 ? 0 : Math.max(2.2, clamped);
-    const st = statusForPct(pct);
-    const arcD = "M 44.7 125.3 A 64 64 0 1 1 135.3 125.3";
-    const innerD = "M 54.6 115.4 A 50 50 0 1 1 125.4 115.4";
+  // Same flat bar as the 현황 tables (twin.js makeFlatBarSvg): one bar style everywhere.
+  function flatBar(pct, high = false) {
+    const w = pct == null ? 0 : Math.max(0, Math.min(100, pct));
     const svg = V.svg("svg", {
-      class: "cockpit-gauge-svg",
-      viewBox: "0 0 180 148",
-      role: "img",
-      "aria-label": centerSub + " " + centerMain,
+      class: "cloud-bar-svg",
+      viewBox: "0 0 100 6",
+      preserveAspectRatio: "none",
+      "aria-hidden": "true",
     });
-    for (const [x, y, txt] of [
-      [34, 139, "0"],
-      [90, 11, "50"],
-      [146, 139, "100"],
-    ]) {
-      const tick = V.svg("text", { class: "gauge-scale-tick", x, y, "text-anchor": "middle" });
-      tick.textContent = txt;
-      svg.append(tick);
-    }
-    svg.append(V.svg("path", { class: "gauge-track", d: arcD, pathLength: 100 }));
-    if (vis > 0) {
-      svg.append(
-        V.svg("path", {
-          class: "gauge-arc " + (arcCls || st.arc),
-          d: arcD,
-          pathLength: 100,
-          "stroke-dasharray": vis.toFixed(1) + " 100",
-        }),
-      );
-    }
-    if (innerPct != null) {
-      const iv = innerPct === 0 ? 0 : Math.max(2.2, Math.min(100, innerPct));
-      svg.append(V.svg("path", { class: "gauge-track-inner", d: innerD, pathLength: 100 }));
-      if (iv > 0) {
-        svg.append(
-          V.svg("path", {
-            class: "gauge-arc-inner" + (innerPct >= 80 ? " is-warn" : ""),
-            d: innerD,
-            pathLength: 100,
-            "stroke-dasharray": iv.toFixed(1) + " 100",
-          }),
-        );
-      }
-    }
-    const valText = V.svg("text", { class: "gauge-center-val", x: 90, y: 79, "text-anchor": "middle" });
-    valText.textContent = centerMain;
-    const subText = V.svg("text", { class: "gauge-center-sub", x: 90, y: 96, "text-anchor": "middle" });
-    subText.textContent = centerSub;
-    svg.append(valText, subText);
+    svg.append(
+      V.svg("rect", { x: 0, y: 0, width: 100, height: 6, rx: 3, fill: "var(--track-bg)" }),
+      V.svg("rect", { x: 0, y: 0, width: w.toFixed(1), height: 6, rx: 3, class: "cloud-bar-fill" + (high ? " is-high" : "") }),
+    );
     return svg;
-  }
-  function buildMiniRing(pct, label, subtext, colorCls) {
-    const cell = node("div", "", "mini-ring-cell");
-    const c = pct == null ? 0 : Math.max(0, Math.min(100, pct));
-    const vis = c === 0 ? 0 : Math.max(3, c);
-    const arcD = "M 18.8 55.2 A 26 26 0 1 1 55.2 55.2";
-    const svg = V.svg("svg", {
-      class: "mini-ring-svg",
-      viewBox: "0 0 74 64",
-      role: "img",
-      "aria-label": label,
-    });
-    svg.append(V.svg("path", { class: "mini-gauge-track", d: arcD, pathLength: 100 }));
-    if (vis > 0) {
-      svg.append(
-        V.svg("path", {
-          class: "mini-gauge-arc " + colorCls,
-          d: arcD,
-          pathLength: 100,
-          "stroke-dasharray": vis.toFixed(1) + " 100",
-        }),
-      );
-    }
-    const txt = V.svg("text", { class: "mini-gauge-val", x: 37, y: 40, "text-anchor": "middle" });
-    txt.textContent = pct == null ? "N/A" : c < 10 && c > 0 ? c.toFixed(1) + "%" : Math.round(c) + "%";
-    svg.append(txt);
-    cell.append(svg, node("strong", t(label)), node("small", subtext));
-    return cell;
   }
   function buildSvgBar(pct, fillCls = "meter-svg-fill-teal") {
     const w = pct == null ? 0 : Math.max(0, Math.min(100, pct));
@@ -220,160 +145,6 @@
     if (value == null || !(max > 0)) box.append(node("small", "N/A"));
     parent.append(box);
   }
-  function hasWork(gpu) {
-    return gpu.unresolved_work || Number(gpu.util) > 0 || Number(gpu.used) > 32;
-  }
-  function renderHeadroom() {
-    const d = data.latest;
-    const strip = el("monitor-headroom");
-    strip.replaceChildren();
-    const hs = data.host_summary || {};
-    const ownedMap = hs.gpu_owners || {};
-    const assignedIdxs = new Set([
-      ...Object.keys(ownedMap).map(Number),
-      ...d.disks.flatMap((s) => s.gpu_indices || []),
-    ]);
-    const freeGpus = d.gpus.filter((g) => !assignedIdxs.has(g.index) && !g.external_containers?.length
-      && !hasWork(g) && g.connections_known !== false);
-    const freeVramGb = freeGpus.reduce((n, g) => n + (g.total || 0) / 1024, 0);
-    const totalCpu = d.cpu_count || 0;
-    const cpuUtil = d.cpu_util ?? 0;
-    const freeCpu = Math.max(0, totalCpu * (1 - cpuUtil / 100));
-    const memTotal = (d.memory_total || 0) / 1073741824;
-    const memUsed = (d.memory_used || 0) / 1073741824;
-    const memFree = Math.max(0, memTotal - memUsed);
-
-    const addCell = (label, mainStr, subStr) => {
-      const c = node("div", "", "headroom-cell");
-      const s = node("strong", mainStr + " ");
-      if (subStr) s.append(node("small", subStr));
-      c.append(node("span", t(label)), s);
-      strip.append(c);
-    };
-
-    addCell(
-      "서버 여유 GPU",
-      freeGpus.length + " / " + d.gpus.length,
-      "(" + t("여유") + " " + freeVramGb.toFixed(0) + " GB " + t("할당 가능") + ")",
-    );
-    addCell(
-      "서버 CPU 사용 중",
-      cpuUtil.toFixed(1) + "%",
-      "(" + t("여유") + " " + freeCpu.toFixed(1) + " / " + totalCpu + " " + t("코어") + ")",
-    );
-    addCell(
-      "서버 메모리 사용 중",
-      (memTotal > 0 ? ((memUsed / memTotal) * 100).toFixed(1) : "0.0") + "%",
-      "(" + t("여유") + " " + memFree.toFixed(0) + " / " + memTotal.toFixed(0) + " GiB)",
-    );
-    if (hs.pool_total_bytes) {
-      addCell(
-        "서버 여유 디스크",
-        size(hs.pool_free_bytes) + " / " + size(hs.pool_total_bytes),
-        t("증설 가능"),
-      );
-    } else {
-      const labCap = sumKnown(d.disks.map((s) => s.capacity));
-      const labUsed = sumKnown(d.disks.map((s) => s.used));
-      addCell(
-        "연구실 디스크 여유",
-        labCap != null && labUsed != null ? size(Math.max(0, labCap - labUsed)) : "N/A",
-        labCap != null ? "/ " + size(labCap) : "",
-      );
-    }
-  }
-  function renderGpuRack() {
-    const d = data.latest;
-    const rack = el("monitor-gpu-rack");
-    rack.replaceChildren();
-    const hs = data.host_summary || {};
-    const gpuOwners = hs.gpu_owners || {};
-    const gpuLabIds = hs.gpu_lab_ids || {};
-
-    d.gpus.forEach((g) => {
-      let ownerLabId = gpuLabIds[String(g.index)] || null;
-      let ownerTitle = gpuOwners[String(g.index)] || null;
-      if (!ownerLabId) {
-        const diskOwner = d.disks.find((s) => (s.gpu_indices || []).includes(g.index));
-        if (diskOwner) {
-          ownerLabId = diskOwner.lab;
-          ownerTitle = diskOwner.title;
-        }
-      }
-      const services = g.external_containers || [];
-      const occupied = Boolean(ownerLabId || services.length || hasWork(g) || g.connections_known === false);
-      const labels = [ownerTitle, ...services.map(s => s.name)].filter(Boolean);
-      if (g.unresolved_work || (!labels.length && hasWork(g))) labels.push(t("소속 미확인 작업"));
-      const tile = node(
-        "article",
-        "",
-        "gpu-rack-tile" +
-          (!occupied ? " unassigned" : "") +
-          (ownerLabId && ownerLabId === selectedLab ? " active" : ""),
-      );
-      tile.setAttribute("tabindex", "0");
-      tile.setAttribute("role", "button");
-      tile.onclick = () => {
-        if (ownerLabId) {
-          selectedLab = ownerLabId;
-          render();
-          el("lab-users-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        } else if (services.length) {
-          window.location.assign("/containers/docker/" + services[0].id);
-        } else {
-          open("hardware");
-        }
-      };
-      tile.onkeydown = (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          tile.click();
-        }
-      };
-
-      const head = node("div", "", "gpu-tile-head");
-      const tempVal = g.temperature;
-      const tempCls = tempVal >= 80 ? "sig-crit" : tempVal >= 62 ? "sig-warn" : "sig-safe";
-      head.append(
-        node("strong", "GPU " + g.index),
-        node("span", (tempVal ?? "N/A") + " °C", "sig-badge " + tempCls),
-      );
-      const ownerEl = node(
-        "div",
-        labels.join(" · ") || t(g.connections_known === false ? "수집 대기" : "미배정 여유"),
-        "gpu-tile-owner" + (!occupied ? " is-free" : ""),
-      );
-      tile.append(head, ownerEl);
-
-      if (occupied) {
-        const smPct = g.util ?? 0;
-        const vramPct = g.total ? ((g.used || 0) / g.total) * 100 : 0;
-        const smRow = node("div", "", "gpu-tile-row");
-        smRow.append(node("span", t("계산 부하")), node("strong", (g.util ?? "N/A") + "%"));
-        const vRow = node("div", "", "gpu-tile-row");
-        vRow.append(
-          node("span", t("GPU 메모리")),
-          node("strong", mibToGb(g.used) + " / " + mibToGb(g.total)),
-        );
-        tile.append(
-          smRow,
-          buildSvgBar(smPct, smPct >= 75 ? "meter-svg-fill-amber" : "meter-svg-fill-teal"),
-          vRow,
-          buildSvgBar(vramPct, vramPct >= 80 ? "meter-svg-fill-amber" : "meter-svg-fill-sky"),
-        );
-      } else {
-        tile.append(
-          node(
-            "div",
-            t("신규 할당 가능") + " · " + mibToGb(g.total),
-            "gpu-free-banner",
-          ),
-        );
-      }
-      tile.append(node("div", (g.power ?? "N/A") + " W", "gpu-tile-power"));
-      rack.append(tile);
-    });
-  }
   function renderLabs() {
     const d = data.latest,
       grid = el("monitor-labs");
@@ -382,7 +153,7 @@
     const network = data.network_usage || [];
 
     d.disks.forEach((s) => {
-      const card = node("article", "", "cockpit-card is-interactive");
+      const card = node("article", "", "trend-lab-row");
       card.classList.toggle("selected", s.lab === selectedLab);
       card.setAttribute("role", "button");
       card.setAttribute("tabindex", "0");
@@ -404,27 +175,6 @@
       const runningCnt = accounts.filter((a) => a.running).length;
       const gpus = d.gpus.filter((g) => (s.gpu_indices || []).includes(g.index));
 
-      const head = node("div", "", "cockpit-card-head");
-      const titleWrap = document.createElement("div");
-      titleWrap.append(
-        node("strong", s.title),
-        node(
-          "div",
-          "GPU " +
-            ((s.gpu_indices || []).join(", ") || "—") +
-            " · " +
-            runningCnt +
-            " / " +
-            accounts.length +
-            " " +
-            t("실행 중"),
-          "muted",
-        ),
-      );
-      head.append(titleWrap, node("span", "›"));
-      card.append(head);
-      if (shared) card.append(node("p", t("공용 컨테이너 전체 사용량"), "muted"));
-
       const gpuPct =
         gpus.length && gpus.every((g) => g.util != null)
           ? sumKnown(gpus.map((g) => g.util)) / gpus.length
@@ -439,47 +189,48 @@
       const ramPct = ramSum != null && d.memory_total > 0 ? (ramSum / d.memory_total) * 100 : null;
       const diskPct = s.used != null && s.capacity > 0 ? (s.used / s.capacity) * 100 : null;
 
-      const rings = node("div", "", "lab-mini-rings-4");
-      rings.append(
-        buildMiniRing(
-          gpuPct,
-          "GPU",
-          gpus.length + "×",
-          gpuPct != null && gpuPct >= 75 ? "is-amber" : "is-teal",
-        ),
-        buildMiniRing(
-          cpuPct,
-          "CPU",
-          cpuSum == null ? "N/A" : cpuSum.toFixed(1) + "c",
-          "is-sky",
-        ),
-        buildMiniRing(
-          ramPct,
-          "메모리",
-          ramSum == null ? "N/A" : shared ? size(ramSum) : (ramSum / 1073741824).toFixed(0) + "G",
-          "is-purple",
-        ),
-        buildMiniRing(
-          diskPct,
-          "디스크",
-          s.used == null ? "N/A" : size(s.used),
-          diskPct != null && diskPct >= 75 ? "is-amber" : "is-green",
-        ),
-      );
-      card.append(rings);
-
       const net = network.filter((a) => a.lab === s.lab);
       const netBytes = net.some((a) => a.seconds)
         ? net.reduce((n, a) => n + a.rx + a.tx, 0)
         : null;
-      const foot = node("div", "", "cockpit-card-foot");
-      const linkRow = node("div", "", "cockpit-card-link-row");
-      linkRow.append(
-        node("span", (s.used == null ? "N/A" : size(s.used)) + " / " + (s.capacity == null ? "N/A" : size(s.capacity))),
-        node("strong", shared ? sharedNetworkText(s.lab) : netBytes == null ? "N/A" : size(netBytes)),
+
+      const name = node("div", "", "trend-lab-name");
+      name.append(
+        node("strong", s.title),
+        node(
+          "small",
+          "GPU " + ((s.gpu_indices || []).join(", ") || "—") + " · " +
+            runningCnt + " / " + accounts.length + " " + t("실행 중"),
+        ),
+        node(
+          "small",
+          shared
+            ? t("공용 컨테이너 전체 사용량") + " · " + sharedNetworkText(s.lab)
+            : t("네트워크") + " " + (netBytes == null ? "N/A" : size(netBytes)),
+        ),
       );
-      foot.append(linkRow);
-      card.append(foot);
+      card.append(name);
+
+      const metric = (label, value, pct, high) => {
+        const cell = node("div", "", "trend-lab-metric");
+        cell.setAttribute("aria-label", t(label));
+        cell.append(node("span", value), flatBar(pct, high));
+        card.append(cell);
+      };
+      metric("GPU", gpuPct == null ? "N/A" : Math.round(gpuPct) + "% · " + gpus.length + "×", gpuPct, gpuPct >= 75);
+      metric("CPU", cpuSum == null ? "N/A" : cpuSum.toFixed(1) + "c", cpuPct, cpuPct >= 85);
+      metric(
+        "메모리",
+        ramSum == null ? "N/A" : shared ? size(ramSum) : (ramSum / 1073741824).toFixed(0) + "G",
+        ramPct,
+        ramPct >= 85,
+      );
+      metric(
+        "디스크",
+        (s.used == null ? "N/A" : size(s.used)) + " / " + (s.capacity == null ? "N/A" : size(s.capacity)),
+        diskPct,
+        diskPct >= 85,
+      );
       grid.append(card);
     });
 
@@ -494,9 +245,7 @@
   function render() {
     if (!data?.latest) {
       [
-        "monitor-headroom",
         "monitor-overview",
-        "monitor-gpu-rack",
         "monitor-labs",
         "monitor-users",
         "network-ranking",
@@ -545,8 +294,6 @@
       stale || !!warning.length,
     );
 
-    renderHeadroom();
-
     const avgGpuPct =
       d.gpus.length && d.gpus.every((g) => g.util != null)
         ? sumKnown(d.gpus.map((g) => g.util)) / d.gpus.length
@@ -554,7 +301,6 @@
     const totalVramUsedGb = d.gpus.reduce((n, g) => n + (g.used || 0) / 1024, 0);
     const totalVramCapGb = d.gpus.reduce((n, g) => n + (g.total || 0) / 1024, 0);
     const totalPowerW = d.gpus.reduce((n, g) => n + (g.power || 0), 0);
-    const vramRatio = totalVramCapGb > 0 ? (totalVramUsedGb / totalVramCapGb) * 100 : null;
 
     const memTotalGib = (d.memory_total || 0) / 1073741824;
     const memUsedGib = (d.memory_used || 0) / 1073741824;
@@ -563,12 +309,6 @@
     const labDiskUsed = sumKnown(d.disks.map((s) => s.used));
     const labDiskCap = sumKnown(d.disks.map((s) => s.capacity));
     const hs = data.host_summary || {};
-    const diskGaugePct =
-      hs.pool_total_bytes && labDiskCap != null
-        ? (labDiskCap / hs.pool_total_bytes) * 100
-        : labDiskCap && labDiskUsed != null
-          ? (labDiskUsed / labDiskCap) * 100
-          : null;
 
     const panels = [
       {
@@ -576,10 +316,7 @@
         key: "gpu",
         color: colors[1],
         max: 100,
-        pct: avgGpuPct,
-        innerPct: vramRatio,
         centerMain: avgGpuPct == null ? "N/A" : avgGpuPct.toFixed(0) + "%",
-        centerSub: d.gpus.length + "× GPU",
         detailTop: "VRAM " + totalVramUsedGb.toFixed(0) + " / " + totalVramCapGb.toFixed(0) + " GB",
         detailSub: t("여유") + " " + Math.max(0, totalVramCapGb - totalVramUsedGb).toFixed(0) + " GB · " + totalPowerW.toFixed(0) + " W",
         format: (v) => v.toFixed(1) + "%",
@@ -590,9 +327,7 @@
         key: "cpu",
         color: colors[0],
         max: 100,
-        pct: d.cpu_util,
         centerMain: d.cpu_util == null ? "N/A" : d.cpu_util.toFixed(1) + "%",
-        centerSub: (d.cpu_count || 0) + " " + t("코어"),
         detailTop: t("사용량") + " " + ((d.cpu_util || 0) * (d.cpu_count || 0) / 100).toFixed(1) + " / " + (d.cpu_count || 0),
         detailSub: t("여유") + " " + ((100 - (d.cpu_util || 0)) * (d.cpu_count || 0) / 100).toFixed(1) + " " + t("코어"),
         format: (v) => v.toFixed(1) + "%",
@@ -603,9 +338,7 @@
         key: "memory",
         color: colors[2],
         max: memTotalGib,
-        pct: memPct,
         centerMain: memPct == null ? "N/A" : memPct.toFixed(1) + "%",
-        centerSub: memTotalGib.toFixed(0) + " GiB",
         detailTop: memUsedGib.toFixed(1) + " / " + memTotalGib.toFixed(0) + " GiB",
         detailSub: t("여유") + " " + Math.max(0, memTotalGib - memUsedGib).toFixed(0) + " GiB",
         format: (v) => v.toFixed(1) + " GiB",
@@ -615,11 +348,7 @@
         name: "연구실 디스크 · 네트워크",
         key: "network",
         color: colors[3],
-        pct: diskGaugePct,
-        innerPct: hs.pool_total_bytes && labDiskUsed != null ? (labDiskUsed / hs.pool_total_bytes) * 100 : null,
-        centerMain: diskGaugePct == null ? "N/A" : diskGaugePct.toFixed(0) + "%",
-        centerSub: hs.pool_total_bytes ? size(hs.pool_total_bytes) : t("디스크"),
-        detailTop: t("사용량") + " " + (labDiskUsed == null ? "N/A" : size(labDiskUsed)) + " / " + (labDiskCap == null ? "N/A" : size(labDiskCap)),
+        detailTop: t("연구실 디스크") + " " + (labDiskUsed == null ? "N/A" : size(labDiskUsed)) + " / " + (labDiskCap == null ? "N/A" : size(labDiskCap)),
         detailSub: hs.pool_free_bytes ? t("서버 여유") + " " + size(hs.pool_free_bytes) : "",
         format: (v) => size(v) + "/s",
         values: h.map((p) => ({
@@ -633,39 +362,23 @@
     const overview = el("monitor-overview");
     overview.replaceChildren();
     panels.forEach((p) => {
-      const card = node("section", "", "cockpit-card");
-      const head = node("div", "", "cockpit-card-head");
+      const card = node("section", "", "trend-card");
+      const head = node("div", "", "trend-card-head");
       const button = node("button", t(p.name), "metric-title");
       button.type = "button";
       button.onclick = () => open(p.key === "network" ? "network" : "hardware");
-      const st = statusForPct(p.pct);
-      head.append(button, node("span", t(st.label), "sig-badge " + st.badge));
+      // Panels without a current value (network) headline the latest charted point.
+      const latest = [...p.values].reverse().find((v) => v.value != null);
+      const headline = p.centerMain ?? (latest ? p.format(latest.value) : "N/A");
+      head.append(button, node("strong", headline, "trend-card-value"));
       card.append(head);
-
       card.append(
-        buildGaugeSvg(p.pct, p.centerMain, p.centerSub, { innerPct: p.innerPct }),
+        node("p", p.detailTop + (p.detailSub ? " · " + p.detailSub : ""), "trend-card-figure"),
       );
-      if (p.innerPct != null) {
-        const leg = node("div", "", "gauge-legend");
-        const outerLbl = p.key === "gpu" ? t("바깥: 연산") : t("바깥: 할당");
-        const innerLbl = p.key === "gpu" ? t("안쪽: 메모리") : t("안쪽: 실사용");
-        const s1 = document.createElement("span");
-        s1.append(node("i", "", "legend-dot is-outer"), outerLbl + " " + (p.pct == null ? "—" : Math.round(p.pct) + "%"));
-        const s2 = document.createElement("span");
-        s2.append(node("i", "", "legend-dot is-inner"), innerLbl + " " + Math.round(p.innerPct) + "%");
-        leg.append(s1, s2);
-        card.append(leg);
-      }
-      const figs = node("div", "", "cockpit-dial-figures");
-      figs.append(node("strong", p.detailTop));
-      if (p.detailSub) figs.append(node("small", p.detailSub));
-      card.append(figs);
-
       series(card, t(p.name), p.values, p.format, p.color, p.max);
       overview.append(card);
     });
 
-    renderGpuRack();
     el("gpu-attribution").replaceChildren();
     window.OrviaGpuUsage.renderUnassigned(el("gpu-attribution"), d.gpu_attribution, {translate:t, stale});
     renderLabs();

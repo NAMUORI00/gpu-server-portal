@@ -47,7 +47,8 @@
   </div>
 </section>
 
-<!-- Host Allocatable Headroom Strip -->
+<!-- Server-wide headroom only where a change draws on it (자원 조절 tabs) -->
+{% if section in ['resources','limits','gpu','storage','files'] %}
 <section class="host-headroom-strip" aria-label="서버 가용 자원 여유">
   <div class="headroom-cell">
     <span>서버 여유 GPU</span>
@@ -55,7 +56,7 @@
   </div>
   <div class="headroom-cell">
     <span>서버 CPU 사용 중</span>
-    {% if section in ['overview', 'limits'] %}
+    {% if section == 'limits' %}
     <strong data-host-free-cpu><span>전체</span> {{data.cpu_count}} <span>코어</span> · <span>수집 대기</span></strong>
     {% else %}
     <strong><span>전체</span> {{data.cpu_count}} <span>코어</span></strong>
@@ -70,10 +71,11 @@
     <strong>{{ hs.free_gb if hs else '—' }} GB <small>/ {{ hs.total_gb if hs else '—' }} GB · <span>증설 가능</span></small></strong>
   </div>
 </section>
+{% endif %}
 
 <!-- Simplified 5-Tab Primary Navigation -->
 <nav class="cockpit-subnav" aria-label="연구실 메뉴">
-  <a href="/labs/{{lab.id}}" class="{{ 'active' if section=='overview' else '' }}">계기판 개요</a>
+  <a href="/labs/{{lab.id}}" class="{{ 'active' if section=='overview' else '' }}">개요</a>
   <a href="/labs/{{lab.id}}/accounts" class="{{ 'active' if section=='accounts' else '' }}">구성원 · 접속 ({{lab.users|length}})</a>
   <a href="/labs/{{lab.id}}/limits" class="{{ 'active' if section in ['resources','limits','gpu','storage','files'] else '' }}">자원 조절</a>
   <a href="/containers/{{lab.id}}">컨테이너 관리 ›</a>
@@ -94,154 +96,54 @@
 
 {% if section=='overview' %}
 <div class="lab-usage" data-usage-lab="{{lab.id}}" data-shared-layout="{{ 'yes' if current.account_layout=='shared' else 'no' }}">
-  <!-- Row 1: 4-Dial Instrument Cluster (GPU/VRAM, CPU, Memory, Lab Disk) -->
-  <section class="cockpit-dial-grid" aria-label="연구실 4대 자원 계기판">
-    <!-- 1. GPU & VRAM Dial -->
-    <article class="cockpit-card">
-      <div class="cockpit-card-head">
-        <div class="cockpit-badge-row">
-          <h2>GPU 연산 · VRAM</h2>
-          <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
-        </div>
-        <span class="sig-badge {{ 'sig-warn' if lab_gpu_avg >= 70 else 'sig-info' if lab_gpu_avg >= 25 else 'sig-safe' }}">{{ '주의' if lab_gpu_avg >= 70 else '활발' if lab_gpu_avg >= 25 else '쾌적' if lab_gpu_avg >= 5 else '여유' }}</span>
+  <!-- Resource table: one row per resource, same flat bar as the 현황 tables -->
+  <section class="cloud-panel lab-resource-table" aria-label="연구실 자원 사용">
+    <div class="cloud-panel-head">
+      <h2>자원 사용</h2>
+      <span class="cloud-panel-meta" data-usage-time>수집 대기</span>
+    </div>
+    <div class="res-table-head" aria-hidden="true">
+      <span>자원 종류</span><span>사용량</span><span>한도·배정</span><span class="is-right">관리</span>
+    </div>
+    <div class="res-row">
+      <div class="res-name">
+        <div class="cloud-panel-title"><strong>GPU</strong><button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button></div>
+        <small>{% if ns.lab_gpu_cnt %}GPU {{lab_idxs|join(', ')}} · {{ns.lab_temp}} °C{% else %}<span>배정된 GPU 없음</span>{% endif %}</small>
       </div>
-      {% set gpu_vis = 2.2 if lab_gpu_avg > 0 and lab_gpu_avg < 2.2 else lab_gpu_avg %}
-      {% set vram_vis = 2.2 if lab_vram_pct > 0 and lab_vram_pct < 2.2 else lab_vram_pct %}
-      <svg class="cockpit-gauge-svg" viewBox="0 0 180 148" role="img" aria-label="GPU 연산 및 VRAM 사용률">
-        <text class="gauge-scale-tick" x="34" y="139" text-anchor="middle">0</text>
-        <text class="gauge-scale-tick" x="90" y="11" text-anchor="middle">50</text>
-        <text class="gauge-scale-tick" x="146" y="139" text-anchor="middle">100</text>
-        <path class="gauge-track" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100"/>
-        {% if gpu_vis > 0 %}
-        <path class="gauge-arc {{ 'is-amber' if lab_gpu_avg >= 70 else 'is-sky' if lab_gpu_avg >= 25 else 'is-teal' }}" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100" stroke-dasharray="{{"%.1f"|format(gpu_vis)}} 100"/>
-        {% endif %}
-        <path class="gauge-track-inner" d="M 54.6 115.4 A 50 50 0 1 1 125.4 115.4" pathLength="100"/>
-        {% if vram_vis > 0 %}
-        <path class="gauge-arc-inner {{ 'is-warn' if lab_vram_pct >= 80 else '' }}" d="M 54.6 115.4 A 50 50 0 1 1 125.4 115.4" pathLength="100" stroke-dasharray="{{"%.1f"|format(vram_vis)}} 100"/>
-        {% endif %}
-        <text class="gauge-center-val" x="90" y="79" text-anchor="middle">{{"%.0f"|format(lab_gpu_avg)}}%</text>
-        <text class="gauge-center-sub" x="90" y="96" text-anchor="middle">GPU 부하</text>
-      </svg>
-      <div class="gauge-legend">
-        <span><i class="legend-dot is-outer"></i><span>바깥: 연산</span> {{"%.0f"|format(lab_gpu_avg)}}%</span>
-        <span><i class="legend-dot is-inner"></i><span>안쪽: 메모리</span> {{"%.0f"|format(lab_vram_pct)}}%</span>
+      <div class="res-usage">
+        <div class="res-usage-line"><span><span>연산</span> <strong>{{"%.0f"|format(lab_gpu_avg)}}%</strong></span><span><span>메모리</span> {{"%.1f"|format(ns.lab_vram_used)}} / {{"%.0f"|format(ns.lab_vram_total)}} GB</span></div>
+        <svg class="cloud-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" fill="var(--track-bg)"/><rect class="cloud-bar-fill{{ ' is-high' if lab_gpu_avg >= 75 else '' }}" x="0" y="0" width="{{"%.1f"|format([100, [0, lab_gpu_avg]|max]|min)}}" height="6" rx="3"/></svg>
       </div>
-      <div class="cockpit-dial-figures">
-        <strong>VRAM {{"%.1f"|format(ns.lab_vram_used)}} / {{"%.0f"|format(ns.lab_vram_total)}} GB</strong>
-        <small>GPU {{lab_idxs|join(', ')}} · {{ns.lab_temp}} °C</small>
+      <div class="res-limit"><span>배정</span> {{ns.lab_gpu_cnt}} / {{data.gpus|length}}</div>
+      <div class="res-actions"><a href="/labs/{{lab.id}}/gpu">GPU 배정 변경 ›</a></div>
+    </div>
+    <div class="res-row">
+      <div class="res-name"><strong>CPU</strong><small>서버 전체 대비</small></div>
+      <div class="res-usage">
+        <div class="res-usage-line"><strong data-total-detail="cpu">수집 대기</strong><span data-usage-total="cpu">N/A</span></div>
+        <svg class="cloud-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" fill="var(--track-bg)"/><rect class="cloud-bar-fill" data-usage-bar-rect="cpu" x="0" y="0" width="0" height="6" rx="3"/></svg>
       </div>
-      <div class="cockpit-card-foot">
-        <div class="cockpit-gpu-bays">{% for g in data.gpus %}<span class="bay-chip {{'owned' if g.index in lab_idxs else ''}}">{{g.index}}</span>{% endfor %}</div>
-        <div class="cockpit-card-link-row">
-          <span>배정 {{ns.lab_gpu_cnt}} / {{data.gpus|length}}</span>
-          <a href="/labs/{{lab.id}}/gpu">GPU 배정 변경 ›</a>
-        </div>
+      <div class="res-limit"><span class="res-mobile-label">한도</span> {% if current.users and current.users|map(attribute='cpu')|unique|list|length == 1 %}{% if current.users[0].cpu %}{{current.users[0].cpu}} <span>코어</span>{% else %}<span>제한 없음</span>{% endif %}{% else %}<span>계정별 한도 설정</span>{% endif %}</div>
+      <div class="res-actions"><a href="/labs/{{lab.id}}/limits">한도 조절 ›</a></div>
+    </div>
+    <div class="res-row">
+      <div class="res-name"><strong>메모리</strong><small>서버 전체 대비</small></div>
+      <div class="res-usage">
+        <div class="res-usage-line"><strong data-total-detail="memory">수집 대기</strong><span data-usage-total="memory">N/A</span></div>
+        <svg class="cloud-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" fill="var(--track-bg)"/><rect class="cloud-bar-fill" data-usage-bar-rect="memory" x="0" y="0" width="0" height="6" rx="3"/></svg>
       </div>
-    </article>
-
-    <!-- 2. CPU Dial -->
-    <article class="cockpit-card">
-      <div class="cockpit-card-head">
-        <h2>CPU 프로세서</h2>
-        <span class="sig-badge sig-safe" data-usage-badge="cpu">여유</span>
+      <div class="res-limit"><span class="res-mobile-label">한도</span> {% if current.users and current.users|map(attribute='ram')|unique|list|length == 1 %}{% if current.users[0].ram %}{{current.users[0].ram}} GiB{% else %}<span>제한 없음</span>{% endif %}{% else %}<span>계정별 한도 설정</span>{% endif %}</div>
+      <div class="res-actions"><a href="/labs/{{lab.id}}/limits">한도 조절 ›</a></div>
+    </div>
+    <div class="res-row">
+      <div class="res-name"><strong>연구실 디스크</strong><small><span>남은 공간</span> {{"%.1f"|format(lab_disk_free)}} GB</small></div>
+      <div class="res-usage">
+        <div class="res-usage-line"><strong>{{lab.used_gb}} / {{lab.storage_gb}} GB</strong><span>{{"%.1f"|format(lab_disk_pct)}}%</span></div>
+        <svg class="cloud-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" fill="var(--track-bg)"/><rect class="cloud-bar-fill{{ ' is-high' if lab_disk_pct >= 85 else '' }}" x="0" y="0" width="{{"%.1f"|format([100, [0, lab_disk_pct]|max]|min)}}" height="6" rx="3"/></svg>
       </div>
-      <svg class="cockpit-gauge-svg" viewBox="0 0 180 148" role="img" aria-label="CPU 사용률">
-        <text class="gauge-scale-tick" x="34" y="139" text-anchor="middle">0</text>
-        <text class="gauge-scale-tick" x="90" y="11" text-anchor="middle">50</text>
-        <text class="gauge-scale-tick" x="146" y="139" text-anchor="middle">100</text>
-        <path class="gauge-track" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100"/>
-        <path class="gauge-arc is-teal" data-usage-arc="cpu" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100" stroke-dasharray="0 100"/>
-        <text class="gauge-center-val" x="90" y="79" text-anchor="middle" data-usage-total="cpu">N/A</text>
-        <text class="gauge-center-sub" x="90" y="96" text-anchor="middle">코어 비율</text>
-      </svg>
-      <div class="cockpit-dial-figures">
-        <strong data-total-detail="cpu">수집 대기</strong>
-        {% if current.users and current.users|map(attribute='cpu')|unique|list|length == 1 %}
-        <small>한도: {{ current.users[0].cpu or '제한 없음' }}{% if current.users[0].cpu %} 코어{% endif %}</small>
-        {% else %}
-        <small>한도: 계정별 한도 설정</small>
-        {% endif %}
-      </div>
-      <div class="cockpit-card-foot">
-        <svg class="meter-svg" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true">
-          <rect class="meter-svg-bg" x="0" y="0" width="100" height="9" rx="4.5"/>
-          <rect class="meter-svg-fill-teal" data-usage-bar-rect="cpu" x="0" y="0" width="0" height="9" rx="4.5"/>
-        </svg>
-        <div class="cockpit-card-link-row">
-          <span data-usage-time>수집 대기</span>
-          <a href="/labs/{{lab.id}}/limits">한도 조절 ›</a>
-        </div>
-      </div>
-    </article>
-
-    <!-- 3. Memory (RAM) Dial -->
-    <article class="cockpit-card">
-      <div class="cockpit-card-head">
-        <h2>시스템 메모리</h2>
-        <span class="sig-badge sig-safe" data-usage-badge="memory">여유</span>
-      </div>
-      <svg class="cockpit-gauge-svg" viewBox="0 0 180 148" role="img" aria-label="시스템 메모리 사용률">
-        <text class="gauge-scale-tick" x="34" y="139" text-anchor="middle">0</text>
-        <text class="gauge-scale-tick" x="90" y="11" text-anchor="middle">50</text>
-        <text class="gauge-scale-tick" x="146" y="139" text-anchor="middle">100</text>
-        <path class="gauge-track" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100"/>
-        <path class="gauge-arc is-sky" data-usage-arc="memory" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100" stroke-dasharray="0 100"/>
-        <text class="gauge-center-val" x="90" y="79" text-anchor="middle" data-usage-total="memory">N/A</text>
-        <text class="gauge-center-sub" x="90" y="96" text-anchor="middle">RAM</text>
-      </svg>
-      <div class="cockpit-dial-figures">
-        <strong data-total-detail="memory">수집 대기</strong>
-        {% if current.users and current.users|map(attribute='ram')|unique|list|length == 1 %}
-        <small>한도: {{ current.users[0].ram or '제한 없음' }}{% if current.users[0].ram %} GiB{% endif %}</small>
-        {% else %}
-        <small>한도: 계정별 한도 설정</small>
-        {% endif %}
-      </div>
-      <div class="cockpit-card-foot">
-        <svg class="meter-svg" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true">
-          <rect class="meter-svg-bg" x="0" y="0" width="100" height="9" rx="4.5"/>
-          <rect class="meter-svg-fill-sky" data-usage-bar-rect="memory" x="0" y="0" width="0" height="9" rx="4.5"/>
-        </svg>
-        <div class="cockpit-card-link-row">
-          <span>서버 여유 {{"%.0f"|format(free_ram_gib)}} GiB</span>
-          <a href="/labs/{{lab.id}}/limits">한도 조절 ›</a>
-        </div>
-      </div>
-    </article>
-
-    <!-- 4. Lab Disk Dial -->
-    <article class="cockpit-card">
-      <div class="cockpit-card-head">
-        <h2>연구실 디스크</h2>
-        <span class="sig-badge {{ 'sig-crit' if lab_disk_pct >= 85 else 'sig-warn' if lab_disk_pct >= 65 else 'sig-info' if lab_disk_pct >= 25 else 'sig-safe' }}">{{ '혼잡' if lab_disk_pct >= 85 else '주의' if lab_disk_pct >= 65 else '활발' if lab_disk_pct >= 25 else '여유' }}</span>
-      </div>
-      {% set disk_vis = 2.2 if lab_disk_pct > 0 and lab_disk_pct < 2.2 else lab_disk_pct %}
-      <svg class="cockpit-gauge-svg" viewBox="0 0 180 148" role="img" aria-label="연구실 디스크 사용률">
-        <text class="gauge-scale-tick" x="34" y="139" text-anchor="middle">0</text>
-        <text class="gauge-scale-tick" x="90" y="11" text-anchor="middle">50</text>
-        <text class="gauge-scale-tick" x="146" y="139" text-anchor="middle">100</text>
-        <path class="gauge-track" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100"/>
-        {% if disk_vis > 0 %}
-        <path class="gauge-arc {{ 'is-crit' if lab_disk_pct >= 85 else 'is-amber' if lab_disk_pct >= 65 else 'is-sky' if lab_disk_pct >= 25 else 'is-teal' }}" d="M 44.7 125.3 A 64 64 0 1 1 135.3 125.3" pathLength="100" stroke-dasharray="{{"%.1f"|format(disk_vis)}} 100"/>
-        {% endif %}
-        <text class="gauge-center-val" x="90" y="79" text-anchor="middle">{{"%.1f"|format(lab_disk_pct)}}%</text>
-        <text class="gauge-center-sub" x="90" y="96" text-anchor="middle">디스크</text>
-      </svg>
-      <div class="cockpit-dial-figures">
-        <strong>{{lab.used_gb}} / {{lab.storage_gb}} GB</strong>
-        <small>남은 공간 {{"%.1f"|format(lab_disk_free)}} GB</small>
-      </div>
-      <div class="cockpit-card-foot">
-        <svg class="meter-svg" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true">
-          <rect class="meter-svg-bg" x="0" y="0" width="100" height="9" rx="4.5"/>
-          <rect class="{{ 'meter-svg-fill-crit' if lab_disk_pct >= 85 else 'meter-svg-fill-amber' if lab_disk_pct >= 65 else 'meter-svg-fill-teal' }}" x="0" y="0" width="{{"%.1f"|format([100, [0, lab_disk_pct]|max]|min)}}" height="9" rx="4.5"/>
-        </svg>
-        <div class="cockpit-card-link-row">
-          <a href="/labs/{{lab.id}}/storage">용량 관리 ›</a>
-          <a href="/labs/{{lab.id}}/files">저장공간 분석 ›</a>
-        </div>
-      </div>
-    </article>
+      <div class="res-limit"><span>할당</span> {{lab.storage_gb}} GB</div>
+      <div class="res-actions"><a href="/labs/{{lab.id}}/storage">용량 관리 ›</a><a href="/labs/{{lab.id}}/files">폴더별 용량 분석 ›</a></div>
+    </div>
   </section>
 
   <!-- Row 2: Lower Deck (Left: Account IDs & Quick SSH / Right: Visual Lab Isolation Topology) -->
