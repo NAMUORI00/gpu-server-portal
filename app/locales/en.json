@@ -1343,5 +1343,17 @@
   "쉬는 중": "Idle",
   "GPU 많이 사용 중": "GPU heavily used",
   "GPU 사용 중": "GPU in use",
-  "관리 ›": "Manage ›"
+  "관리 ›": "Manage ›",
+  "서버 연결도": "Server map",
+  "선은 GPU가 어느 연구실에 연결돼 있는지 보여 줍니다. 상자를 누르면 자세한 내용이 열립니다.": "Lines show which lab each GPU is connected to. Click a box to open its details.",
+  "보기 방식": "View",
+  "연결도": "Map",
+  "목록": "List",
+  "색 안내": "Color legend",
+  "GPU 서버": "GPU server",
+  "외부 서비스": "External service",
+  "눌러서 연구실에 배정": "Click to assign to a lab",
+  "연결할 연구실을 누르세요": "Click the lab to connect it to",
+  "아래 항목을 누르면 확인할 화면으로 갑니다.": "Click an item below to go to the screen where you can check it.",
+  "1) 맨 위 지금 상태에서 확인할 일을 먼저 보세요. 2) 연결도에서 비어 있는 GPU를 누른 뒤 연결할 연구실을 누르면 배정됩니다. 3) 연구실 상자를 누르면 계정·자원 관리 패널이 열립니다.": "1) Check the items in the status summary at the top first. 2) On the map, click an unassigned GPU and then the lab to connect it to. 3) Click a lab box to open its account and resource panel."
 }

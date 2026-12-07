@@ -209,6 +209,8 @@
       })
       .map((g) => g.index);
 
+  let lastMetrics = null;
+
   function setText(id, value) {
     const node = document.getElementById(id);
     if (node) node.textContent = value;
@@ -258,6 +260,17 @@
     setText("twin-storage-text", capGb(usedStorage) + " / " + capGb(totalStorage));
     setLevel("twin-storage-level", diskPct);
     setText("twin-time", data.updated);
+    lastMetrics = {
+      free,
+      stopped,
+      totalUsers,
+      cpuPct,
+      memPct,
+      diskPct,
+      cpuDetail: t("최근 1분 평균") + (cpuCount ? " · " + cpuCount + " " + t("스레드") : ""),
+      memStr,
+      storageStr: capGb(usedStorage) + " / " + capGb(totalStorage),
+    };
     renderSummary({ free, stopped, cpuPct, memPct });
   }
 
@@ -267,7 +280,6 @@
     const list = document.getElementById("status-items");
     if (!box || !list) return;
     const warns = [];
-    const infos = [];
     const unknown = unattributedGpus();
     if (unknown.length) {
       warns.push({
@@ -303,26 +315,9 @@
         href: "/monitor",
       });
     }
-    if (free.length) {
-      infos.push({
-        title: t("비어 있는 GPU") + " · GPU " + free.join(", "),
-        text: "아직 어느 연구실에도 배정되지 않았습니다. 필요하면 연구실에 배정하세요.",
-        action: "GPU 배정",
-        onClick: () => {
-          assigningGpu = free[0];
-          renderStage();
-          document.getElementById("twin-pending-bar")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        },
-      });
-    }
-    if (stopped > 0) {
-      infos.push({
-        title: t("꺼져 있는 계정") + " · " + stopped,
-        text: "필요하면 컨테이너 관리에서 다시 켤 수 있습니다.",
-        action: "컨테이너 관리",
-        href: "/containers",
-      });
-    }
+    const notes = [];
+    if (free.length) notes.push(t("비어 있는 GPU") + " " + free.length);
+    if (stopped > 0) notes.push(t("꺼져 있는 계정") + " " + stopped);
 
     box.classList.toggle("is-warn", warns.length > 0);
     box.classList.toggle("is-ok", warns.length === 0);
@@ -330,36 +325,310 @@
       "status-headline",
       warns.length ? t("확인이 필요한 일이 있습니다") + " · " + warns.length : t("지금은 모두 정상입니다"),
     );
-    setText(
-      "status-subline",
-      warns.length ? t("아래 주황색 항목부터 확인하세요.") : t("급하게 확인할 문제는 없습니다."),
-    );
-    const items = [...warns.map((w) => ({ ...w, level: "is-warn" })), ...infos.map((i) => ({ ...i, level: "is-info" }))];
-    list.hidden = items.length === 0;
+    const subline = document.getElementById("status-subline");
+    if (subline) {
+      subline.replaceChildren(
+        el("span", warns.length ? "아래 항목을 누르면 확인할 화면으로 갑니다." : "급하게 확인할 문제는 없습니다."),
+        ...notes.map((n) => rawEl("span", n, "status-note")),
+      );
+    }
+    list.hidden = warns.length === 0;
     list.replaceChildren(
-      ...items.map((item) => {
-        const li = el("li", null, "status-item " + item.level);
+      ...warns.map((item) => {
+        const li = el("li", null, "status-item is-warn");
+        const link = el("a", null, "status-item-link");
+        link.href = item.href;
         const body = el("div", null, "status-item-body");
-        body.append(
-          rawEl("strong", item.title),
-          el("span", item.text),
-        );
-        let action;
-        if (item.href) {
-          action = el("a", item.action + " ›", "status-item-action");
-          action.href = item.href;
-        } else {
-          action = el("button", item.action + " ›", "status-item-action");
-          action.type = "button";
-          action.addEventListener("click", item.onClick);
-        }
-        li.append(el("i", null, "vm-dot"), body, action);
+        body.append(rawEl("strong", item.title), el("span", item.text));
+        link.append(el("i", null, "vm-dot"), body, el("span", item.action + " ›", "status-item-go"));
+        li.append(link);
         return li;
       }),
     );
   }
 
   function renderChassis() {}
+
+  /* ===================== DIGITAL TWIN: server -> GPU -> lab ===================== */
+  const VIEW_KEY = "orvia.homeView";
+  let homeView = "map";
+  try {
+    if (localStorage.getItem(VIEW_KEY) === "list") homeView = "list";
+  } catch (e) {
+    /* storage may be blocked; keep the map */
+  }
+  const GPU_STATE_TEXT = { warn: "확인 필요", active: "사용 중", idle: "쉬는 중", free: "비어 있음" };
+
+  const ownerFor = (gpu) => {
+    if (stagedGpu && stagedGpu.gpu === gpu.index) {
+      return data.labs.find((l) => l.id === stagedGpu.labId) || owners(gpu.index)[0] || null;
+    }
+    return owners(gpu.index)[0] || null;
+  };
+
+  function gpuInfo(gpu) {
+    const owner = ownerFor(gpu);
+    const services = external(gpu);
+    const activeWork = hasWork(gpu) || services.some((s) => s.active);
+    const assigned = Boolean(owner) || services.length > 0 || activeWork;
+    const key = activeWork && !owner && !services.length ? "warn" : activeWork ? "active" : assigned ? "idle" : "free";
+    return { owner, services, activeWork, key, text: GPU_STATE_TEXT[key] };
+  }
+
+  function onGpuClick(gpu, info) {
+    if (info.owner) openLab(info.owner.id, "resources");
+    else if (info.services.length) window.location.assign("/containers/docker/" + encodeURIComponent(info.services[0].id));
+    else if (info.activeWork) window.location.assign("/monitor");
+    else {
+      assigningGpu = assigningGpu === gpu.index ? null : gpu.index;
+      renderStage();
+    }
+  }
+
+  function levelChip(pct) {
+    const level = levelOf(pct);
+    return el("span", level ? LEVEL_TEXT[level] : null, "kpi-level" + (level ? " is-" + level : ""));
+  }
+
+  function stateLine(key, text) {
+    const line = el("span", null, "topo-state is-" + key);
+    line.append(el("i", null, "vm-dot"), el("span", text));
+    return line;
+  }
+
+  function applyHomeView() {
+    const list = document.getElementById("home-list-view");
+    const stage = document.getElementById("topo-stage");
+    const legend = document.querySelector(".topo-legend");
+    if (list) list.hidden = homeView !== "list";
+    if (stage) stage.hidden = homeView !== "map";
+    if (legend) legend.hidden = homeView !== "map";
+    document.querySelectorAll("[data-home-view]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.homeView === homeView));
+    });
+  }
+
+  function renderTopology() {
+    const serverBox = document.getElementById("topo-server");
+    const labsBox = document.getElementById("topo-labs");
+    if (!serverBox || !labsBox) return;
+    const m = lastMetrics || {};
+    const focusLabId = hoveredLabId || (mode === "lab" ? activeLabId : null);
+
+    // Server node: the physical box with its shared CPU, memory and disk, and its GPU slots.
+    const card = el("div", null, "topo-server-card");
+    const head = el("div", null, "topo-node-head");
+    head.append(
+      el("strong", "GPU 서버"),
+      rawEl("small", (data.gpus[0]?.name || "GPU") + " × " + data.gpus.length),
+    );
+    const stats = el("div", null, "topo-stats");
+    for (const [label, pct, detail] of [
+      ["CPU 부하", m.cpuPct, m.cpuDetail],
+      ["서버 메모리", m.memPct, m.memStr],
+      ["연구실 디스크", m.diskPct, m.storageStr],
+    ]) {
+      const row = el("div", null, "topo-stat");
+      const top = el("div", null, "topo-stat-top");
+      top.append(el("span", label), rawEl("strong", pct == null ? "N/A" : pct + "%"), levelChip(pct));
+      row.append(top, makeFlatBarSvg(pct ?? 0, (pct ?? 0) >= 85), rawEl("small", detail || ""));
+      stats.append(row);
+    }
+    const gpuHead = el("div", null, "topo-sub-head");
+    gpuHead.append(
+      el("span", "GPU"),
+      rawEl("small", t("비어 있음") + " " + (m.free ? m.free.length : 0) + " / " + data.gpus.length),
+    );
+    const gpuList = el("div", null, "topo-gpu-list");
+    for (const gpu of [...data.gpus].sort((a, b) => a.index - b.index)) {
+      const info = gpuInfo(gpu);
+      const util = Math.max(0, Math.min(100, Number(gpu.util || 0)));
+      const slot = el("button", null, "topo-gpu is-" + info.key);
+      slot.type = "button";
+      slot.dataset.topoGpu = String(gpu.index);
+      if (info.owner) slot.classList.add(accentClass(info.owner.id), "has-owner");
+      if (assigningGpu === gpu.index) slot.classList.add("is-assigning");
+      if (focusLabId) slot.classList.toggle("is-dimmed", !(info.owner && info.owner.id === focusLabId));
+      const top = el("span", null, "topo-gpu-top");
+      top.append(rawEl("strong", "GPU " + gpu.index), stateLine(info.key, info.text));
+      if (info.key !== "free") top.append(rawEl("span", util + "%", "topo-gpu-util"));
+      slot.append(top);
+      const ownerText = info.owner ? info.owner.title : info.services.map((sv) => sv.name).join(", ");
+      if (ownerText) slot.append(rawEl("small", "→ " + ownerText, "topo-gpu-owner"));
+      else if (info.key === "free") {
+        slot.append(
+          el("small", assigningGpu === gpu.index ? "연결할 연구실을 누르세요" : "눌러서 연구실에 배정", "topo-gpu-hint"),
+        );
+      } else if (info.key === "warn") slot.append(el("small", "소속 미확인 작업", "topo-gpu-hint"));
+      slot.title =
+        "GPU " + gpu.index + " · " + t("사용률") + " " + util + "% · " + t("GPU 메모리") + " " +
+        vramGb(gpu.used, gpu.total) + (gpu.temp != null ? " · " + gpu.temp + " °C" : "");
+      slot.setAttribute("aria-label", slot.title + " · " + t(info.text) + (ownerText ? " · " + ownerText : ""));
+      slot.addEventListener("click", () => onGpuClick(gpu, info));
+      slot.addEventListener("pointerenter", () => {
+        if (!info.owner) return;
+        hoveredLabId = info.owner.id;
+        updateHighlightClasses();
+      });
+      slot.addEventListener("pointerleave", () => {
+        if (!hoveredLabId) return;
+        hoveredLabId = null;
+        updateHighlightClasses();
+      });
+      gpuList.append(slot);
+    }
+    card.append(head, stats, gpuHead, gpuList);
+    serverBox.replaceChildren(card);
+
+    // Right column: labs and outside services, ordered by their first GPU so wires do not cross.
+    const entries = [];
+    for (const lab of data.labs) {
+      const idxs = indices(lab).filter(Number.isFinite);
+      entries.push({ kind: "lab", lab, idxs, key: idxs.length ? Math.min(...idxs) : 999 });
+    }
+    const services = new Map();
+    for (const gpu of data.gpus) {
+      for (const sv of external(gpu)) {
+        const entry = services.get(sv.id) || { kind: "service", service: sv, idxs: [], active: false };
+        entry.idxs.push(gpu.index);
+        entry.active = entry.active || Boolean(sv.active);
+        services.set(sv.id, entry);
+      }
+    }
+    for (const entry of services.values()) entries.push({ ...entry, key: Math.min(...entry.idxs) });
+    entries.sort((a, b) => a.key - b.key);
+
+    const colHead = el("div", null, "topo-sub-head");
+    colHead.append(
+      el("span", "연구실"),
+      rawEl("small", data.labs.length + " · " + t("계정") + " " + (m.totalUsers ?? 0)),
+    );
+    const nodes = [colHead];
+    for (const entry of entries) {
+      if (entry.kind === "service") {
+        const sv = entry.service;
+        const node = el("a", null, "topo-node topo-service");
+        node.href = "/containers/docker/" + encodeURIComponent(sv.id);
+        node.dataset.topoService = sv.id;
+        node.append(
+          rawEl("strong", sv.name, "topo-node-title"),
+          rawEl("small", t("외부 서비스") + " · GPU " + entry.idxs.join(", "), "topo-node-meta"),
+          stateLine(entry.active ? "active" : "idle", entry.active ? "GPU 사용 중" : "쉬는 중"),
+        );
+        if (focusLabId) node.classList.add("is-dimmed");
+        nodes.push(node);
+        continue;
+      }
+      const lab = entry.lab;
+      const util = maxLabGpuUtil(lab);
+      const vram = maxLabGpuVram(lab);
+      const busy = util >= 80 || vram.vramPct >= 90;
+      const active = util > 0 || vram.usedMib > 32;
+      const diskPct = pctOf(lab.used_gb, lab.storage_gb) ?? 0;
+      const node = el("button", null, "topo-node topo-lab " + accentClass(lab.id));
+      node.type = "button";
+      node.dataset.topoLab = lab.id;
+      const isSelected = mode === "lab" && activeLabId === lab.id;
+      node.classList.toggle("is-selected", isSelected);
+      if (focusLabId) node.classList.toggle("is-dimmed", focusLabId !== lab.id);
+      const canAssign = assigningGpu !== null && lab.writable;
+      node.classList.toggle("can-assign", canAssign);
+      const foot = el("span", null, "topo-node-foot");
+      const disk = rawEl("span", t("디스크") + " " + diskPct + "%", "topo-disk" + (diskPct >= 85 ? " is-high" : ""));
+      foot.append(
+        stateLine(busy ? "busy" : active ? "active" : "idle", busy ? "GPU 많이 사용 중" : active ? "GPU 사용 중" : "쉬는 중"),
+        disk,
+      );
+      node.append(
+        rawEl("strong", lab.title, "topo-node-title"),
+        rawEl(
+          "small",
+          t("계정") + " " + lab.users.length + " · " + (entry.idxs.length ? "GPU " + entry.idxs.join(", ") : "GPU —"),
+          "topo-node-meta",
+        ),
+        foot,
+      );
+      if (canAssign) node.append(rawEl("span", "+ GPU " + assigningGpu + " " + t("연결"), "topo-assign-hint"));
+      node.setAttribute("aria-pressed", String(isSelected));
+      node.addEventListener("click", () => {
+        if (assigningGpu !== null) stageAssignGpu(assigningGpu, lab.id);
+        else openLab(lab.id, "summary");
+      });
+      node.addEventListener("pointerenter", () => {
+        hoveredLabId = lab.id;
+        updateHighlightClasses();
+      });
+      node.addEventListener("pointerleave", () => {
+        hoveredLabId = null;
+        updateHighlightClasses();
+      });
+      nodes.push(node);
+    }
+    if (assigningGpu !== null) {
+      const add = rawEl("button", "+ GPU " + assigningGpu + " · " + t("새 연구실 추가"), "topo-node topo-add");
+      add.type = "button";
+      add.addEventListener("click", () => openCreate(assigningGpu));
+      nodes.push(add);
+    }
+    labsBox.replaceChildren(...nodes);
+  }
+
+  // Wires are drawn from real box positions, so they follow any layout the CSS picks.
+  function drawTopoLinks() {
+    const stage = document.getElementById("topo-stage");
+    const svg = document.getElementById("topo-links");
+    if (!stage || !svg) return;
+    if (stage.hidden || getComputedStyle(svg).display === "none") {
+      svg.replaceChildren();
+      return;
+    }
+    const r = stage.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    svg.setAttribute("viewBox", "0 0 " + r.width + " " + r.height);
+    const focusLabId = hoveredLabId || (mode === "lab" ? activeLabId : null);
+    const parts = [];
+    const wire = (gpuIdx, target, cls, color) => {
+      const slot = stage.querySelector('[data-topo-gpu="' + gpuIdx + '"]');
+      if (!slot || !target) return;
+      const a = slot.getBoundingClientRect();
+      const b = target.getBoundingClientRect();
+      const x1 = a.right - r.left;
+      const y1 = a.top + a.height / 2 - r.top;
+      const x2 = b.left - r.left;
+      const y2 = b.top + b.height / 2 - r.top;
+      const cp = Math.max(24, (x2 - x1) * 0.5);
+      const path = svgNode("path", {
+        d: "M " + x1 + " " + y1 + " C " + (x1 + cp) + " " + y1 + ", " + (x2 - cp) + " " + y2 + ", " + x2 + " " + y2,
+        class: "topo-link " + cls,
+      });
+      if (color) path.style.stroke = color;
+      parts.push(path);
+      for (const [cx, cy] of [[x1, y1], [x2, y2]]) {
+        const end = svgNode("circle", { cx, cy, r: 3.5, class: "topo-link-end " + cls });
+        if (color) end.style.fill = color;
+        parts.push(end);
+      }
+    };
+    for (const lab of data.labs) {
+      const target = stage.querySelector('[data-topo-lab="' + CSS.escape(lab.id) + '"]');
+      const idxs = new Set(indices(lab).filter(Number.isFinite));
+      if (stagedGpu && stagedGpu.labId === lab.id) idxs.add(stagedGpu.gpu);
+      for (const idx of idxs) {
+        const gpu = data.gpus.find((g) => g.index === idx);
+        let cls = gpu && hasWork(gpu) ? "is-active" : "is-idle";
+        if (stagedGpu && stagedGpu.gpu === idx && stagedGpu.labId === lab.id) cls = "is-draft";
+        if (focusLabId) cls += focusLabId === lab.id ? " is-focus" : " is-dim";
+        wire(idx, target, cls, labColor(lab.id));
+      }
+    }
+    for (const gpu of data.gpus) {
+      for (const sv of external(gpu)) {
+        const target = stage.querySelector('[data-topo-service="' + CSS.escape(sv.id) + '"]');
+        wire(gpu.index, target, "is-service" + (sv.active ? " is-active" : "") + (focusLabId ? " is-dim" : ""), "");
+      }
+    }
+    svg.replaceChildren(...parts);
+  }
 
   function makeFlatBarSvg(pct, high = false, tone = "") {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct || 0))));
@@ -403,7 +672,7 @@
       lbl.replaceChildren(
         rawEl("strong", "GPU " + assigningGpu),
         document.createTextNode(" · "),
-        el("span", "연구실 목록에서 연결할 곳을 고르세요"),
+        el("span", "연결할 연구실을 누르세요"),
       );
       if (pendingApply) pendingApply.hidden = true;
       if (pendingClear) pendingClear.textContent = t("취소");
@@ -713,10 +982,23 @@
     labFragments.push(createRow);
 
     labContainer.replaceChildren(...labFragments);
+
+    renderTopology();
+    applyHomeView();
+    requestAnimationFrame(drawTopoLinks);
   }
 
   function updateHighlightClasses() {
     const focusLabId = hoveredLabId || (mode === "lab" ? activeLabId : null);
+    document.querySelectorAll("[data-topo-lab]").forEach((n) => {
+      n.classList.toggle("is-dimmed", Boolean(focusLabId && n.dataset.topoLab !== focusLabId));
+    });
+    document.querySelectorAll("[data-topo-service]").forEach((n) => n.classList.toggle("is-dimmed", Boolean(focusLabId)));
+    document.querySelectorAll("[data-topo-gpu]").forEach((n) => {
+      const owner = ownerFor({ index: Number(n.dataset.topoGpu) });
+      n.classList.toggle("is-dimmed", Boolean(focusLabId && !(owner && owner.id === focusLabId)));
+    });
+    drawTopoLinks();
     document.querySelectorAll("[data-lab-node]").forEach((row) => {
       row.classList.toggle("is-dimmed", Boolean(focusLabId && row.dataset.labNode !== focusLabId));
     });
@@ -1932,12 +2214,29 @@
     }
   });
 
+  document.querySelectorAll("[data-home-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      homeView = btn.dataset.homeView === "list" ? "list" : "map";
+      try {
+        localStorage.setItem(VIEW_KEY, homeView);
+      } catch (e) {
+        /* ignore */
+      }
+      applyHomeView();
+      requestAnimationFrame(drawTopoLinks);
+    });
+  });
+  const topoStage = document.getElementById("topo-stage");
+  if (topoStage) new ResizeObserver(() => requestAnimationFrame(drawTopoLinks)).observe(topoStage);
+
   new ResizeObserver(() => requestAnimationFrame(drawWires)).observe(
     document.getElementById("twin-map"),
   );
   window.addEventListener("orvia:themechange", () => {
     renderChassis();
+    renderTopology();
     requestAnimationFrame(drawWires);
+    requestAnimationFrame(drawTopoLinks);
   });
   document.addEventListener("visibilitychange", () => {
     clearTimeout(timer);
