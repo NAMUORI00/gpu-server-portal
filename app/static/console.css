@@ -118,10 +118,11 @@ html {
   align-items: center;
   gap: 14px;
 }
-.lab-dir-art {
-  width: 68px;
-  height: auto;
-  flex-shrink: 0;
+.lab-dir-readonly {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
 }
 .lab-dir-meta {
   min-width: 0;

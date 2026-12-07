@@ -19,55 +19,33 @@
   <a class="button secondary btn-sm" href="/labs/{{lab.id}}">연구실 상세 ›</a>
 </section>
 
-<section class="container-context-strip">
-  <div class="strip-row">
-    <div class="strip-left">
-      <svg class="strip-svg" viewBox="0 0 186 52" fill="none" aria-hidden="true">
-        <rect x="2" y="3" width="182" height="46" rx="7" fill="var(--strip-bg)" stroke="var(--strip-border)"/>
-        <rect x="10" y="10" width="40" height="32" rx="4" fill="var(--strip-box)"/>
-        <text x="30" y="29" text-anchor="middle" fill="#58a6ff" font-size="9.5" font-weight="700">GPU</text>
-        <path d="M50 26h14" stroke="var(--accent-text)" stroke-width="1.6" stroke-dasharray="3 2"/>
-        <rect x="66" y="8" width="54" height="36" rx="5" fill="var(--strip-box)" stroke="var(--accent)"/>
-        <text x="93" y="24" text-anchor="middle" fill="#dce6f2" font-size="8.5" font-weight="700">ENV</text>
-        <text x="93" y="36" text-anchor="middle" fill="#4ac26b" font-size="7.5" font-weight="600">SHARED</text>
-        <path d="M120 26h12" stroke="var(--accent-text)" stroke-width="1.6"/>
-        <rect x="134" y="10" width="42" height="32" rx="4" fill="var(--strip-node)" stroke="var(--strip-node-stroke)"/>
-        <text x="155" y="29" text-anchor="middle" fill="var(--strip-node-ink)" font-size="9" font-weight="700">/home</text>
-      </svg>
-      <div class="strip-meta-box">
-        <div class="cockpit-badge-row">
-          {% set lead = containers[0] if containers else None %}
-          {% if lead %}<code>{{lead.name}}</code><span class="badge {{'running' if lead.status=='running' else ''}}">{{'실행 중' if lead.status=='running' else '중지' if lead.status=='exited' else lead.status}}</span>{% endif %}
-          <span class="strip-meta-text"><span>연결 계정</span> {{lab.users|length}} · <span>개인 폴더(/home) 격리</span></span>
-        </div>
-        <small class="muted">{{ '공용 컨테이너 작업은 연결된 모든 계정에 함께 영향을 줍니다.' if current.account_layout=='shared' else '중지·재시작·재생성은 해당 환경을 사용하는 계정의 접속과 작업에 영향을 줍니다.' }}</small>
-      </div>
-    </div>
-    <span class="sig-badge {{'sig-safe' if lab.writable else 'sig-idle'}}"><span>관리 범위</span>: {{'편집 허용' if lab.writable else '조회 전용'}}</span>
+{% set shared = current.account_layout == 'shared' %}
+<section class="cloud-panel container-facts" aria-labelledby="ctr-env-title">
+  <div class="cloud-panel-head">
+    <h2 id="ctr-env-title">환경 구성</h2>
+    <span class="cloud-panel-note"><span>관리 범위</span>: {{'편집 허용' if lab.writable else '조회 전용'}}</span>
   </div>
-  <div class="flow-chain-strip" aria-label="실행환경 연결 구조">
-    <div class="flow-chain-step"><span>1. 전용 GPU</span><strong>GPU {{ (lab.gpu_indices or [lab.gpu])|join(', ') }}</strong></div>
-    <span class="flow-chain-arrow" aria-hidden="true">→</span>
-    <div class="flow-chain-step is-focus"><span>2. {{ '연구실 공용 실행환경' if current.account_layout=='shared' else '계정별 실행환경' }}</span><strong>{{ 'OS · Python · CUDA 공유' if current.account_layout=='shared' else '독립 실행환경' }}</strong></div>
-    <span class="flow-chain-arrow" aria-hidden="true">→</span>
-    <div class="flow-chain-step"><span>3. 개인 작업 폴더</span><strong>{{lab.users|length}}명 각자 격리 (/home)</strong></div>
-  </div>
-  <details class="container-members-drawer">
-    <summary>
-      <span>연결 계정 펼쳐보기</span>
-      <span class="count">{{containers|length}}</span>
-      <svg class="drawer-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
-    </summary>
-    <div class="container-hero-grid">
-      {% for item in containers %}
-      <div class="container-hero-tile">
-        <div class="container-hero-tile-head">
-          <strong>{{item.name}}</strong>
-          <span class="badge {{'running' if item.status=='running' else ''}}">{{'실행 중' if item.status=='running' else '중지' if item.status=='exited' else item.status}}</span>
-        </div>
-        <p><span>연결 계정</span>: {{item.accounts|length}} · {{item.accounts|join(', ')}}</p>
-      </div>
-      {% endfor %}
+  <dl class="plain-facts">
+    <div><dt>GPU</dt><dd>GPU {{ (lab.gpu_indices or [lab.gpu])|join(', ') }}</dd></div>
+    <div><dt>실행 환경</dt><dd>{{ '공용 컨테이너 1개를 모든 계정이 함께 사용' if shared else '계정마다 컨테이너가 따로 있음' }}</dd></div>
+    <div><dt>개인 폴더</dt><dd><span>계정마다 따로</span> · <code>/home/&lt;ID&gt;</code></dd></div>
+    <div><dt>작업 전 확인</dt><dd>{{ '공용 컨테이너 작업은 연결된 모든 계정에 함께 영향을 줍니다.' if shared else '중지·재시작·재생성은 해당 환경을 사용하는 계정의 접속과 작업에 영향을 줍니다.' }}</dd></div>
+  </dl>
+  <details class="plain-facts-note">
+    <summary><span>컨테이너 목록</span> ({{containers|length}})</summary>
+    <div class="scroll">
+      <table class="plain-table">
+        <thead><tr><th>컨테이너</th><th>상태</th><th>연결 계정</th></tr></thead>
+        <tbody>
+        {% for item in containers %}
+          <tr>
+            <td class="mono">{{item.name}}</td>
+            <td><span class="state-text {{'is-on' if item.status=='running' else ''}}">{{'실행 중' if item.status=='running' else '중지' if item.status=='exited' else item.status}}</span></td>
+            <td>{{item.accounts|join(', ')}}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
     </div>
   </details>
 </section>

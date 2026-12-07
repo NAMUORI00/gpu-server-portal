@@ -454,7 +454,7 @@
       if (info.key !== "free") top.append(rawEl("span", util + "%", "topo-gpu-util"));
       slot.append(top);
       const ownerText = info.owner ? info.owner.title : info.services.map((sv) => sv.name).join(", ");
-      if (ownerText) slot.append(rawEl("small", "→ " + ownerText, "topo-gpu-owner"));
+      if (ownerText) slot.append(rawEl("small", (info.owner ? "" : "→ ") + ownerText, "topo-gpu-owner"));
       else if (info.key === "free") {
         slot.append(
           el("small", assigningGpu === gpu.index ? "연결할 연구실을 누르세요" : "눌러서 연구실에 배정", "topo-gpu-hint"),
@@ -1924,10 +1924,7 @@
     const top = el("div", null, "split-head-top");
     const titleBox = el("div", null, "split-head-title");
     const titleMeta = document.createElement("div");
-    titleMeta.append(
-      rawEl("span", "NEW LABORATORY", "host-eyebrow"),
-      el("h2", "새 환경 만들기"),
-    );
+    titleMeta.append(el("h2", "새 환경 만들기"));
     titleBox.append(titleMeta);
 
     const actions = el("div", null, "split-head-actions");

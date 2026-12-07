@@ -6,7 +6,10 @@
   const cards = [...document.querySelectorAll("[data-account-card]")];
   const railButtons = [...document.querySelectorAll("[data-select-account]")];
   const grid = document.querySelector(".account-card-grid");
-  const hostAddr = grid?.dataset.accessHost || location.hostname;
+  const hostAddr =
+    grid?.dataset.accessHost ||
+    document.querySelector("[data-access-host]")?.dataset.accessHost ||
+    location.hostname;
   let activeFilter = "all";
 
   function syncRailSelection(activeName) {

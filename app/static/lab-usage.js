@@ -115,7 +115,7 @@
         "cpu",
         c,
         data.cpu_count,
-        c == null ? "N/A" : compact ? c.toFixed(2) + "c" : c.toFixed(2) + " / " + data.cpu_count + " " + t("코어"),
+        c == null ? "N/A" : compact ? c.toFixed(1) + " " + t("코어") : c.toFixed(2) + " / " + data.cpu_count + " " + t("코어"),
       );
       metric(
         card,
@@ -125,7 +125,7 @@
         m == null
           ? "N/A"
           : compact
-            ? (m / 1024 ** 3).toFixed(1) + "G"
+            ? (m / 1024 ** 3).toFixed(1) + " GB"
             : (m / 1024 ** 3).toFixed(2) + " / " + (data.memory_total / 1024 ** 3).toFixed(1) + " GiB",
       );
     });

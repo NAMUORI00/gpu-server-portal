@@ -3,7 +3,6 @@
 {% block content %}
 <section class="page-head">
   <div>
-    <p class="eyebrow">LABORATORIES</p>
     <h1>연구실</h1>
     <p>관리할 연구실을 선택하세요.</p>
   </div>
@@ -19,11 +18,10 @@
   {% set running_cnt = lab.users|selectattr('status','equalto','running')|list|length %}
   <article class="lab-dir-card">
     <div class="lab-dir-top">
-      <img class="lab-dir-art" src="/static/models/laboratory.svg" alt="">
       <div class="lab-dir-meta">
         <div class="lab-dir-head">
           <h2><a href="/labs/{{lab.id}}">{{lab.title}}</a></h2>
-          <span class="badge {{'running' if lab.writable else ''}}">{{ '편집 허용' if lab.writable else '조회 전용' }}</span>
+          {% if not lab.writable %}<span class="lab-dir-readonly">조회 전용</span>{% endif %}
         </div>
         <p class="lab-dir-specs">
           <span>GPU {{gpus|join(', ')}}</span>
@@ -43,7 +41,6 @@
     <div class="lab-dir-actions">
       <a class="button btn-sm" href="/labs/{{lab.id}}">상세 설정</a>
       <a class="button secondary btn-sm" href="/labs/{{lab.id}}/accounts">계정 관리</a>
-      <a class="button secondary btn-sm" href="/?lab={{lab.id}}">배치도에서 열기</a>
     </div>
   </article>
   {% endfor %}
