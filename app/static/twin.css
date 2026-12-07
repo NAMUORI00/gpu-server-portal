@@ -2342,3 +2342,468 @@
     font-weight: 500;
   }
 }
+
+/* ===== Stage 3: digital twin of the server (server -> GPU -> lab) ===== */
+.topo-panel {
+  container-name: twin;
+  container-type: inline-size;
+}
+.topo-panel > .cloud-panel-head {
+  flex-wrap: wrap;
+}
+.topo-title-box {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.topo-title-box .cloud-panel-note {
+  margin: 0;
+}
+.view-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.view-switch button {
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-1);
+  color: var(--muted);
+  padding: 6px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.view-switch button + button {
+  border-left: 1px solid var(--border);
+}
+.view-switch button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.topo-stage[hidden],
+.topo-legend[hidden],
+#home-list-view[hidden] {
+  display: none !important;
+}
+.topo-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(250px, 380px) minmax(64px, 1fr) minmax(220px, 360px);
+  align-items: center;
+  padding: 18px;
+}
+.topo-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 0;
+}
+.topo-server,
+.topo-labs {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+.topo-server {
+  grid-column: 1;
+}
+.topo-labs {
+  grid-column: 3;
+  display: grid;
+  gap: 10px;
+}
+
+/* Server node */
+.topo-server-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.topo-node-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.topo-node-head strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+.topo-node-head small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.topo-stats {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface-1);
+}
+.topo-stat {
+  display: grid;
+  gap: 4px;
+}
+.topo-stat-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+.topo-stat-top strong {
+  margin-left: auto;
+  font-size: 15px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.topo-stat small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.topo-sub-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.topo-sub-head small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.topo-gpu-list {
+  display: grid;
+  gap: 6px;
+}
+.topo-gpu {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-1);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+.topo-gpu.has-owner {
+  border-left-color: var(--lab-color);
+}
+.topo-gpu.is-free {
+  border-style: dashed;
+  background: transparent;
+}
+.topo-gpu.is-warn {
+  border-left-color: var(--warn-fg);
+  background: var(--warn-bg);
+}
+.topo-gpu:hover {
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-bottom-color: var(--accent);
+  filter: none;
+}
+.topo-gpu.is-assigning {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: var(--accent-soft);
+}
+.topo-gpu.is-dimmed,
+.topo-node.is-dimmed {
+  opacity: 0.45;
+}
+.topo-gpu-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.topo-gpu-top strong {
+  min-width: 48px;
+  font-size: 14px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.topo-gpu-util {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.topo-gpu-owner,
+.topo-gpu-hint {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topo-gpu-owner {
+  display: none;
+}
+.topo-gpu-hint {
+  color: var(--accent-text);
+}
+.topo-gpu.is-warn .topo-gpu-hint {
+  color: var(--warn-fg);
+}
+
+/* State words with a dot: the same vocabulary everywhere on the map */
+.topo-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.topo-state.is-active {
+  color: var(--safe-fg);
+  font-weight: 600;
+}
+.topo-state.is-active .vm-dot,
+.topo-legend .is-active .vm-dot {
+  background: var(--safe-fg);
+}
+.topo-state.is-idle {
+  color: var(--text);
+}
+.topo-state.is-free {
+  color: var(--muted);
+}
+.topo-state.is-free .vm-dot,
+.topo-legend .is-free .vm-dot {
+  background: transparent;
+  border: 1.5px solid var(--muted);
+}
+.topo-state.is-warn,
+.topo-state.is-busy {
+  color: var(--warn-fg);
+  font-weight: 600;
+}
+.topo-state.is-warn .vm-dot,
+.topo-state.is-busy .vm-dot,
+.topo-legend .is-warn .vm-dot {
+  background: var(--warn-fg);
+}
+
+/* Lab and service nodes */
+.topo-node {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--lab-color, var(--border));
+  border-radius: 10px;
+  background: var(--surface-1);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+.topo-node:hover {
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-bottom-color: var(--accent);
+  filter: none;
+}
+.topo-node.is-selected,
+.topo-node.can-assign {
+  background: var(--accent-soft);
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.topo-node-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.topo-node-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+.topo-node-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.topo-disk {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.topo-disk.is-high {
+  color: var(--warn-fg);
+  font-weight: 600;
+}
+.topo-assign-hint {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.topo-service {
+  border-left-color: var(--muted);
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.topo-add {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Wires */
+.topo-link {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: opacity 0.12s ease;
+}
+.topo-link.is-idle {
+  stroke-width: 1.6;
+  opacity: 0.55;
+}
+.topo-link.is-active {
+  stroke-width: 2.6;
+}
+.topo-link.is-draft {
+  stroke-width: 2.6;
+  stroke-dasharray: 6 5;
+}
+.topo-link.is-service {
+  stroke-dasharray: 2 5;
+}
+.topo-link.is-focus {
+  stroke-width: 3.2;
+  opacity: 1;
+}
+.topo-link.is-dim,
+.topo-link-end.is-dim {
+  opacity: 0.12;
+}
+.topo-link-end {
+  fill: var(--muted);
+  stroke: var(--surface-1);
+  stroke-width: 1.5;
+}
+
+/* Legend */
+.topo-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13.5px;
+  color: var(--text);
+}
+.topo-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.topo-legend .is-idle .vm-dot {
+  background: var(--muted);
+}
+
+/* Narrow screens: stack the server above the labs, ownership shown as text instead of wires */
+@container twin (max-width: 600px) {
+  .topo-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 14px;
+  }
+  .topo-links {
+    display: none;
+  }
+  .topo-labs {
+    grid-column: 1;
+  }
+  .topo-gpu-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .topo-gpu-owner {
+    display: block;
+  }
+}
+@container twin (max-width: 440px) {
+  .topo-gpu-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Status summary: each warning is one clickable row, no separate buttons */
+.status-item {
+  display: block;
+  padding: 0;
+}
+.status-item-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  color: inherit;
+  text-decoration: none;
+}
+.status-item-link:hover .status-item-go {
+  text-decoration: underline;
+}
+.status-item-go {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--warn-fg);
+  white-space: nowrap;
+}
+@container workspace (max-width: 860px) {
+  .status-item-link {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .status-item-go {
+    grid-column: 2;
+  }
+}
+.status-note {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}

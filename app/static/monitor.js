@@ -380,7 +380,10 @@
     });
 
     el("gpu-attribution").replaceChildren();
-    window.OrviaGpuUsage.renderUnassigned(el("gpu-attribution"), d.gpu_attribution, {translate:t, stale});
+    // Only show the unattributed-work card when there is something to look at.
+    if (!stale && d.gpu_attribution?.unassigned?.length) {
+      window.OrviaGpuUsage.renderUnassigned(el("gpu-attribution"), d.gpu_attribution, {translate:t, stale});
+    }
     renderLabs();
 
     const users = el("monitor-users");
