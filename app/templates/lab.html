@@ -31,7 +31,10 @@
   <div>
     <h1>{{lab.title}}</h1>
     <div class="vm-status-bar">
-      <span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i>실행 중</span>
+      {% set run_n = lab.users|selectattr('status','equalto','running')|list|length %}
+      {% if lab.users and run_n == lab.users|length %}<span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i>실행 중</span>
+      {% elif run_n %}<span class="vm-status-pill is-partial"><i class="vm-dot" aria-hidden="true"></i><span>일부 실행 중</span> {{run_n}} / {{lab.users|length}}</span>
+      {% else %}<span class="vm-status-pill"><i class="vm-dot" aria-hidden="true"></i>{{ '중지' if lab.users else '계정 없음' }}</span>{% endif %}
       {% if current.users %}<span class="vm-meta-item mono">{{current.users[0].container}}</span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
       {% if current.account_layout == 'shared' and lab.users %}<span class="vm-meta-item"><span>공통 SSH 포트</span> <strong>{{lab.users[0].port}}</strong></span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
       <span class="vm-meta-item">{{ '공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너' }}</span>
@@ -42,7 +45,7 @@
     </div>
   </div>
   <div class="twin-head-actions">
-    <a class="button secondary btn-sm" href="/?lab={{lab.id}}">배치도에서 열기</a>
+    <a class="button secondary btn-sm" href="/?lab={{lab.id}}">연결도에서 보기</a>
     <a class="button btn-sm" href="/manual?lab={{lab.id}}">이용 안내서</a>
   </div>
 </section>
@@ -146,149 +149,51 @@
     </div>
   </section>
 
-  <!-- Row 2: Lower Deck (Left: Account IDs & Quick SSH / Right: Visual Lab Isolation Topology) -->
-  <section class="cockpit-deck-2col">
-    <div class="cockpit-card">
-      <div class="cockpit-card-head">
-        <div>
-          <h2>구성원 실시간 상태 · 빠른 접속</h2>
-          <small class="muted">{{ '공용 컨테이너 · 동일한 SSH 포트' if current.account_layout == 'shared' else '계정별 컨테이너 · 개별 SSH 포트' }}</small>
+  <!-- Members and environment: plain table + plain facts, no diagrams -->
+  {% set shared = current.account_layout == 'shared' %}
+  <div class="lab-lower-grid">
+    <section class="cloud-panel" aria-labelledby="lab-members-title">
+      <div class="cloud-panel-head">
+        <div class="lab-panel-title">
+          <h2 id="lab-members-title">구성원</h2>
+          <p class="cloud-panel-note">{{ '모든 계정이 공용 컨테이너 하나와 SSH 포트 하나를 함께 씁니다.' if shared else '계정마다 자기 컨테이너와 SSH 포트가 따로 있습니다.' }}</p>
         </div>
-        <a class="button secondary btn-sm" href="/labs/{{lab.id}}/accounts">전체 관리 ›</a>
+        <a class="cloud-panel-link" href="/labs/{{lab.id}}/accounts">구성원 관리 ›</a>
       </div>
-
-      <div class="cockpit-member-list" data-access-host="{{access_host}}">
-        {% for u in lab.users %}
-        <div class="cockpit-member-row" data-usage-user="{{u.name}}">
-          <div class="cockpit-member-ident">
-            <span class="cockpit-member-avatar" aria-hidden="true">{{u.name[:2]|upper}}</span>
-            <div>
-              <div class="cockpit-badge-row">
-                <span class="cockpit-dot" aria-hidden="true"></span>
-                <strong class="cockpit-member-id">{{u.name}}</strong>
-                <span class="person-state {{'online' if u.status=='running' else ''}}" data-usage-state>{{'실행 중' if u.status=='running' else '중지'}}</span>
-              </div>
-              <span class="cockpit-member-path">/home/{{u.name}}</span>
-            </div>
-          </div>
-          <div class="cockpit-member-right">
-            {% if current.account_layout != 'shared' %}
-            <span class="cockpit-member-usage">CPU <strong data-usage-value="cpu">—</strong> · RAM <strong data-usage-value="memory">—</strong></span>
-            {% endif %}
-            <span class="person-port-chip"><span>포트</span> <strong>{{u.port}}</strong></span>
-            <button type="button" class="btn-chip" data-copy-ssh data-user="{{u.name}}" data-port="{{u.port}}">SSH 복사</button>
-            <a class="btn-chip teal" href="/labs/{{lab.id}}/accounts#account-{{u.name}}">상세 ›</a>
-          </div>
-        </div>
-        {% else %}
-        <p class="muted">등록된 계정이 없습니다.</p>
-        {% endfor %}
+      <div class="scroll" data-access-host="{{access_host}}">
+        <table class="plain-table lab-member-table">
+          <thead><tr><th>계정</th><th>상태</th>{% if not shared %}<th>CPU · 메모리</th><th>SSH 포트</th>{% endif %}<th class="is-right"></th></tr></thead>
+          <tbody>
+          {% for u in lab.users %}
+            <tr data-usage-user="{{u.name}}">
+              <td><a class="plain-table-name" href="/labs/{{lab.id}}/accounts#account-{{u.name}}">{{u.name}}</a></td>
+              <td><span class="state-text {{'is-on' if u.status=='running' else ''}}" data-usage-state>{{'실행 중' if u.status=='running' else '중지'}}</span></td>
+              {% if not shared %}<td class="num"><span data-usage-value="cpu">—</span> · <span data-usage-value="memory">—</span></td>
+              <td class="num">{{u.port}}</td>{% endif %}
+              <td class="is-right"><button type="button" class="row-action" data-copy-ssh data-user="{{u.name}}" data-port="{{u.port}}">접속 명령 복사</button></td>
+            </tr>
+          {% else %}
+            <tr><td colspan="{{ 3 if shared else 5 }}" class="muted">등록된 계정이 없습니다.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
       </div>
-    </div>
+    </section>
 
-    <div class="cockpit-card">
-      <div class="cockpit-card-head">
-        <div>
-          <h2>접근 및 저장 격리 구조</h2>
-          <small class="muted">연구실 디스크 · <code class="iso-code">/home/&lt;ID&gt;</code></small>
-        </div>
-        <span class="sig-badge {{ 'sig-info' if current.account_layout == 'shared' else 'sig-idle' }}">{{ '1 연구실 = 1 공용 컨테이너' if current.account_layout == 'shared' else '계정별 컨테이너' }}</span>
-      </div>
-      {% if current.account_layout == 'shared' %}
-      <div class="arch-schematic-wrap">
-        <svg class="arch-schematic-svg" viewBox="0 0 360 112" fill="none" aria-hidden="true">
-          <rect x="4" y="4" width="352" height="104" rx="10" fill="var(--strip-bg)" stroke="var(--strip-border)" stroke-width="1.2"/>
-          <rect x="16" y="18" width="84" height="76" rx="7" fill="var(--surface-1)" stroke="var(--border-strong)" stroke-width="1.2"/>
-          <rect x="24" y="26" width="68" height="12" rx="3" fill="var(--accent-soft)" stroke="var(--accent-soft-border)" stroke-width="0.9"/>
-          <path d="M30 32h24" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>
-          <rect x="24" y="45" width="31" height="39" rx="4" fill="var(--strip-box)" stroke="var(--border-strong)"/>
-          <rect x="61" y="45" width="31" height="39" rx="4" fill="var(--strip-box)" stroke="var(--border-strong)"/>
-          <path d="M31 54h17 M31 61h17 M31 68h11" stroke="#58a6ff" stroke-width="1.5" stroke-linecap="round"/>
-          <path d="M68 54h17 M68 61h17 M68 68h11" stroke="#58a6ff" stroke-width="1.5" stroke-linecap="round"/>
-          <path d="M100 56h26" stroke="var(--accent-text)" stroke-width="1.8" stroke-dasharray="3 2.5" stroke-linecap="round"/>
-          <path d="M121 51.5 127 56l-6 4.5" stroke="var(--accent-text)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          <rect x="128" y="14" width="104" height="84" rx="8" fill="var(--strip-box)" stroke="var(--accent)" stroke-width="1.5"/>
-          <rect x="137" y="23" width="86" height="18" rx="4" fill="var(--chassis-bay-empty)" stroke="var(--chassis-bay-stroke)"/>
-          <circle cx="146" cy="32" r="2.8" fill="#4ac26b"/>
-          <path d="M155 32h56" stroke="#b9cbe0" stroke-width="1.6" stroke-linecap="round"/>
-          <rect x="137" y="48" width="86" height="40" rx="4" fill="var(--chassis-bar)" stroke="var(--chassis-bay-stroke)"/>
-          <path d="M145 58h48 M145 66h68 M145 74h40" stroke="#6ca6f8" stroke-width="1.4" stroke-linecap="round"/>
-          <circle cx="212" cy="74" r="3" fill="#4ac26b"/>
-          <path d="M232 56h12 V32h14 M244 56h14 M244 56v24h14" stroke="var(--accent-text)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <rect x="260" y="20" width="84" height="22" rx="5" fill="var(--strip-node)" stroke="var(--strip-node-stroke)" stroke-width="1.2"/>
-          <circle cx="272" cy="31" r="3.5" fill="var(--accent-text)"/>
-          <path d="M282 31h48" stroke="var(--strip-node-ink)" stroke-width="1.8" stroke-linecap="round"/>
-          <rect x="260" y="45" width="84" height="22" rx="5" fill="var(--strip-node)" stroke="var(--strip-node-stroke)" stroke-width="1.2"/>
-          <circle cx="272" cy="56" r="3.5" fill="var(--accent-text)"/>
-          <path d="M282 56h48" stroke="var(--strip-node-ink)" stroke-width="1.8" stroke-linecap="round"/>
-          <rect x="260" y="70" width="84" height="22" rx="5" fill="var(--strip-node)" stroke="var(--strip-node-stroke)" stroke-width="1.2"/>
-          <circle cx="272" cy="81" r="3.5" fill="var(--accent-text)"/>
-          <path d="M282 81h48" stroke="var(--strip-node-ink)" stroke-width="1.8" stroke-linecap="round"/>
-        </svg>
-      </div>
-      {% endif %}
-
-      <div class="cockpit-flow-stack">
-        <div class="cockpit-flow-step">
-          <div class="cockpit-flow-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><path d="M8 6V4m4 2V4m4 2V4"/></svg>
-          </div>
-          <div class="cockpit-flow-body">
-            <div class="cockpit-flow-title">
-              <strong>전용 배정 GPU</strong>
-              <span class="iso-pill">GPU {{lab_idxs|join(', ')}}</span>
-            </div>
-            <p>할당된 GPU만 컨테이너에 연결</p>
-          </div>
-        </div>
-
-        <div class="cockpit-flow-arrow" aria-hidden="true">
-          <svg width="16" height="14" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 2v12m-4-4 4 4 4-4"/></svg>
-        </div>
-
-        <div class="cockpit-flow-step">
-          <div class="cockpit-flow-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7L12 2.5Z"/><path d="M3.5 7 12 11.5 20.5 7"/><path d="M12 11.5v10"/></svg>
-          </div>
-          <div class="cockpit-flow-body">
-            <div class="cockpit-flow-title">
-              <strong>연구실 컨테이너</strong>
-              <span class="iso-pill">{{ '공용 컨테이너 1개' if current.account_layout=='shared' else '개인별 컨테이너' }}</span>
-            </div>
-            <p>선택한 공식 개발환경과 패키지가 격리 실행됩니다.</p>
-          </div>
-        </div>
-
-        <div class="cockpit-flow-arrow" aria-hidden="true">
-          <svg width="16" height="14" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 2v12m-4-4 4 4 4-4"/></svg>
-        </div>
-
-        <div class="cockpit-flow-step is-home">
-          <div class="cockpit-flow-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
-          </div>
-          <div class="cockpit-flow-body">
-            <div class="cockpit-flow-title">
-              <strong>개인 홈</strong> <code class="iso-code">/home/&lt;ID&gt;</code>
-              <span class="iso-pill">개인 격리</span>
-            </div>
-            <p>전체 계정이 하나의 저장공간을 함께 사용</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="cockpit-card-foot">
-        <div class="cockpit-card-link-row">
-          <span>서버 저장 경로</span>
-          <code class="host-storage-path">{{lab.storage_path}}</code>
-        </div>
-        <details>
-          <summary>지표 집계 기준 안내</summary>
-          <p class="muted">{{ '공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다.' if current.account_layout == 'shared' else '사용자별 수치는 해당 계정 컨테이너 기준입니다. 메모리는 Docker 통계 기준이며 파일 캐시 일부는 제외됩니다.' }}</p>
-        </details>
-      </div>
-    </div>
-  </section>
+    <section class="cloud-panel" aria-labelledby="lab-env-title">
+      <div class="cloud-panel-head"><h2 id="lab-env-title">환경 구성</h2></div>
+      <dl class="plain-facts">
+        <div><dt>GPU</dt><dd>{% if ns.lab_gpu_cnt %}GPU {{lab_idxs|join(', ')}} · <span>이 연구실만 사용</span>{% else %}<span>배정된 GPU 없음</span>{% endif %}</dd></div>
+        <div><dt>실행 환경</dt><dd>{{ '공용 컨테이너 1개를 모든 계정이 함께 사용' if shared else '계정마다 컨테이너가 따로 있음' }}</dd></div>
+        <div><dt>개인 폴더</dt><dd><span>계정마다 따로</span> · <code>/home/&lt;ID&gt;</code></dd></div>
+        <div><dt>저장 경로</dt><dd><code class="host-storage-path">{{lab.storage_path}}</code></dd></div>
+      </dl>
+      <details class="plain-facts-note">
+        <summary>사용량 숫자 기준</summary>
+        <p class="muted">{{ '공용 컨테이너 전체 사용량입니다. 개인별 점유율로 표시하지 않습니다.' if shared else '사용자별 수치는 해당 계정 컨테이너 기준입니다. 메모리는 Docker 통계 기준이며 파일 캐시 일부는 제외됩니다.' }}</p>
+      </details>
+    </section>
+  </div>
 </div>
 
 <section class="card card-pad cockpit-section-gap">

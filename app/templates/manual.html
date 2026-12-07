@@ -3,7 +3,6 @@
 {% block content %}
 <section class="page-head">
   <div>
-    <p class="eyebrow">DOCUMENTS</p>
     <h1>이용 안내서</h1>
     <p>연구실 설정을 기준으로 접속 안내서를 생성합니다.</p>
   </div>
@@ -14,17 +13,11 @@
     href="/manual?lab={{item.id}}"
     aria-current="{{'true' if item.id==lab.id else 'false'}}"
   >
-    <div class="manual-lab-art">
-      <img src="/static/models/laboratory.svg" alt="" /><span
-        >{{'선택됨' if item.id==lab.id else '안내서 미리보기'}} ›</span
-      >
-    </div>
     <h2>{{item.title}}</h2>
-    <div class="manual-resource-tags">
-      <span>{{item.users|length}} · 사용자</span
-      ><span>{{(item.gpu_indices or [item.gpu])|length}} · GPU</span
-      ><span>{{item.storage_gb}} GB</span>
-    </div> </a
+    <p class="manual-lab-specs">
+      <span>계정 {{item.users|length}}</span> · <span>GPU {{(item.gpu_indices or [item.gpu])|join(', ')}}</span> · <span>{{item.storage_gb}} GB</span>
+    </p>
+    <span class="manual-lab-state">{{'선택됨' if item.id==lab.id else '안내서 미리보기 ›'}}</span></a
   >{% endfor %}
 </section>
 <section class="card card-pad">
