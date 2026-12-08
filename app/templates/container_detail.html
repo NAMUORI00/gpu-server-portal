@@ -19,39 +19,8 @@
   <a class="button secondary btn-sm" href="/labs/{{lab.id}}">연구실 상세 ›</a>
 </section>
 
-{% set shared = current.account_layout == 'shared' %}
-<section class="cloud-panel container-facts" aria-labelledby="ctr-env-title">
-  <div class="cloud-panel-head">
-    <h2 id="ctr-env-title">환경 구성</h2>
-    <span class="cloud-panel-note"><span>관리 범위</span>: {{'편집 허용' if lab.writable else '조회 전용'}}</span>
-  </div>
-  <dl class="plain-facts">
-    <div><dt>GPU</dt><dd>GPU {{ (lab.gpu_indices or [lab.gpu])|join(', ') }}</dd></div>
-    <div><dt>실행 환경</dt><dd>{{ '공용 컨테이너 1개를 모든 계정이 함께 사용' if shared else '계정마다 컨테이너가 따로 있음' }}</dd></div>
-    <div><dt>개인 폴더</dt><dd><span>계정마다 따로</span> · <code>/home/&lt;ID&gt;</code></dd></div>
-    <div><dt>작업 전 확인</dt><dd>{{ '공용 컨테이너 작업은 연결된 모든 계정에 함께 영향을 줍니다.' if shared else '중지·재시작·재생성은 해당 환경을 사용하는 계정의 접속과 작업에 영향을 줍니다.' }}</dd></div>
-  </dl>
-  <details class="plain-facts-note">
-    <summary><span>컨테이너 목록</span> ({{containers|length}})</summary>
-    <div class="scroll">
-      <table class="plain-table">
-        <thead><tr><th>컨테이너</th><th>상태</th><th>연결 계정</th></tr></thead>
-        <tbody>
-        {% for item in containers %}
-          <tr>
-            <td class="mono">{{item.name}}</td>
-            <td><span class="state-text {{'is-on' if item.status=='running' else ''}}">{{'실행 중' if item.status=='running' else '중지' if item.status=='exited' else item.status}}</span></td>
-            <td>{{item.accounts|join(', ')}}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </details>
-</section>
-
-<nav class="section-pills" aria-label="컨테이너 관리 메뉴">
-  <a href="/containers/{{lab.id}}" class="{{'active' if section=='maintenance' else ''}}">실행 환경 · 복구</a>
+<nav class="cockpit-subnav" aria-label="컨테이너 관리 메뉴">
+  <a href="/containers/{{lab.id}}" class="{{'active' if section=='maintenance' else ''}}">개요</a>
   <a href="/containers/{{lab.id}}/images" class="{{'active' if section=='images' else ''}}">개발환경 · 이미지</a>
 </nav>
 {% if section=='maintenance' %}{% include 'lab_maintenance.html' %}{% else %}{% include 'container_images.html' %}{% endif %}

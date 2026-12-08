@@ -256,11 +256,11 @@ def containers_page():
     catalog = call({"action": "catalog"})
     state = request.args.get("state", "running")
     query = request.args.get("q", "").strip()[:128]
-    inventory = data.get("engine_containers", [])
-    matches = [row for row in inventory if (state == "all" or (row["state"] == "running") == (state != "stopped"))
-               and query.casefold() in (row["name"] + " " + row["image"] + " " + row["id"]).casefold()]
-    return render_template("containers.html", data=data, catalog=catalog, containers=container_rows(data, catalog),
-                           engine=matches, engine_total=len(inventory), state=state, query=query)
+    if state not in {"running", "stopped", "all"}:
+        state = "running"
+    groups, counts = container_groups(data, catalog, data.get("engine_containers", []), state, query)
+    return render_template("containers.html", data=data, catalog=catalog, groups=groups, counts=counts,
+                           state=state, query=query)
 
 
 @app.get("/containers/docker/<cid>")
@@ -300,6 +300,50 @@ def container_rows(data, catalog):
                 image=details.get(user["container"], {}).get("image", "—"), accounts=[]))
             row["accounts"].append(user["name"])
     return list(rows.values())
+
+
+def container_groups(data, catalog, inventory, state="all", query=""):
+    """Group Docker containers like Compose projects: one group per lab, then everything outside the labs."""
+    engine = {row["name"]: row for row in inventory}
+    registered = container_rows(data, catalog)
+    rows_by_lab, seen = {}, set()
+    for reg in registered:
+        eng = engine.get(reg["name"], {})
+        lab = next((l for l in data["labs"] if l["id"] == reg["lab_id"]), {})
+        rows_by_lab.setdefault(reg["lab_id"], []).append(dict(
+            name=reg["name"], id=eng.get("id"), image=eng.get("image") or reg["image"],
+            state=eng.get("state") or ("running" if reg["status"] == "running" else "exited"),
+            gpus=eng.get("gpus") or [g for g in (lab.get("gpu_indices") or [lab.get("gpu")]) if g is not None],
+            accounts=reg["accounts"], href="/containers/" + reg["lab_id"]))
+        seen.add(reg["name"])
+    for row in inventory:
+        if row["lab"] and row["name"] not in seen:
+            rows_by_lab.setdefault(row["lab"], []).append(dict(
+                row, accounts=[], href="/containers/" + row["lab"]))
+            seen.add(row["name"])
+    outside = [dict(row, accounts=[], href=url_for("docker_detail", cid=row["id"]))
+               for row in inventory if row["name"] not in seen]
+    every = [r for rows in rows_by_lab.values() for r in rows] + outside
+    counts = dict(all=len(every), running=sum(r["state"] == "running" for r in every))
+    counts["stopped"] = counts["all"] - counts["running"]
+
+    def keep(row):
+        if state != "all" and (row["state"] == "running") != (state == "running"):
+            return False
+        return query.casefold() in (row["name"] + " " + (row["image"] or "") + " " + (row.get("id") or "")).casefold()
+
+    groups = []
+    for lab in data["labs"]:
+        rows = rows_by_lab.get(lab["id"], [])
+        shown = [r for r in rows if keep(r)]
+        if shown or (state == "all" and not query):
+            groups.append(dict(kind="lab", lab=lab, rows=shown, total=len(rows),
+                               running=sum(r["state"] == "running" for r in rows)))
+    shown = [r for r in outside if keep(r)]
+    if shown:
+        groups.append(dict(kind="outside", lab=None, rows=shown, total=len(outside),
+                           running=sum(r["state"] == "running" for r in outside)))
+    return groups, counts
 
 
 @app.get("/containers/<lab_id>")

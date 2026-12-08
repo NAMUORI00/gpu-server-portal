@@ -13,7 +13,8 @@
     if (auto.checked && !document.hidden) {
       try {
         const data = await read("metrics");
-        const values = { ...data.stats, state: data.state, gpu_memory: data.gpu_memory == null ? "—" : data.gpu_memory + " MiB" };
+        const STATE = { running: "실행 중", exited: "중지됨", created: "만들어만 둠", paused: "일시 정지", restarting: "다시 시작 중", dead: "오류", removing: "지우는 중" };
+        const values = { ...data.stats, state: t(STATE[data.state] || data.state), gpu_memory: data.gpu_memory == null ? "—" : data.gpu_memory + " MiB" };
         root.querySelectorAll("[data-metric]").forEach(node => { node.textContent = values[node.dataset.metric] ?? "—"; });
         const rows = data.gpus.map(g => {
           const row = document.createElement("tr");
