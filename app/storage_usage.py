@@ -15,6 +15,7 @@ LOCK = threading.Lock()
 ACTIVE = set()
 ATTEMPTS = {}
 TTL = 900
+SUMMARIES = {}
 
 
 def scan(root, seconds=45, max_entries=10000000):
@@ -99,6 +100,68 @@ def scan(root, seconds=45, max_entries=10000000):
         os.close(root_fd)
 
 
+def cache_path(root):
+    folder = hotops.STATE / "usage"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    return folder / (__import__("hashlib").sha256(root.encode()).hexdigest() + ".json")
+
+
+def cached_accounts(spec):
+    """Folder size per account from the last finished scan; never starts one."""
+    try:
+        root = str(pathlib.Path(spec["storage"]).resolve())
+        cache = cache_path(root)
+        mtime = cache.stat().st_mtime
+    except (OSError, KeyError, TypeError):
+        return None
+    hit = SUMMARIES.get(cache)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        data = json.loads(cache.read_text())
+        nodes = data["nodes"]
+        value = dict(
+            scanned_at=data["scanned_at"],
+            partial=bool(data.get("partial")),
+            accounts={
+                u["name"]: nodes[u["name"]]["bytes"]
+                for u in spec["users"]
+                if u["name"] in nodes
+            },
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    SUMMARIES[cache] = (mtime, value)
+    return value
+
+
+def refresh_stalest(config, max_age=6 * 3600):
+    """Queue one scan for the lab whose sizes are oldest, if older than max_age.
+
+    The scan itself is the same nice/ionice-idle, time-limited, read-only walk
+    the storage page uses, and only one runs at a time.
+    """
+    stalest, oldest = None, None
+    for lab, spec in config["labs"].items():
+        try:
+            root = str(pathlib.Path(spec["storage"]).resolve())
+        except (OSError, KeyError, TypeError):
+            continue
+        # Skip unmounted volumes and recent failures so one lab cannot starve the rest.
+        if not os.path.ismount(root) or time.time() - ATTEMPTS.get(root, 0) < max_age:
+            continue
+        info = cached_accounts(spec)
+        at = info["scanned_at"] if info else 0
+        if oldest is None or at < oldest:
+            stalest, oldest = lab, at
+    if stalest is not None and time.time() - oldest > max_age:
+        try:
+            get(dict(lab=stalest))
+        except (ValueError, OSError):
+            pass
+    return stalest
+
+
 def get(req):
     lab = req.get("lab")
     spec = hotops.cfg()["labs"].get(lab)
@@ -107,9 +170,7 @@ def get(req):
     root = str(pathlib.Path(spec["storage"]).resolve())
     if not os.path.ismount(root):
         raise ValueError("영구 저장공간 연결을 확인하세요.")
-    folder = hotops.STATE / "usage"
-    folder.mkdir(mode=0o700, exist_ok=True)
-    cache = folder / (__import__("hashlib").sha256(root.encode()).hexdigest() + ".json")
+    cache = cache_path(root)
     data = json.loads(cache.read_text()) if cache.exists() else None
     if (
         (not data or time.time() - data["scanned_at"] > TTL)

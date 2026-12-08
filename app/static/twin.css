@@ -3271,3 +3271,77 @@ a.ctr-row:hover .ctr-row-go {
 .ctr-history .docker-log {
   margin: 12px 16px 16px;
 }
+
+/* 사용 기록 · 계정별 사용량: who used how much in the selected period */
+.usage-panel {
+  margin-top: 20px;
+}
+.usage-intro {
+  margin: 12px 16px 10px;
+}
+.usage-metric {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 16px 12px;
+}
+.usage-metric button {
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+}
+.usage-metric button[aria-pressed="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.usage-panel .scroll {
+  margin: 0;
+}
+.usage-table th,
+.usage-table td {
+  vertical-align: top;
+}
+.usage-lab-row th,
+.usage-lab-row td {
+  background: var(--surface-2);
+  font-weight: 400;
+  text-align: left;
+}
+.usage-lab-row td {
+  color: var(--muted);
+}
+.usage-who small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.usage-value {
+  min-width: 15em;
+}
+.usage-value .cloud-bar-svg {
+  max-width: 260px;
+  margin: 6px 0 5px;
+}
+.usage-value span,
+.usage-peak {
+  font-variant-numeric: tabular-nums;
+}
+.usage-peak {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.usage-idle td {
+  color: var(--muted);
+  font-size: 13px;
+}
+.usage-coverage {
+  margin: 0;
+  padding: 10px 16px 14px;
+  font-size: 13px;
+}
