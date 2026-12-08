@@ -1,29 +1,63 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span> / <a href="/containers">컨테이너 관리</a> / <span>{{item.name}}</span>{% endblock %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/containers">컨테이너 관리</a><span class="crumb-sep" aria-hidden="true">/</span><span>{{item.name}}</span>{% endblock %}
 {% block content %}
-<section class="page-head"><div><a class="back-link" href="/containers">‹ 컨테이너 관리</a>
-  <h1>{{item.name}}</h1><code>{{item.image}}</code></div>
-  {% if item.lab %}<a class="button secondary" href="/containers/{{item.lab}}">연구실 실행 환경 관리</a>{% else %}<span class="badge">조회 전용</span>{% endif %}
+{% set STATE_WORD = {'running': '실행 중', 'exited': '중지됨', 'created': '만들어만 둠', 'paused': '일시 정지', 'restarting': '다시 시작 중', 'dead': '오류', 'removing': '지우는 중'} %}
+<a class="back-link" href="/containers">‹ 컨테이너 관리</a>
+<section class="page-head">
+  <div>
+    <h1>{{item.name}}</h1>
+    <div class="vm-status-bar">
+      <span class="vm-status-pill {{ 'is-running' if item.state == 'running' else '' }}"><i class="vm-dot" aria-hidden="true"></i>{{ STATE_WORD.get(item.state, item.state) }}</span>
+      <span class="vm-meta-sep" aria-hidden="true">·</span>
+      <span class="vm-meta-item">{{ '연구실 컨테이너' if item.lab else '연구실에 속하지 않은 컨테이너 · 상태만 볼 수 있음' }}</span>
+    </div>
+  </div>
+  {% if item.lab %}<a class="button secondary btn-sm" href="/containers/{{item.lab}}">연구실 컨테이너 관리 ›</a>{% endif %}
 </section>
-<section class="card card-pad cockpit-section-gap" id="docker-metrics" data-cid="{{item.id}}" data-started="{{item.started}}" data-state="{{item.state}}">
-  <div class="cockpit-card-head"><h2>실시간 자원</h2><label class="check-label"><input type="checkbox" checked id="docker-auto">10초마다 갱신</label></div>
-  <dl class="vm-spec-list docker-stats">
-    <div><dt>상태</dt><dd data-metric="state">{{item.state}}</dd></div>
-    {% for key,label in [('CPUPerc','CPU'),('MemUsage','메모리 / 한도'),('NetIO','네트워크 I/O'),('BlockIO','디스크 I/O'),('PIDs','PID 수')] %}
-    <div><dt>{{label}}</dt><dd data-metric="{{key}}">{{item.stats.get(key) or '—'}}</dd></div>{% endfor %}
-    <div><dt>컨테이너 GPU 메모리</dt><dd data-metric="gpu_memory">{{(item.gpu_memory|string + ' MiB') if item.gpu_memory is not none else '—'}}</dd></div>
-  </dl>
-  <div class="scroll"><table><thead><tr><th>연결된 GPU</th><th>장치 전체 연산</th><th>장치 전체 메모리</th></tr></thead>
-    <tbody id="docker-devices">{% for g in item.gpus %}<tr><td>GPU {{g.index}}</td><td>{{g.util}}%</td><td>{{g.used}} / {{g.total}} MiB</td></tr>{% endfor %}</tbody></table></div>
-  <details><summary>컨테이너 GPU 프로세스</summary><pre id="docker-processes">{% for p in item.processes %}GPU {{p.gpu}} · PID {{p.pid}} · {{p.command}} · {{p.memory}} MiB{{'\n'}}{% else %}—{% endfor %}</pre></details>
-  <p id="docker-sample-status" role="status" aria-live="polite"></p>
+
+<div class="ctr-overview">
+  <section class="cloud-panel" id="docker-metrics" data-cid="{{item.id}}" data-started="{{item.started}}" data-state="{{item.state}}" aria-labelledby="docker-usage-title">
+    <div class="cloud-panel-head">
+      <h2 id="docker-usage-title">지금 사용량</h2>
+      <label class="docker-auto"><input type="checkbox" checked id="docker-auto"> <span>10초마다 갱신</span></label>
+    </div>
+    <dl class="plain-facts">
+      <div><dt>상태</dt><dd data-metric="state">{{ STATE_WORD.get(item.state, item.state) }}</dd></div>
+      {% for key,label in [('CPUPerc','CPU'),('MemUsage','메모리 / 한도'),('NetIO','네트워크 I/O'),('BlockIO','디스크 I/O'),('PIDs','PID 수')] %}
+      <div><dt>{{label}}</dt><dd data-metric="{{key}}">{{item.stats.get(key) or '—'}}</dd></div>{% endfor %}
+      <div><dt>GPU 메모리</dt><dd data-metric="gpu_memory">{{(item.gpu_memory|string + ' MiB') if item.gpu_memory is not none else '—'}}</dd></div>
+    </dl>
+    <div class="scroll">
+      <table class="plain-table">
+        <thead><tr><th>연결된 GPU</th><th>장치 전체 연산</th><th>장치 전체 메모리</th></tr></thead>
+        <tbody id="docker-devices">{% for g in item.gpus %}<tr><td>GPU {{g.index}}</td><td class="num">{{g.util}}%</td><td class="num">{{g.used}} / {{g.total}} MiB</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <details class="plain-facts-note">
+      <summary>컨테이너 GPU 프로세스</summary>
+      <pre id="docker-processes" class="docker-log">{% for p in item.processes %}GPU {{p.gpu}} · PID {{p.pid}} · {{p.command}} · {{p.memory}} MiB{{'\n'}}{% else %}—{% endfor %}</pre>
+    </details>
+    <p id="docker-sample-status" class="docker-sample-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="cloud-panel" aria-labelledby="docker-config-title">
+    <div class="cloud-panel-head"><h2 id="docker-config-title">컨테이너 구성</h2></div>
+    <dl class="plain-facts">
+      <div><dt>이미지</dt><dd><code>{{item.image}}</code></dd></div>
+      <div><dt>ID</dt><dd><code title="{{item.id}}">{{item.id[:12]}}</code></dd></div>
+      <div><dt>시작 시각 (UTC)</dt><dd>{{item.started}}</dd></div>
+      <div><dt>재시작 정책</dt><dd>{{item.policy}}</dd></div>
+      <div><dt>재시작 횟수</dt><dd>{{item.restarts}}</dd></div>
+      <div><dt>네트워크</dt><dd>{{item.networks|join(', ')}}</dd></div>
+      <div><dt>포트 (호스트 → 컨테이너)</dt><dd>{% for port, bindings in item.ports.items() %}{% for bind in bindings or [] %}<code>{{bind.HostIp or '*'}}:{{bind.HostPort}} → {{port}}</code><br>{% else %}<code>{{port}}</code><br>{% endfor %}{% else %}—{% endfor %}</dd></div>
+      <div><dt>마운트</dt><dd>{% for m in item.mounts %}<code>{{m.source}} → {{m.destination}} ({{'rw' if m.rw else 'ro'}})</code><br>{% else %}—{% endfor %}</dd></div>
+    </dl>
+  </section>
+</div>
+
+<section class="cloud-panel ctr-history" aria-labelledby="docker-log-title">
+  <div class="cloud-panel-head"><h2 id="docker-log-title">로그</h2><button type="button" class="secondary btn-sm" id="docker-logs">최근 100줄 보기</button></div>
+  <pre id="docker-log-output" class="docker-log" hidden></pre>
 </section>
-<section class="card card-pad cockpit-section-gap"><h2>Docker 구성</h2><dl class="vm-spec-list">
-  <div><dt>ID</dt><dd><code>{{item.id}}</code></dd></div><div><dt>시작 시각 (UTC)</dt><dd>{{item.started}}</dd></div>
-  <div><dt>재시작 정책</dt><dd>{{item.policy}} · {{item.restarts}}</dd></div><div><dt>네트워크</dt><dd>{{item.networks|join(', ')}}</dd></div>
-  <div><dt>포트 (호스트 → 컨테이너)</dt><dd>{% for port, bindings in item.ports.items() %}{% for bind in bindings or [] %}<code>{{bind.HostIp or '*'}}:{{bind.HostPort}} → {{port}}</code><br>{% else %}<code>{{port}}</code><br>{% endfor %}{% else %}—{% endfor %}</dd></div>
-  <div><dt>마운트</dt><dd>{% for m in item.mounts %}<code>{{m.source}} → {{m.destination}} ({{'rw' if m.rw else 'ro'}})</code><br>{% else %}—{% endfor %}</dd></div>
-</dl></section>
-<section class="card card-pad cockpit-section-gap"><div class="cockpit-card-head"><h2>Docker 로그</h2><button type="button" class="secondary btn-sm" id="docker-logs">최근 100줄 조회</button></div><pre id="docker-log-output" class="docker-log" hidden></pre></section>
 <script src="/static/docker-console.js" defer></script>
 {% endblock %}
