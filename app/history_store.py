@@ -40,6 +40,14 @@ def settings(c, values=None):
     return json.loads(row[0]) if row else DEFAULT.copy()
 
 
+def traffic(d):
+    """Network rate of every container. A shared one has a single counter for all
+    of its users, kept in shared_totals instead of on its accounts."""
+    containers = d["accounts"] + list((d.get("shared_totals") or {}).values())
+    rates = [a["rates"] for a in containers if a.get("rates")]
+    return {k: sum(r[k] for r in rates) if rates else None for k in ("rx", "tx")}
+
+
 def project(d):
     return dict(
         ts=d["ts"],
@@ -47,6 +55,7 @@ def project(d):
         memory=d["memory_used"],
         cpu_util=d.get("cpu_util"),
         gpu=sum(g["util"] or 0 for g in d["gpus"]) / max(1, len(d["gpus"])),
+        **traffic(d),
         accounts=[
             dict(
                 user=a["user"],
@@ -69,7 +78,7 @@ def aggregate(samples, predecessor, summarize):
     points = [project(d) for d in samples]
     point = copy.deepcopy(points[-1])
     peak = {}
-    for key in ("load", "memory", "cpu_util", "gpu"):
+    for key in ("load", "memory", "cpu_util", "gpu", "rx", "tx"):
         values = [p[key] for p in points if p[key] is not None]
         point[key] = average(values)
         peak[key] = max(values) if values else None
@@ -234,12 +243,25 @@ def query(c, since, until, summarize, usage=None):
         predecessor = None
     networks = [a["network"] for a in archived]
     networks.append(summarize(([predecessor] if predecessor else []) + raw))
+    totals = {}
+    if usage is not None:
+        for ts in archived_ts:
+            row = c.execute("SELECT payload FROM usage_rollups WHERE ts=?", (ts,)).fetchone()
+            if row:
+                totals[ts] = json.loads(row[0])
+    for ts, a in zip(archived_ts, archived):
+        # Points archived before they carried the traffic of shared containers.
+        rows = [e for e in totals.get(ts, {}).get("subjects", []) if e["seconds"]]
+        if rows and "rx" not in a["point"]:
+            a["point"].update({k: sum(e[k] for e in rows) / STEP for k in ("rx", "tx")})
     points = [a["point"] for a in archived] + [project(d) for d in raw]
     bucket = max(60, (until - since) // 120)
     reduced = {}
     for point in points:
         reduced[int((point["ts"] - since) // bucket)] = point
     latest = raw[-1] if raw else archived[-1]["latest"] if archived else None
+    if latest and usage is not None:
+        latest = usage.hide_cached_memory(latest)
     events = [
         dict(ts=r[0], subject=r[1], kind=r[2], lab=r[3])
         for r in c.execute(
@@ -249,19 +271,14 @@ def query(c, since, until, summarize, usage=None):
     ]
     usage_report = None
     if usage is not None:
-        groups, covered = [], []
-        for ts in archived_ts:
-            row = c.execute("SELECT payload FROM usage_rollups WHERE ts=?", (ts,)).fetchone()
-            if row:
-                groups.append(json.loads(row[0]))
-                covered.append(ts)
+        groups, covered = list(totals.values()), list(totals)
         if raw:
             groups.append(usage.summarize(([predecessor] if predecessor else []) + raw))
             covered.append(raw[0]["ts"])
         # Archives from before usage totals existed leave the start uncovered.
         end = raw[-1]["ts"] if raw else (covered[-1] + STEP if covered else since)
         usage_report = usage.report(
-            usage.merge(groups), min(covered) if covered else since, min(until, end)
+            usage.merge(groups, since), min(covered) if covered else since, min(until, end)
         )
         usage_report["complete"] = bool(covered) and min(covered) <= since + STEP
     return dict(

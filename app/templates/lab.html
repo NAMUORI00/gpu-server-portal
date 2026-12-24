@@ -6,7 +6,8 @@
 {% set lab_idxs = lab.gpu_indices or [lab.gpu] %}
 {% for g in data.gpus %}
   {% set ns.total_vram = ns.total_vram + (g.total / 1024.0) %}
-  {% if g.index not in ns.assigned %}
+  {# Free as in the GPU picker below: no lab, no outside container and no work on it. #}
+  {% if g.index not in ns.assigned and not (g.external_containers or g.unresolved_work or g.util > 0 or g.used > 32) %}
     {% set ns.free_gpus = ns.free_gpus + 1 %}
     {% set ns.free_vram = ns.free_vram + (g.total / 1024.0) %}
   {% endif %}

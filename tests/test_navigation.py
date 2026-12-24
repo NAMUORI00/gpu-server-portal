@@ -45,6 +45,7 @@ class NavigationTests(unittest.TestCase):
         if action == 'linux_session': return {'username': 'review'}
         if action == 'status': return self.data
         if action == 'catalog': return self.catalog
+        if action == 'files': raise ValueError('test only')
         if action == 'provision_plans': return dict(storage_max_gb=100, plans=[], jobs=[])
         if action == 'provision_sources': return dict(bases=[], registered=[])
         if action in {'register', 'container_rename', 'provision_submit'}: return {'message': 'test only'}
@@ -66,6 +67,14 @@ class NavigationTests(unittest.TestCase):
         self.assertIn('data-affected-accounts="alice, bob"', html)
         self.assertIn('href="/containers" class="active"', html)
         self.assertNotIn('href="/labs" class="active"', html)
+
+    def test_free_gpu_count_leaves_out_gpus_in_use_elsewhere(self):
+        gpu = lambda index, **more: dict(dict(index=index, util=0, used=4, total=143771, temp=30), **more)
+        self.data.update(cpu_count=8, memory_total_gib=64, memory_used_gib=8, gpus=[
+            gpu(0), gpu(1), gpu(2, external_containers=[dict(name='other-service')]), gpu(3, unresolved_work=True), gpu(4, util=5), gpu(5, used=900)])
+        self.data['labs'][0].update(storage_gb=100, used_gb=10)
+        html = self.client.get('/labs/alpha/files').get_data(as_text=True)
+        self.assertIn('1 / 6 <small>(여유 140 GB 할당 가능)</small>', html)
 
     def test_existing_environment_empty_state_and_mode_links(self):
         html = self.client.get('/labs/add/existing').get_data(as_text=True)

@@ -30,6 +30,12 @@
     const a = h.accounts.map((a) => a[key]).filter((v) => v != null);
     return a.length ? a.reduce((a, b) => a + b, 0) : null;
   };
+  // Network rate of all containers. Older archived points only have it per account.
+  const traffic = (h) => {
+    const rx = h.rx ?? totals(h, "rx"),
+      tx = h.tx ?? totals(h, "tx");
+    return rx == null ? null : rx + tx;
+  };
   function series(container, label, points, format, color, max) {
     const graph = V.svg("svg", { class: "insight-chart" });
     container.append(graph);
@@ -239,7 +245,7 @@
       d.disks.find((s) => s.lab === selectedLab)?.title || "";
     const scopeNote = el("lab-users-panel").querySelector(":scope > p.muted");
     if (scopeNote) scopeNote.textContent = t(sharedLab(selectedLab)
-      ? "CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."
+      ? "CPU·네트워크는 공용 컨테이너 기준이며, GPU와 메모리는 확인된 프로세스의 계정별 수치입니다."
       : "CPU·메모리는 계정 환경 기준이며 GPU·연구실 디스크는 연구실 단위 공동 자원입니다.");
   }
   function render() {
@@ -352,11 +358,7 @@
         detailTop: t("연구실 디스크") + " " + (labDiskUsed == null ? "N/A" : size(labDiskUsed)) + " / " + (labDiskCap == null ? "N/A" : size(labDiskCap)),
         detailSub: hs.pool_free_bytes ? t("서버 여유") + " " + size(hs.pool_free_bytes) : "",
         format: (v) => size(v) + "/s",
-        values: h.map((p) => ({
-          ts: p.ts,
-          value:
-            totals(p, "rx") == null ? null : totals(p, "rx") + totals(p, "tx"),
-        })),
+        values: h.map((p) => ({ ts: p.ts, value: traffic(p) })),
       },
     ];
 
@@ -411,8 +413,10 @@
         card.append(button);
         window.OrviaGpuUsage.renderAccount(card, a.gpu_usage, {translate:t, stale});
         if (sharedLab(a.lab)) {
-          card.append(node("p", "CPU · RAM · " + t("네트워크") + ": " + t("개별 집계 미지원"), "metric-caption"));
-          card.append(node("p", t("CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."), "muted"));
+          const own = a.memory_used;
+          if (own != null) card.append(node("p", t("메모리") + " " + size(own), "metric-caption"));
+          card.append(node("p", "CPU · " + (own == null ? "RAM · " : "") + t("네트워크") + ": " + t("개별 집계 미지원"), "metric-caption"));
+          card.append(node("p", t("CPU·네트워크는 공용 컨테이너 기준이며, GPU와 메모리는 확인된 프로세스의 계정별 수치입니다."), "muted"));
           users.append(card);
           return;
         }
@@ -626,19 +630,19 @@
     },
     gpu: {
       scopes: ["account", "shared_member"],
-      value: (r) => r.gpu_sum,
-      text: (r) => duration(r.gpu_busy) + " " + t("사용") + " · " + t("최고") + " " + mib(r.gpu_peak),
+      value: (r) => r.gpu_busy,
+      text: (r) => duration(r.gpu_busy) + " " + t("점유") + " · " + t("최고") + " " + mib(r.gpu_peak),
       peak: (r) => r.gpu_peak_ts && when(r.gpu_peak_ts) + " · " + mib(r.gpu_peak),
-      lab: (l) => t("사용 시간 합계") + " " + duration(l.gpu_busy),
-      labValue: (l) => l.gpu_sum,
+      lab: (l) => t("점유 시간 합계") + " " + duration(l.gpu_busy),
+      labValue: (l) => l.gpu_busy,
     },
     memory: {
       scopes: ["account", "shared_container", "shared_member"],
-      value: (r) => r.memory_sum,
-      text: (r) => t("기간 평균") + " " + amount(average(r.memory_sum)) + " · " + t("최고") + " " + amount(r.memory_peak),
+      value: (r) => r.memory_avg,
+      text: (r) => t("기간 평균") + " " + amount(r.memory_avg) + " · " + t("최고") + " " + amount(r.memory_peak),
       peak: (r) => r.memory_peak_ts && when(r.memory_peak_ts) + " · " + amount(r.memory_peak),
-      lab: (l) => t("기간 평균 합계") + " " + amount(average(l.memory_sum)),
-      labValue: (l) => l.memory_sum,
+      lab: (l) => t("기간 평균 합계") + " " + amount(l.memory_avg),
+      labValue: (l) => l.memory_avg,
     },
     disk: {
       scopes: ["account", "shared_container"],
@@ -662,17 +666,13 @@
     },
     cpu: {
       scopes: ["account", "shared_container"],
-      value: (r) => r.cpu_sum,
-      text: (r) => t("기간 평균") + " " + cores(average(r.cpu_sum)) + " · " + t("최고") + " " + cores(r.cpu_peak),
+      value: (r) => r.cpu_avg,
+      text: (r) => t("기간 평균") + " " + cores(r.cpu_avg) + " · " + t("최고") + " " + cores(r.cpu_peak),
       peak: (r) => r.cpu_peak_ts && when(r.cpu_peak_ts) + " · " + cores(r.cpu_peak),
-      lab: (l) => t("기간 평균 합계") + " " + cores(average(l.cpu_sum)),
-      labValue: (l) => l.cpu_sum,
+      lab: (l) => t("기간 평균 합계") + " " + cores(l.cpu_avg),
+      labValue: (l) => l.cpu_avg,
     },
   };
-  function average(total) {
-    const span = data.usage?.span;
-    return span > 0 && total != null ? total / span : null;
-  }
   function renderUsage() {
     const usage = data?.usage,
       panel = el("usage-panel");
@@ -729,8 +729,18 @@
     if (!usage.complete) notes.push(t("이 기간의 앞부분은 계정별 사용량이 기록되기 전입니다."));
     if (usage.subjects.some((r) => r.scope === "shared_container"))
       notes.push(t("공용 컨테이너는 네트워크·디스크·CPU를 계정별로 나눌 수 없어 컨테이너 전체로 기록합니다."));
+    if (usageMetric === "gpu")
+      notes.push(t("점유 시간은 GPU 메모리를 잡고 있던 시간입니다. 계산을 쉬고 있던 시간도 들어갑니다."));
+    if (usageMetric === "memory")
+      notes.push(
+        t("메모리는 프로그램이 쓰고 있는 양입니다. 필요하면 바로 비워지는 파일 캐시는 빼고, 여러 프로세스가 함께 쓰는 부분은 한 번만 셉니다."),
+        t("이 기준으로 기록한 시간만 평균에 넣습니다."),
+      );
     if (usageMetric === "storage")
-      notes.push(t("저장 공간은 몇 시간마다 낮은 우선순위로 조사한 폴더 크기입니다."));
+      notes.push(
+        t("저장 공간은 몇 시간마다 낮은 우선순위로 조사한 폴더 크기입니다."),
+        t("늘거나 준 양은 이 기간에 두 번 이상 조사한 계정에만 표시합니다."),
+      );
     el("usage-coverage").textContent = notes.join(" ");
   }
   el("usage-panel").querySelectorAll("[data-metric]").forEach((b) => {
@@ -782,9 +792,9 @@
         const list = node("dl", "", "detail-values");
         row(list, "공용 컨테이너", t(a.running ? "실행 중" : "정지"));
         for (const label of ["CPU 사용량", "메모리", "네트워크", "디스크 읽기 / 쓰기", "주요 프로세스"]) {
-          row(list, label, t("개별 집계 미지원"));
+          row(list, label, label === "메모리" && a.memory_used != null ? size(a.memory_used) : t("개별 집계 미지원"));
         }
-        body.append(list, node("p", t("CPU·메모리·네트워크는 공용 컨테이너 기준이며, GPU는 확인된 프로세스의 계정별 수치입니다."), "muted"));
+        body.append(list, node("p", t("CPU·네트워크는 공용 컨테이너 기준이며, GPU와 메모리는 확인된 프로세스의 계정별 수치입니다."), "muted"));
         const link = node("a", t("연구실"), "button");
         link.href = "/labs/" + encodeURIComponent(a.lab);
         body.append(link);

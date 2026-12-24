@@ -40,6 +40,13 @@ class DockerObservationTests(unittest.TestCase):
         self.assertFalse(self.gpus[0]["gpu_process_sample"])
         self.assertEqual(self.gpus[0]["external_containers"][0]["name"], "external")
 
+    def test_memory_leaves_out_file_cache_like_the_lab_pages(self):
+        self.obj["State"]["Pid"] = 42
+        stats = '{"CPUPerc": "1%", "MemUsage": "566.8GiB / 1.968TiB"}'
+        for exact, shown in ((dict(memory=13 * 2**30), "13GiB / 1.968TiB"), (None, "566.8GiB / 1.968TiB")):
+            with patch.object(dc.hotops, "run", side_effect=[stats, OSError]), patch.object(dc.telemetry, "cgroup", return_value=exact):
+                self.assertEqual(dc.metrics(self.obj, self.gpus)["stats"]["MemUsage"], shown)
+
     def test_requests_accept_only_full_docker_ids(self):
         with patch.object(dc.hotops, "obj") as inspect:
             for value in ("--all", "ollama", "a" * 12):

@@ -2,6 +2,7 @@
 
 import collections, json, os, pathlib, sqlite3, subprocess, threading, time
 import hotops
+import gpu_usage
 import history_store
 import storage_usage
 import usage_log
@@ -44,10 +45,13 @@ def network(pid):
 
 
 def cgroup(pid, proc="/proc", root="/sys/fs/cgroup"):
-    """Memory (as docker stats counts it) and disk read/write bytes of a container.
+    """Memory in use and disk read/write bytes of a container.
 
-    Reads cgroup v2 files of the container's init process; returns None on
-    hosts or containers where they are not available.
+    Files it read earlier stay cached until something else needs the memory.
+    docker stats still counts most of that cache; here it is left out, which
+    matches the server total (MemTotal - MemAvailable). `programs` is the part
+    held by processes. Reads cgroup v2 files of the container's init process;
+    returns None on hosts or containers where they are not available.
     """
     try:
         lines = (pathlib.Path(proc) / str(int(pid)) / "cgroup").read_text().splitlines()
@@ -67,26 +71,58 @@ def cgroup(pid, proc="/proc", root="/sys/fs/cgroup"):
                     read += int(value)
                 elif key == "wbytes":
                     write += int(value)
-        return dict(memory=max(0, current - int(stat.get("inactive_file", 0))), read=read, write=write)
+        total = lambda *names: sum(int(stat.get(name, 0)) for name in names)
+        return dict(
+            memory=max(0, current - total("inactive_file", "active_file", "slab_reclaimable")),
+            programs=total("anon", "shmem"),
+            read=read,
+            write=write,
+        )
     except (OSError, ValueError, StopIteration):
         return None
 
 
-def member_memory(container, users):
-    """Resident memory per login user of one shared container, by numeric uid."""
+def memory_text(used, docker):
+    """docker stats text '566.7GiB / 2TiB' with its used part replaced."""
+    units = ["B", "KiB", "MiB", "GiB", "TiB"]
+    while used >= 1024 and len(units) > 1:
+        used /= 1024
+        units.pop(0)
+    limit = (docker or "").partition("/")[2].strip()
+    return "%.4g%s" % (used, units[0]) + (" / " + limit if limit else "")
+
+
+def member_memory(container, identity, users, programs, proc="/proc"):
+    """Memory held by each login user's own processes in one shared container.
+
+    A process forked from another reports the memory they still share as its own,
+    so adding a user's processes up can give several times what the container
+    holds. The real amount lies between the largest process and that sum;
+    `programs`, the container's own total, tells how far in between.
+    """
     try:
-        raw = hotops.run(
-            "nice", "-n", "19", "docker", "top", container, "-eo", "uid,rss", timeout=5
-        )
+        # Docker needs the PID column to find the container's processes.
+        raw = hotops.run("nice", "-n", "19", "docker", "top", container, "-eo", "pid", timeout=5)
     except (subprocess.SubprocessError, OSError):
         return {}
-    by_uid = collections.Counter()
-    for line in raw.splitlines()[1:]:
-        fields = line.split()
-        if len(fields) == 2 and fields[0].isdigit() and fields[1].isdigit():
-            by_uid[int(fields[0])] += int(fields[1]) * 1024
+    summed, largest = collections.Counter(), collections.Counter()
+    for pid in raw.split()[1:]:
+        owner = gpu_usage.identity(pid, pathlib.Path(proc))
+        if not owner or owner[0] != identity:
+            continue
+        try:
+            lines = (pathlib.Path(proc) / pid / "status").read_text().splitlines()
+            held = sum(int(l.split()[1]) * 1024 for l in lines if l.startswith(("RssAnon:", "RssShmem:")))
+        except (OSError, ValueError, IndexError):
+            continue
+        summed[owner[1]] += held
+        largest[owner[1]] = max(largest[owner[1]], held)
+    if not summed:
+        return {}
+    most, least = sum(summed.values()), sum(largest.values())
+    separate = min(1, max(0, programs - least) / (most - least)) if most > least else 1
     return {
-        u["name"]: by_uid.get(u["uid"], 0)
+        u["name"]: round(largest[u["uid"]] + (summed[u["uid"]] - largest[u["uid"]]) * separate)
         for u in users
         if isinstance(u.get("uid"), int) and u["uid"] > 0
     }
@@ -97,6 +133,7 @@ def sample(previous=None, processes=None):
     config = hotops.cfg()
     accounts = []
     shared_totals = {}
+    programs = {}
     processes = processes if processes is not None else {}
     names = sorted({hotops.name(s, u) for s in config["labs"].values() for u in s["users"]})
     ids = hotops.run("docker", "ps", "-aq", timeout=10).split()
@@ -136,7 +173,7 @@ def sample(previous=None, processes=None):
                 started=o["State"]["StartedAt"] if o else "",
                 cpu=None,
                 memory=None,
-                memory_bytes=None,
+                memory_used=None,
                 io=None,
                 block_io=None,
                 network=None,
@@ -153,7 +190,9 @@ def sample(previous=None, processes=None):
                 a["block_io"] = st.get("BlockIO")
                 exact = cgroup(o["State"]["Pid"])
                 if exact:
-                    a["memory_bytes"] = exact["memory"]
+                    a["memory_used"] = exact["memory"]
+                    a["memory"] = memory_text(exact["memory"], a["memory"])
+                    programs[name] = exact["programs"]
                     a["io"] = dict(read=exact["read"], write=exact["write"])
                 a["network"] = network(o["State"]["Pid"])
                 old = prior.get(name)
@@ -208,15 +247,16 @@ def sample(previous=None, processes=None):
                 shared_totals.setdefault(lab, dict(a))
                 a["scope"] = "shared_container"
                 a["cpu"] = a["memory"] = a["network"] = a["rates"] = a["block_io"] = None
-                a["memory_bytes"] = a["io"] = None
+                a["memory_used"] = a["io"] = None
                 a["processes"] = []
             accounts.append(a)
         if s.get("account_layout") == "shared":
             members = [a for a in accounts if a["lab"] == lab]
-            if members and members[0]["running"]:
-                rss = member_memory(members[0]["container"], s["users"])
+            if members and members[0]["container"] in programs:
+                name = members[0]["container"]
+                held = member_memory(name, members[0]["identity"], s["users"], programs[name])
                 for a in members:
-                    a["memory_rss"] = rss.get(a["user"])
+                    a["memory_used"] = held.get(a["user"])
     gpus = []
     raw = hotops.run(
         "nvidia-smi",
@@ -289,7 +329,7 @@ def sample(previous=None, processes=None):
                 ),
             ),
         )
-    gpu_attribution = __import__('gpu_usage').collect(config, objects, hotops.run)
+    gpu_attribution = gpu_usage.collect(config, objects, hotops.run)
     by_account = {(a['lab'], a['user']): a['devices'] for a in gpu_attribution.pop('accounts')}
     for account in accounts:
         account['gpu_usage'] = by_account.get((account['lab'], account['user']), [])
