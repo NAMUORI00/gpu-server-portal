@@ -256,6 +256,7 @@
       el("monitor-time").textContent = "—";
       el("monitor-error").textContent = t("선택한 기간에 기록이 없습니다.");
       el("history-summary").textContent = "";
+      el("usage-panel").hidden = true;
       if (el("monitor-detail").open) el("monitor-detail").close();
       return;
     }
@@ -452,6 +453,7 @@
     el("selected-gpu-unassigned").replaceChildren();
     window.OrviaGpuUsage.renderUnassigned(el("selected-gpu-unassigned"), d.gpu_attribution, {translate:t, stale, lab:selectedLab});
     renderNetwork(el("network-ranking"), selectedLab);
+    renderUsage();
     if (el("monitor-detail").open) renderDetail();
   }
   function renderNetwork(target, lab = null) {
@@ -588,6 +590,155 @@
         ),
       );
   }
+  // Per-lab and per-account totals for the selected period (usage_log.py).
+  let usageMetric = "network",
+    usageQuery = "hours=2";
+  const english = () => document.documentElement.lang === "en";
+  const amount = (n) => (n == null ? "—" : n === 0 ? "0" : size(n));
+  const duration = (s) =>
+    s == null
+      ? "—"
+      : s < 3600
+        ? Math.round(s / 60) + (english() ? " min" : "분")
+        : (s / 3600).toFixed(1) + (english() ? " h" : "시간");
+  const cores = (pct) =>
+    pct == null ? "—" : (pct / 100).toFixed(1) + (english() ? " cores" : "코어");
+  const mib = (v) => (v == null ? "—" : amount(v * 1048576));
+  const when = (ts) =>
+    ts
+      ? new Date(ts * 1000).toLocaleString(english() ? "en-US" : "ko-KR", {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        })
+      : "—";
+  const signed = (n) => (n > 0 ? "+" : "−") + amount(Math.abs(n));
+  const USAGE = {
+    network: {
+      scopes: ["account", "shared_container"],
+      value: (r) => r.rx + r.tx,
+      text: (r) => t("수신") + " " + amount(r.rx) + " · " + t("송신") + " " + amount(r.tx),
+      peak: (r) => r.network_peak_ts && when(r.network_peak_ts) + " · " + amount(r.network_peak) + "/s",
+      lab: (l) => t("합계") + " " + amount(l.rx + l.tx),
+      labValue: (l) => l.rx + l.tx,
+    },
+    gpu: {
+      scopes: ["account", "shared_member"],
+      value: (r) => r.gpu_sum,
+      text: (r) => duration(r.gpu_busy) + " " + t("사용") + " · " + t("최고") + " " + mib(r.gpu_peak),
+      peak: (r) => r.gpu_peak_ts && when(r.gpu_peak_ts) + " · " + mib(r.gpu_peak),
+      lab: (l) => t("사용 시간 합계") + " " + duration(l.gpu_busy),
+      labValue: (l) => l.gpu_sum,
+    },
+    memory: {
+      scopes: ["account", "shared_container", "shared_member"],
+      value: (r) => r.memory_sum,
+      text: (r) => t("기간 평균") + " " + amount(average(r.memory_sum)) + " · " + t("최고") + " " + amount(r.memory_peak),
+      peak: (r) => r.memory_peak_ts && when(r.memory_peak_ts) + " · " + amount(r.memory_peak),
+      lab: (l) => t("기간 평균 합계") + " " + amount(average(l.memory_sum)),
+      labValue: (l) => l.memory_sum,
+    },
+    disk: {
+      scopes: ["account", "shared_container"],
+      value: (r) => r.read + r.write,
+      text: (r) => t("읽기") + " " + amount(r.read) + " · " + t("쓰기") + " " + amount(r.write),
+      peak: (r) => r.io_peak_ts && when(r.io_peak_ts) + " · " + amount(r.io_peak) + "/s",
+      lab: (l) => t("합계") + " " + amount(l.read + l.write),
+      labValue: (l) => l.read + l.write,
+    },
+    storage: {
+      scopes: ["account", "shared_member"],
+      value: (r) => r.storage_last,
+      text: (r) =>
+        amount(r.storage_last) +
+        (r.storage_change ? " · " + t("기간 중") + " " + signed(r.storage_change) : ""),
+      peak: (r) => r.storage_last_ts && t("조사 시각") + " " + when(r.storage_last_ts),
+      lab: (l) =>
+        t("연구실 전체") + " " + amount(l.used_last) +
+        (l.storage_change ? " · " + t("기간 중") + " " + signed(l.storage_change) : ""),
+      labValue: (l) => l.used_last,
+    },
+    cpu: {
+      scopes: ["account", "shared_container"],
+      value: (r) => r.cpu_sum,
+      text: (r) => t("기간 평균") + " " + cores(average(r.cpu_sum)) + " · " + t("최고") + " " + cores(r.cpu_peak),
+      peak: (r) => r.cpu_peak_ts && when(r.cpu_peak_ts) + " · " + cores(r.cpu_peak),
+      lab: (l) => t("기간 평균 합계") + " " + cores(average(l.cpu_sum)),
+      labValue: (l) => l.cpu_sum,
+    },
+  };
+  function average(total) {
+    const span = data.usage?.span;
+    return span > 0 && total != null ? total / span : null;
+  }
+  function renderUsage() {
+    const usage = data?.usage,
+      panel = el("usage-panel");
+    panel.hidden = !usage;
+    el("usage-csv").href = "/api/telemetry/usage.csv?" + usageQuery;
+    if (!usage) return;
+    panel.querySelectorAll("[data-metric]").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.metric === usageMetric)),
+    );
+    const m = USAGE[usageMetric],
+      titles = Object.fromEntries((data.latest?.disks || []).map((d) => [d.lab, d.title])),
+      rows = usage.subjects.filter((r) => m.scopes.includes(r.scope)),
+      max = Math.max(1, ...rows.map((r) => m.value(r) || 0)),
+      body = el("usage-rows");
+    body.replaceChildren();
+    const labs = [...usage.labs].sort((a, b) => (m.labValue(b) || 0) - (m.labValue(a) || 0));
+    labs.forEach((l) => {
+      const mine = rows
+        .filter((r) => r.lab === l.lab)
+        // A shared container's own row first; its users' rows break it down.
+        .sort((a, b) =>
+          (b.scope === "shared_container") - (a.scope === "shared_container") ||
+          (m.value(b) || 0) - (m.value(a) || 0));
+      const used = mine.filter((r) => m.value(r) > 0),
+        idle = mine.filter((r) => !(m.value(r) > 0));
+      if (!mine.length && m.labValue(l) == null) return;
+      const head = node("tr", "", "usage-lab-row"),
+        name = node("th", "");
+      name.scope = "rowgroup";
+      name.append(node("strong", titles[l.lab] || l.lab));
+      head.append(name, node("td", m.lab(l)), node("td", ""));
+      body.append(head);
+      used.forEach((r) => {
+        const tr = node("tr", "", "usage-row"),
+          who = node("td", "", "usage-who"),
+          value = node("td", "", "usage-value");
+        who.append(
+          node("span", r.scope === "shared_container" ? t("공용 컨테이너 전체") : r.user),
+        );
+        if (r.scope === "shared_member") who.append(node("small", t("공용 컨테이너 사용자")));
+        value.append(flatBar((100 * m.value(r)) / max), node("span", m.text(r)));
+        tr.append(who, value, node("td", m.peak(r) || "—", "usage-peak"));
+        body.append(tr);
+      });
+      if (idle.length) {
+        const tr = node("tr", "", "usage-idle"),
+          cell = node("td", t("기록 없음") + " · " + idle.map((r) => r.scope === "shared_container" ? t("공용 컨테이너 전체") : r.user).join(", "));
+        cell.colSpan = 3;
+        tr.append(cell);
+        body.append(tr);
+      }
+    });
+    const notes = [t("집계 구간") + " " + when(usage.from_ts) + " – " + when(usage.to_ts)];
+    if (!usage.complete) notes.push(t("이 기간의 앞부분은 계정별 사용량이 기록되기 전입니다."));
+    if (usage.subjects.some((r) => r.scope === "shared_container"))
+      notes.push(t("공용 컨테이너는 네트워크·디스크·CPU를 계정별로 나눌 수 없어 컨테이너 전체로 기록합니다."));
+    if (usageMetric === "storage")
+      notes.push(t("저장 공간은 몇 시간마다 낮은 우선순위로 조사한 폴더 크기입니다."));
+    el("usage-coverage").textContent = notes.join(" ");
+  }
+  el("usage-panel").querySelectorAll("[data-metric]").forEach((b) => {
+    b.onclick = () => {
+      usageMetric = b.dataset.metric;
+      renderUsage();
+    };
+  });
   function open(kind, user = null) {
     dialogKind = kind;
     selected = user;
@@ -826,6 +977,7 @@
       const next = await r.json();
       if (sequence !== loadSequence) return;
       data = next;
+      usageQuery = query;
       render();
     } catch (e) {
       el("monitor-error").textContent = e.message;

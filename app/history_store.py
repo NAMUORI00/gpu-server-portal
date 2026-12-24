@@ -16,6 +16,11 @@ def schema(c):
         "CREATE TABLE IF NOT EXISTS rollups(ts INTEGER PRIMARY KEY, payload TEXT NOT NULL)"
     )
     c.execute("CREATE INDEX IF NOT EXISTS events_time ON events(ts)")
+    # Per-account usage totals per 15-minute bucket (see usage_log). Kept apart
+    # from rollups so archives written before this table existed stay valid.
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS usage_rollups(ts INTEGER PRIMARY KEY, payload TEXT NOT NULL)"
+    )
 
 
 def settings(c, values=None):
@@ -93,7 +98,21 @@ def aggregate(samples, predecessor, summarize):
     )
 
 
-def maintain(c, now, summarize):
+def bucket_samples(c, ts):
+    samples = [
+        json.loads(r[0])
+        for r in c.execute(
+            "SELECT payload FROM samples WHERE ts>=? AND ts<? ORDER BY ts",
+            (ts, ts + STEP),
+        )
+    ]
+    prior = c.execute(
+        "SELECT payload FROM samples WHERE ts<? ORDER BY ts DESC LIMIT 1", (ts,)
+    ).fetchone()
+    return samples, json.loads(prior[0]) if prior else None
+
+
+def maintain(c, now, summarize, usage=None):
     """At most one hour of source samples per collection cycle; no full vacuum."""
     cfg = settings(c)
     closed = int(now) // STEP * STEP
@@ -102,27 +121,24 @@ def maintain(c, now, summarize):
         (STEP, STEP, STEP, STEP, closed),
     ).fetchall()
     for (ts,) in buckets:
-        samples = [
-            json.loads(r[0])
-            for r in c.execute(
-                "SELECT payload FROM samples WHERE ts>=? AND ts<? ORDER BY ts",
-                (ts, ts + STEP),
-            )
-        ]
-        prior = c.execute(
-            "SELECT payload FROM samples WHERE ts<? ORDER BY ts DESC LIMIT 1", (ts,)
-        ).fetchone()
+        samples, prior = bucket_samples(c, ts)
         c.execute(
             "INSERT OR REPLACE INTO rollups VALUES(?,?)",
-            (
-                ts,
-                json.dumps(
-                    aggregate(
-                        samples, json.loads(prior[0]) if prior else None, summarize
-                    )
-                ),
-            ),
+            (ts, json.dumps(aggregate(samples, prior, summarize))),
         )
+    if usage is not None:
+        # Oldest first, so samples written before usage totals existed are
+        # summarized before raw retention removes them (two hours per cycle).
+        missing = c.execute(
+            "SELECT CAST(s.ts/? AS INTEGER)*? AS bucket FROM samples s LEFT JOIN usage_rollups u ON u.ts=CAST(s.ts/? AS INTEGER)*? WHERE s.ts<? AND u.ts IS NULL GROUP BY bucket ORDER BY bucket LIMIT 8",
+            (STEP, STEP, STEP, STEP, closed),
+        ).fetchall()
+        for (ts,) in missing:
+            samples, prior = bucket_samples(c, ts)
+            c.execute(
+                "INSERT OR REPLACE INTO usage_rollups VALUES(?,?)",
+                (ts, json.dumps(usage.summarize(([prior] if prior else []) + samples))),
+            )
     # Never prune unarchived samples. Keep a predecessor for interval deltas.
     cutoff = (int(now) - cfg["raw_days"] * 86400) // STEP * STEP
     pending = c.execute(
@@ -136,6 +152,7 @@ def maintain(c, now, summarize):
         )
     expiry = (int(now) - cfg["archive_days"] * 86400) // STEP * STEP
     c.execute("DELETE FROM rollups WHERE ts<?", (expiry,))
+    c.execute("DELETE FROM usage_rollups WHERE ts<?", (expiry,))
     c.execute("DELETE FROM events WHERE ts<?", (expiry,))
 
 
@@ -166,7 +183,7 @@ def merge_network(groups):
     return sorted(result.values(), key=lambda a: a["rx"] + a["tx"], reverse=True)
 
 
-def query(c, since, until, summarize):
+def query(c, since, until, summarize, usage=None):
     cfg = settings(c)
     raw_start = since
     if until - since > 2 * 86400:
@@ -183,13 +200,14 @@ def query(c, since, until, summarize):
         )
     ]
     boundary = raw[0]["ts"] // STEP * STEP if raw else until
-    archived = [
-        json.loads(r[0])
-        for r in c.execute(
-            "SELECT payload FROM rollups WHERE ts>=? AND ts<? ORDER BY ts",
-            (since, min(boundary, until)),
-        )
-    ]
+    archived_ts = []
+    archived = []
+    for ts, payload in c.execute(
+        "SELECT ts, payload FROM rollups WHERE ts>=? AND ts<? ORDER BY ts",
+        (since, min(boundary, until)),
+    ):
+        archived_ts.append(ts)
+        archived.append(json.loads(payload))
     # A retained predecessor may be the sole raw row of an older bucket.
     if (
         raw
@@ -200,6 +218,7 @@ def query(c, since, until, summarize):
             "SELECT payload FROM rollups WHERE ts=?", (boundary,)
         ).fetchone()
         archived.append(json.loads(extra[0]))
+        archived_ts.append(boundary)
         raw = [d for d in raw if d["ts"] >= boundary + STEP]
     prior = (
         c.execute(
@@ -228,9 +247,27 @@ def query(c, since, until, summarize):
             (since, until),
         )
     ]
+    usage_report = None
+    if usage is not None:
+        groups, covered = [], []
+        for ts in archived_ts:
+            row = c.execute("SELECT payload FROM usage_rollups WHERE ts=?", (ts,)).fetchone()
+            if row:
+                groups.append(json.loads(row[0]))
+                covered.append(ts)
+        if raw:
+            groups.append(usage.summarize(([predecessor] if predecessor else []) + raw))
+            covered.append(raw[0]["ts"])
+        # Archives from before usage totals existed leave the start uncovered.
+        end = raw[-1]["ts"] if raw else (covered[-1] + STEP if covered else since)
+        usage_report = usage.report(
+            usage.merge(groups), min(covered) if covered else since, min(until, end)
+        )
+        usage_report["complete"] = bool(covered) and min(covered) <= since + STEP
     return dict(
         latest=latest,
         history=list(reduced.values()),
+        usage=usage_report,
         network_usage=merge_network(networks),
         events=events,
         settings=cfg,

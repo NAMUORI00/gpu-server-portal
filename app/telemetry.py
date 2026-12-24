@@ -3,6 +3,8 @@
 import collections, json, os, pathlib, sqlite3, subprocess, threading, time
 import hotops
 import history_store
+import storage_usage
+import usage_log
 
 INTERVAL = 60
 RETENTION = 7 * 86400
@@ -39,6 +41,55 @@ def network(pid):
         return values
     except (OSError, ValueError):
         return None
+
+
+def cgroup(pid, proc="/proc", root="/sys/fs/cgroup"):
+    """Memory (as docker stats counts it) and disk read/write bytes of a container.
+
+    Reads cgroup v2 files of the container's init process; returns None on
+    hosts or containers where they are not available.
+    """
+    try:
+        lines = (pathlib.Path(proc) / str(int(pid)) / "cgroup").read_text().splitlines()
+        relative = next(l.split(":", 2)[2] for l in lines if l.startswith("0::")).strip()
+        if ".." in relative or relative in ("", "/"):
+            return None
+        base = pathlib.Path(root) / relative.lstrip("/")
+        stat = dict(
+            l.split() for l in (base / "memory.stat").read_text().splitlines() if len(l.split()) == 2
+        )
+        current = int((base / "memory.current").read_text())
+        read = write = 0
+        for row in (base / "io.stat").read_text().splitlines():
+            for field in row.split()[1:]:
+                key, _, value = field.partition("=")
+                if key == "rbytes":
+                    read += int(value)
+                elif key == "wbytes":
+                    write += int(value)
+        return dict(memory=max(0, current - int(stat.get("inactive_file", 0))), read=read, write=write)
+    except (OSError, ValueError, StopIteration):
+        return None
+
+
+def member_memory(container, users):
+    """Resident memory per login user of one shared container, by numeric uid."""
+    try:
+        raw = hotops.run(
+            "nice", "-n", "19", "docker", "top", container, "-eo", "uid,rss", timeout=5
+        )
+    except (subprocess.SubprocessError, OSError):
+        return {}
+    by_uid = collections.Counter()
+    for line in raw.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) == 2 and fields[0].isdigit() and fields[1].isdigit():
+            by_uid[int(fields[0])] += int(fields[1]) * 1024
+    return {
+        u["name"]: by_uid.get(u["uid"], 0)
+        for u in users
+        if isinstance(u.get("uid"), int) and u["uid"] > 0
+    }
 
 
 def sample(previous=None, processes=None):
@@ -85,6 +136,8 @@ def sample(previous=None, processes=None):
                 started=o["State"]["StartedAt"] if o else "",
                 cpu=None,
                 memory=None,
+                memory_bytes=None,
+                io=None,
                 block_io=None,
                 network=None,
                 rates=None,
@@ -98,6 +151,10 @@ def sample(previous=None, processes=None):
                     pass
                 a["memory"] = st.get("MemUsage")
                 a["block_io"] = st.get("BlockIO")
+                exact = cgroup(o["State"]["Pid"])
+                if exact:
+                    a["memory_bytes"] = exact["memory"]
+                    a["io"] = dict(read=exact["read"], write=exact["write"])
                 a["network"] = network(o["State"]["Pid"])
                 old = prior.get(name)
                 dt = now - (previous or {}).get("ts", now)
@@ -151,8 +208,15 @@ def sample(previous=None, processes=None):
                 shared_totals.setdefault(lab, dict(a))
                 a["scope"] = "shared_container"
                 a["cpu"] = a["memory"] = a["network"] = a["rates"] = a["block_io"] = None
+                a["memory_bytes"] = a["io"] = None
                 a["processes"] = []
             accounts.append(a)
+        if s.get("account_layout") == "shared":
+            members = [a for a in accounts if a["lab"] == lab]
+            if members and members[0]["running"]:
+                rss = member_memory(members[0]["container"], s["users"])
+                for a in members:
+                    a["memory_rss"] = rss.get(a["user"])
     gpus = []
     raw = hotops.run(
         "nvidia-smi",
@@ -191,6 +255,7 @@ def sample(previous=None, processes=None):
             used = (st.f_blocks - st.f_bfree) * st.f_frsize
         else:
             capacity = used = None
+        scanned = storage_usage.cached_accounts(s) if mounted else None
         disks.append(
             dict(
                 lab=lab,
@@ -199,6 +264,9 @@ def sample(previous=None, processes=None):
                 capacity=capacity,
                 used=used,
                 gpu_indices=s.get("indices", [s.get("index")]),
+                accounts=(scanned or {}).get("accounts"),
+                scanned_at=(scanned or {}).get("scanned_at"),
+                scan_partial=(scanned or {}).get("partial"),
             )
         )
     ticks = [
@@ -276,6 +344,7 @@ def collect_forever():
     except (sqlite3.Error, ValueError):
         pass
     processes = {}
+    scanned = 0
     while True:
         start = time.monotonic()
         try:
@@ -290,10 +359,17 @@ def collect_forever():
                         "INSERT INTO events VALUES(?,?,?,?)",
                         (current["ts"], subject, kind, detail),
                     )
-                history_store.maintain(c, current["ts"], network_summary)
+                history_store.maintain(c, current["ts"], network_summary, usage_log)
             previous = current
         except Exception:
             __import__("logging").exception("Infrastructure sample failed")
+        if time.time() - scanned >= 3600:
+            # At most one low-priority, read-only folder-size scan per hour.
+            scanned = time.time()
+            try:
+                storage_usage.refresh_stalest(hotops.cfg())
+            except Exception:
+                __import__("logging").exception("Storage accounting refresh failed")
         time.sleep(max(5, INTERVAL - (time.monotonic() - start)))
 
 
@@ -372,7 +448,7 @@ def read(hours=2, start=None, end=None):
             raise ValueError("Invalid history window")
         since, until, historical = now - hours * 3600, now + 1, False
     with database() as c:
-        result = history_store.query(c, since, until, network_summary)
+        result = history_store.query(c, since, until, network_summary, usage_log)
     result["historical"] = historical
     result["host_summary"] = _host_summary()
     return result

@@ -1,6 +1,7 @@
 import datetime, json, os, pathlib, secrets, socket, threading, time
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
     jsonify,
@@ -700,6 +701,171 @@ def telemetry_api():
         )
     except ValueError as e:
         return jsonify(error=str(e)), 400
+
+
+USAGE_COLUMNS = (
+    "연구실",
+    "계정",
+    "구분",
+    "실행 시간(시간)",
+    "네트워크 받기(바이트)",
+    "네트워크 보내기(바이트)",
+    "네트워크 최고(바이트/초)",
+    "네트워크 최고 시각",
+    "GPU 사용 시간(시간)",
+    "GPU 메모리 기간 평균(MiB)",
+    "GPU 메모리 최고(MiB)",
+    "GPU 최고 시각",
+    "메모리 기간 평균(바이트)",
+    "메모리 최고(바이트)",
+    "메모리 최고 시각",
+    "디스크 읽기(바이트)",
+    "디스크 쓰기(바이트)",
+    "디스크 최고(바이트/초)",
+    "디스크 최고 시각",
+    "저장 공간(바이트)",
+    "저장 공간 변화(바이트)",
+    "저장 공간 조사 시각",
+    "CPU 기간 평균(코어)",
+    "CPU 최고(코어)",
+    "CPU 최고 시각",
+)
+USAGE_SCOPES = {
+    "account": "개별 컨테이너",
+    "shared_member": "공용 컨테이너 사용자",
+    "shared_container": "공용 컨테이너 전체",
+    "lab": "연구실 합계",
+}
+
+
+def usage_rows(usage, titles, translate_text):
+    """CSV rows: every account, then one total per lab."""
+
+    def when(ts):
+        return (
+            datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+            if ts
+            else ""
+        )
+
+    def number(value, scale=1, digits=0):
+        if value is None:
+            return ""
+        value = value / scale
+        return round(value, digits) if digits else int(round(value))
+
+    def text(value):
+        # Spreadsheet programs run cells that start with these as formulas.
+        value = str(value)
+        return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+    span = usage.get("span") or 0
+    average = lambda total: total / span if span else None
+    rows = []
+    for r in usage.get("subjects", []):
+        name = r["user"] or translate_text("공용 컨테이너")
+        rows.append(
+            [
+                text(titles.get(r["lab"], r["lab"])),
+                text(name),
+                translate_text(USAGE_SCOPES.get(r["scope"], r["scope"])),
+                number(r["seconds"], 3600, 2),
+                number(r["rx"]),
+                number(r["tx"]),
+                number(r["network_peak"]),
+                when(r["network_peak_ts"]),
+                number(r["gpu_busy"], 3600, 2),
+                number(average(r["gpu_sum"]), 1, 1),
+                number(r["gpu_peak"]),
+                when(r["gpu_peak_ts"]),
+                number(average(r["memory_sum"])),
+                number(r["memory_peak"]),
+                when(r["memory_peak_ts"]),
+                number(r["read"]),
+                number(r["write"]),
+                number(r["io_peak"]),
+                when(r["io_peak_ts"]),
+                number(r["storage_last"]),
+                number(r["storage_change"]),
+                when(r["storage_last_ts"]),
+                number(average(r["cpu_sum"]), 100, 2),
+                number(r["cpu_peak"], 100, 2),
+                when(r["cpu_peak_ts"]),
+            ]
+        )
+    for lab in usage.get("labs", []):
+        rows.append(
+            [
+                text(titles.get(lab["lab"], lab["lab"])),
+                translate_text("연구실 합계"),
+                translate_text(USAGE_SCOPES["lab"]),
+                "",
+                number(lab.get("rx")),
+                number(lab.get("tx")),
+                "",
+                "",
+                number(lab.get("gpu_busy"), 3600, 2),
+                number(average(lab.get("gpu_sum") or 0), 1, 1),
+                "",
+                "",
+                number(average(lab.get("memory_sum") or 0)),
+                "",
+                "",
+                number(lab.get("read")),
+                number(lab.get("write")),
+                "",
+                "",
+                number(lab.get("used_last")),
+                number(lab.get("storage_change")),
+                when(lab.get("used_last_ts")),
+                number(average(lab.get("cpu_sum") or 0), 100, 2),
+                "",
+                "",
+            ]
+        )
+    return rows
+
+
+@app.get("/api/telemetry/usage.csv")
+def telemetry_usage_csv():
+    import csv, io
+    from i18n import language, translate
+
+    try:
+        data = call(
+            {
+                "action": "telemetry",
+                "hours": request.args.get("hours", "24"),
+                "start": request.args.get("start"),
+                "end": request.args.get("end"),
+            }
+        )
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    lang = language()
+    usage = data.get("usage") or {}
+    titles = {
+        d["lab"]: d.get("title") or d["lab"]
+        for d in (data.get("latest") or {}).get("disks", [])
+    }
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow([translate(c, lang) for c in USAGE_COLUMNS])
+    writer.writerows(usage_rows(usage, titles, lambda t: translate(t, lang)))
+    stamp = lambda ts: datetime.datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M")
+    name = "orvia-usage-%s-%s.csv" % (
+        stamp(usage.get("from_ts") or time.time()),
+        stamp(usage.get("to_ts") or time.time()),
+    )
+    # The byte-order mark lets spreadsheet programs read Korean text correctly.
+    return Response(
+        "\ufeff" + out.getvalue(),
+        mimetype="text/csv",
+        headers={
+            "Content-Disposition": 'attachment; filename="%s"' % name,
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.post("/api/telemetry/retention")
