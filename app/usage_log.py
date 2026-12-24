@@ -286,12 +286,15 @@ def average(r, name, span):
     """Mean over the whole period, or None when the value was never recorded.
 
     Time the container was stopped counts as zero. Time it ran without a
-    recorded value is left out.
+    recorded value is taken to be like the time that has one.
     """
-    if r["seconds"] and not r[name + "_s"]:
+    if span <= 0 or (r["seconds"] and not r[name + "_s"]):
         return None
-    known = span - r["seconds"] + r[name + "_s"]
-    return r[name + "_sum"] / known if known > 0 else None
+    if not r["seconds"]:
+        return 0
+    # Stored stretches start at the sample before them, so the running time can
+    # be a few seconds longer than the period.
+    return r[name + "_sum"] / r[name + "_s"] * min(1, r["seconds"] / span)
 
 
 def report(summary, since, until):
