@@ -207,6 +207,27 @@ class UsageSummaryTests(unittest.TestCase):
         row = usage_log.report(usage_log.summarize(samples), 0, 240)["subjects"][0]
         self.assertEqual((row["seconds"], row["cpu_avg"]), (60, 50))
 
+    def test_average_never_exceeds_the_peak(self):
+        def rows(started, recorded):
+            samples = []
+            for ts in range(-60, 601, 60):
+                a = account(ts, cpu=100, memory=13 * 2**30, running=ts >= started)
+                if ts < recorded:
+                    del a["memory_used"]
+                samples.append(sample(ts, [a]))
+            return usage_log.report(usage_log.summarize(samples), 0, 600)["subjects"][0]
+
+        # Archived stretches begin with the sample before the period.
+        row = rows(started=-60, recorded=540)
+        self.assertEqual((row["seconds"], row["memory_s"]), (660, 120))
+        self.assertEqual((row["memory_avg"], row["cpu_avg"]), (13 * 2**30, 100))
+        # Stopped for the first half: half of the recorded level, however short the record.
+        row = rows(started=360, recorded=540)
+        self.assertEqual((row["seconds"], row["memory_s"]), (300, 120))
+        self.assertEqual((row["memory_avg"], row["cpu_avg"]), (13 * 2**29, 50))
+        row = rows(started=900, recorded=0)
+        self.assertEqual((row["seconds"], row["memory_avg"], row["cpu_avg"]), (0, 0, 0))
+
 
 class UsageStorageTests(unittest.TestCase):
     def setUp(self):
