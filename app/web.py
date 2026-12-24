@@ -712,7 +712,7 @@ USAGE_COLUMNS = (
     "네트워크 보내기(바이트)",
     "네트워크 최고(바이트/초)",
     "네트워크 최고 시각",
-    "GPU 사용 시간(시간)",
+    "GPU 점유 시간(시간)",
     "GPU 메모리 기간 평균(MiB)",
     "GPU 메모리 최고(MiB)",
     "GPU 최고 시각",
@@ -739,7 +739,10 @@ USAGE_SCOPES = {
 
 
 def usage_rows(usage, titles, translate_text):
-    """CSV rows: every account, then one total per lab."""
+    """CSV rows: every account, then one total per lab.
+
+    An empty cell means the value was not or cannot be measured; 0 was measured.
+    """
 
     def when(ts):
         return (
@@ -759,8 +762,6 @@ def usage_rows(usage, titles, translate_text):
         value = str(value)
         return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
-    span = usage.get("span") or 0
-    average = lambda total: total / span if span else None
     rows = []
     for r in usage.get("subjects", []):
         name = r["user"] or translate_text("공용 컨테이너")
@@ -775,10 +776,10 @@ def usage_rows(usage, titles, translate_text):
                 number(r["network_peak"]),
                 when(r["network_peak_ts"]),
                 number(r["gpu_busy"], 3600, 2),
-                number(average(r["gpu_sum"]), 1, 1),
+                number(r["gpu_avg"], 1, 1),
                 number(r["gpu_peak"]),
                 when(r["gpu_peak_ts"]),
-                number(average(r["memory_sum"])),
+                number(r["memory_avg"]),
                 number(r["memory_peak"]),
                 when(r["memory_peak_ts"]),
                 number(r["read"]),
@@ -788,7 +789,7 @@ def usage_rows(usage, titles, translate_text):
                 number(r["storage_last"]),
                 number(r["storage_change"]),
                 when(r["storage_last_ts"]),
-                number(average(r["cpu_sum"]), 100, 2),
+                number(r["cpu_avg"], 100, 2),
                 number(r["cpu_peak"], 100, 2),
                 when(r["cpu_peak_ts"]),
             ]
@@ -805,10 +806,10 @@ def usage_rows(usage, titles, translate_text):
                 "",
                 "",
                 number(lab.get("gpu_busy"), 3600, 2),
-                number(average(lab.get("gpu_sum") or 0), 1, 1),
+                number(lab.get("gpu_avg"), 1, 1),
                 "",
                 "",
-                number(average(lab.get("memory_sum") or 0)),
+                number(lab.get("memory_avg")),
                 "",
                 "",
                 number(lab.get("read")),
@@ -818,7 +819,7 @@ def usage_rows(usage, titles, translate_text):
                 number(lab.get("used_last")),
                 number(lab.get("storage_change")),
                 when(lab.get("used_last_ts")),
-                number(average(lab.get("cpu_sum") or 0), 100, 2),
+                number(lab.get("cpu_avg"), 100, 2),
                 "",
                 "",
             ]

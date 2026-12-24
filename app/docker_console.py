@@ -5,6 +5,7 @@ import subprocess
 
 import gpu_usage
 import hotops
+import telemetry
 
 
 def gpu_indices(obj, gpus):
@@ -94,6 +95,10 @@ def metrics(obj, gpus):
     try:
         stats = json.loads(hotops.run("docker", "stats", "--no-stream", "--format", "{{json .}}", cid, timeout=12))
         values["stats"] = {key: stats.get(key) for key in ("CPUPerc", "MemUsage", "NetIO", "BlockIO", "PIDs")}
+        # The same figure as on the laboratory pages, without the file cache docker stats counts.
+        exact = telemetry.cgroup(obj["State"]["Pid"])
+        if exact:
+            values["stats"]["MemUsage"] = telemetry.memory_text(exact["memory"], stats.get("MemUsage"))
     except (ValueError, OSError, subprocess.SubprocessError):
         pass
     try:

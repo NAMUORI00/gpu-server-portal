@@ -13,6 +13,8 @@ import re
 
 INTERVAL = 60
 GAP = INTERVAL * 3
+# Format of stored totals. 2: container memory leaves out the file cache.
+VERSION = 2
 
 # Sums over the covered intervals. *_sum are value x seconds, *_s the seconds
 # for which that value was known.
@@ -70,10 +72,16 @@ def gpu(devices):
     return memory, busy
 
 
-def memory(a):
-    """Container memory in bytes: exact cgroup value, else docker stats text."""
-    value = a.get("memory_bytes")
-    return value if value is not None else size(a.get("memory"))
+def hide_cached_memory(sample):
+    """Blank the memory of a sample taken while it still included the file cache.
+
+    That figure could be many times what the programs held, so it must not be
+    shown next to newer ones.
+    """
+    for a in sample["accounts"] + list((sample.get("shared_totals") or {}).values()):
+        if "memory_used" not in a:
+            a["memory"] = None
+    return sample
 
 
 def subjects(sample):
@@ -81,8 +89,8 @@ def subjects(sample):
 
     A shared container's CPU, memory, network and disk counters belong to the
     whole container, so they are kept on the (lab, "") entry; its login users
-    keep only what can be told apart per user (GPU processes, resident memory
-    by uid and their own folder size).
+    keep only what can be told apart per user (GPU processes, memory of their
+    own processes and their own folder size).
     """
     disks = {d["lab"]: d for d in sample.get("disks", [])}
     out = {}
@@ -99,7 +107,7 @@ def subjects(sample):
             running=bool(a.get("running")),
             identity=(a.get("identity"), a.get("started")),
             cpu=None if member else a.get("cpu"),
-            memory=a.get("memory_rss") if member else memory(a),
+            memory=a.get("memory_used"),
             gpu=gpu_memory,
             gpu_busy=busy,
             network=None if member else a.get("network"),
@@ -117,7 +125,7 @@ def subjects(sample):
             running=bool(a.get("running")),
             identity=(a.get("identity"), a.get("started")),
             cpu=a.get("cpu"),
-            memory=memory(a),
+            memory=a.get("memory_used"),
             gpu=None,
             gpu_busy=False,
             network=a.get("network"),
@@ -151,6 +159,20 @@ def edges(r, prefix, value, ts):
         r[prefix + "_last"], r[prefix + "_last_ts"] = value, ts
 
 
+def scanned(r, value, ts, since):
+    """Keep the latest folder size, and the earliest one measured since `since`.
+
+    Folder sizes are measured hours apart, so the size known at the start of a
+    period can be weeks old and says nothing about the change within it.
+    """
+    if value is None or ts is None:
+        return
+    if r["storage_last_ts"] is None or ts >= r["storage_last_ts"]:
+        r["storage_last"], r["storage_last_ts"] = value, ts
+    if ts >= since and (r["storage_first_ts"] is None or ts < r["storage_first_ts"]):
+        r["storage_first"], r["storage_first_ts"] = value, ts
+
+
 def summarize(samples):
     """Totals for samples[1:]; samples[0] is only the baseline for the first interval.
 
@@ -165,7 +187,8 @@ def summarize(samples):
     for sample in samples:
         current = subjects(sample)
         if previous is None:
-            previous = (sample["ts"], current)
+            since = sample["ts"]
+            previous = (since, current)
             continue
         ts = sample["ts"]
         dt = ts - previous[0]
@@ -173,7 +196,7 @@ def summarize(samples):
             r = result.setdefault(key, blank(s))
             r["scope"], r["container"] = s["scope"], s["container"]
             if s["storage"]:
-                edges(r, "storage", *s["storage"])
+                scanned(r, *s["storage"], since)
             old = previous[1].get(key)
             if not old or dt <= 0:
                 continue
@@ -210,27 +233,29 @@ def summarize(samples):
             edges(lab, "used", d.get("used"), ts)
             lab["capacity"] = d.get("capacity")
         previous = (ts, current)
-    return dict(subjects=list(result.values()), labs=list(labs.values()))
+    return dict(
+        version=VERSION, subjects=list(result.values()), labs=list(labs.values())
+    )
 
 
-def merge(groups):
-    """Combine summaries of consecutive, non-overlapping stretches."""
+def merge(groups, since):
+    """Combine summaries of consecutive, non-overlapping stretches from `since` on."""
     subjects_, labs = {}, {}
     for group in groups:
-        for e in (group or {}).get("subjects", []):
-            key = (e["lab"], e["user"])
-            r = subjects_.get(key)
-            if r is None:
-                subjects_[key] = dict(e)
-                continue
+        group = group or {}
+        for e in group.get("subjects", []):
+            if group.get("version", 1) < 2:
+                # Its memory included the file cache: count it as not recorded.
+                e = dict(e, memory_sum=0, memory_s=0, memory_peak=None, memory_peak_ts=None)
+            r = subjects_.setdefault((e["lab"], e["user"]), blank(e))
             for k in FIELDS:
                 r[k] += e.get(k, 0)
             for p in PEAKS:
                 peak(r, p, e.get(p + "_peak"), e.get(p + "_peak_ts"))
             for side in ("first", "last"):
-                edges(r, "storage", e.get("storage_" + side), e.get("storage_%s_ts" % side))
+                scanned(r, e.get("storage_" + side), e.get("storage_%s_ts" % side), since)
             r["scope"], r["container"] = e["scope"], e["container"]
-        for e in (group or {}).get("labs", []):
+        for e in group.get("labs", []):
             r = labs.get(e["lab"])
             if r is None:
                 labs[e["lab"]] = dict(e)
@@ -245,10 +270,28 @@ def merge(groups):
 # What each kind of entry adds to its lab's total. A shared container's members
 # only add what is theirs alone, so the container's memory is not counted twice.
 LAB_PARTS = {
-    "account": ("cpu_sum", "memory_sum", "gpu_sum", "gpu_busy", "rx", "tx", "read", "write"),
-    "shared_container": ("cpu_sum", "memory_sum", "rx", "tx", "read", "write"),
-    "shared_member": ("gpu_sum", "gpu_busy"),
+    "account": ("cpu_avg", "memory_avg", "gpu_avg", "gpu_busy", "rx", "tx", "read", "write"),
+    "shared_container": ("cpu_avg", "memory_avg", "rx", "tx", "read", "write"),
+    "shared_member": ("gpu_avg", "gpu_busy"),
 }
+# What cannot be measured for each kind of entry. It is reported as empty, because
+# a zero would read as "used nothing".
+NOT_MEASURED = {
+    "shared_container": ("gpu_avg", "gpu_busy"),
+    "shared_member": ("cpu_avg", "rx", "tx", "read", "write"),
+}
+
+
+def average(r, name, span):
+    """Mean over the whole period, or None when the value was never recorded.
+
+    Time the container was stopped counts as zero. Time it ran without a
+    recorded value is left out.
+    """
+    if r["seconds"] and not r[name + "_s"]:
+        return None
+    known = span - r["seconds"] + r[name + "_s"]
+    return r[name + "_sum"] / known if known > 0 else None
 
 
 def report(summary, since, until):
@@ -261,11 +304,15 @@ def report(summary, since, until):
     rows = []
     for e in summary.get("subjects", []):
         r = dict(e)
+        # A change needs two measurements inside the period.
         r["storage_change"] = (
             e["storage_last"] - e["storage_first"]
-            if e["storage_first"] is not None and e["storage_last"] is not None
+            if e["storage_first_ts"] is not None and e["storage_last_ts"] > e["storage_first_ts"]
             else None
         )
+        for name in ("cpu", "memory", "gpu"):
+            r[name + "_avg"] = average(e, name, span)
+        r.update({k: None for k in NOT_MEASURED.get(e["scope"], ())})
         rows.append(r)
     rows.sort(key=lambda r: (r["lab"], r["user"]))
     labs = {e["lab"]: dict(e) for e in summary.get("labs", [])}
@@ -279,12 +326,13 @@ def report(summary, since, until):
             if lab["used_first"] is not None and lab["used_last"] is not None
             else None
         )
-        lab.update({k: 0 for k in LAB_PARTS["account"]})
+        lab.update({k: None for k in LAB_PARTS["account"]})
         lab["accounts_storage"] = None
     for r in rows:
         lab = labs[r["lab"]]
         for k in LAB_PARTS.get(r["scope"], ()):
-            lab[k] += r[k]
+            if r[k] is not None:
+                lab[k] = (lab[k] or 0) + r[k]
         if r["storage_last"] is not None:
             lab["accounts_storage"] = (lab["accounts_storage"] or 0) + r["storage_last"]
     return dict(

@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import time
@@ -23,7 +24,7 @@ def account(ts, lab="lab", user="u", identity="id", cpu=100.0, memory=2**30, rx=
         running=running,
         cpu=cpu,
         memory="1GiB / 2GiB",
-        memory_bytes=memory,
+        memory_used=memory,
         io=dict(read=read, write=read // 2),
         network=dict(rx=rx, tx=rx // 4, rx_packets=0, tx_packets=0, errors=0, drops=0),
         rates=None,
@@ -104,7 +105,7 @@ class UsageSummaryTests(unittest.TestCase):
             members = []
             for name, rss, gpu_mib in (("alice", 2**30, 500), ("bob", 3 * 2**30, 0)):
                 m = account(ts, lab="s", user=name, gpu_mib=gpu_mib)
-                m.update(scope="shared_container", container="s-alice", cpu=None, memory=None, memory_bytes=None, io=None, network=None, memory_rss=rss)
+                m.update(scope="shared_container", container="s-alice", cpu=None, memory=None, memory_used=rss, io=None, network=None)
                 members.append(m)
             return sample(ts, members, shared=dict(s=container))
 
@@ -118,10 +119,16 @@ class UsageSummaryTests(unittest.TestCase):
         self.assertEqual((bob["rx"], bob["cpu_sum"]), (0, 0))
         self.assertEqual(bob["memory_sum"], 3 * 2**30 * 60)
         self.assertEqual(find(summary, "s", "alice")["gpu_sum"], 500 * 60)
-        lab = usage_log.report(summary, 0, 60)["labs"][0]
-        self.assertEqual(lab["memory_sum"], 10 * 2**30 * 60)
+        report = usage_log.report(summary, 0, 60)
+        lab = report["labs"][0]
+        self.assertEqual(lab["memory_avg"], 10 * 2**30)
         self.assertEqual(lab["rx"], 600)
-        self.assertEqual(lab["gpu_sum"], 500 * 60)
+        self.assertEqual((lab["gpu_avg"], lab["gpu_busy"]), (500, 60))
+        # What cannot be measured is empty, not zero.
+        bob, box = find(report, "s", "bob"), find(report, "s", "")
+        self.assertEqual({bob[k] for k in ("rx", "tx", "read", "write", "cpu_avg")}, {None})
+        self.assertEqual((bob["gpu_avg"], bob["gpu_busy"]), (0, 0))
+        self.assertEqual((box["gpu_avg"], box["gpu_busy"]), (None, None))
 
     def test_merged_buckets_equal_one_summary(self):
         samples = [
@@ -134,32 +141,71 @@ class UsageSummaryTests(unittest.TestCase):
             bucket = [s for s in samples if start <= s["ts"] < start + 900]
             prior = [s for s in samples if s["ts"] < start][-1:]
             groups.append(usage_log.summarize(prior + bucket))
-        merged = find(usage_log.merge(groups), "lab", "u")
+        merged = find(usage_log.merge(groups, 0), "lab", "u")
         for key in usage_log.FIELDS:
             self.assertEqual(merged[key], whole[key], key)
         for name in usage_log.PEAKS:
             self.assertEqual(merged[name + "_peak"], whole[name + "_peak"], name)
 
-    def test_storage_keeps_first_and_last_scan(self):
-        def at(ts, scanned, size):
-            disk = dict(lab="lab", used=size * 2, capacity=10**12, scanned_at=scanned, accounts=dict(u=size))
+    def test_storage_change_only_counts_scans_inside_the_period(self):
+        def at(ts, scanned, size, used=0):
+            disk = dict(lab="lab", used=used, capacity=10**12, scanned_at=scanned, accounts=dict(u=size))
             return sample(ts, [account(ts)], disks=[disk])
 
-        summary = usage_log.summarize([at(0, 10, 100), at(60, 10, 100), at(120, 100, 250)])
-        report = usage_log.report(summary, 0, 120)
+        day = 86400
+        # The size known at first was measured five weeks before the period.
+        samples = [at(day, day - 37 * day, 3, 1000), at(day + 60, day - 37 * day, 3, 1010)]
+        report = usage_log.report(usage_log.summarize(samples), day, day + 60)
         row = report["subjects"][0]
-        self.assertEqual((row["storage_first"], row["storage_last"], row["storage_change"]), (100, 250, 150))
-        self.assertEqual(report["labs"][0]["storage_change"], 300)
-        self.assertEqual(report["labs"][0]["accounts_storage"], 250)
+        self.assertEqual((row["storage_last"], row["storage_change"]), (3, None))
+        self.assertEqual(report["labs"][0]["accounts_storage"], 3)
+        # One scan inside the period gives a size, not a change.
+        samples.append(at(day + 120, day + 100, 1400, 1020))
+        row = usage_log.report(usage_log.summarize(samples), day, day + 120)["subjects"][0]
+        self.assertEqual((row["storage_last"], row["storage_change"]), (1400, None))
+        samples.append(at(day + 180, day + 170, 1390, 1030))
+        report = usage_log.report(usage_log.summarize(samples), day, day + 180)
+        self.assertEqual(report["subjects"][0]["storage_change"], -10)
+        self.assertEqual(report["labs"][0]["storage_change"], 20)
+        # The same holds for stored stretches, also those written before this rule.
+        first, second = usage_log.summarize(samples[:3]), usage_log.summarize(samples[2:])
+        first["subjects"][0].update(storage_first=3, storage_first_ts=day - 37 * day)
+        merged = usage_log.merge([first, second], day)
+        self.assertEqual(usage_log.report(merged, day, day + 180)["subjects"][0]["storage_change"], -10)
 
-    def test_old_samples_without_exact_counters(self):
-        old = account(0)
-        del old["memory_bytes"], old["io"]
-        old.update(memory="2GiB / 8GiB", block_io="1GB / 1GB")
-        new = dict(old, block_io="3GB / 2GB")
-        r = find(usage_log.summarize([sample(0, [old]), sample(60, [new])]), "lab", "u")
-        self.assertEqual(r["memory_sum"], 2 * 2**30 * 60)
+    def test_memory_that_included_file_cache_counts_as_not_recorded(self):
+        def old(ts, block_io):
+            a = account(ts)
+            del a["memory_used"], a["io"]
+            a.update(memory="600GiB / 2TiB", memory_bytes=600 * 2**30, block_io=block_io)
+            return sample(ts, [a])
+
+        samples = [old(0, "1GB / 1GB"), old(60, "3GB / 2GB"), old(120, "3GB / 2GB")]
+        r = find(usage_log.summarize(samples), "lab", "u")
+        self.assertEqual((r["seconds"], r["memory_s"], r["memory_peak"]), (120, 0, None))
         self.assertEqual((r["read"], r["write"]), (2e9, 1e9))
+        row = usage_log.report(usage_log.summarize(samples), 0, 120)["subjects"][0]
+        self.assertEqual((row["memory_avg"], row["cpu_avg"]), (None, 100))
+        # The average covers only the time that was recorded on the new basis.
+        samples += [sample(ts, [account(ts, memory=13 * 2**30)]) for ts in (180, 240)]
+        row = usage_log.report(usage_log.summarize(samples), 0, 240)["subjects"][0]
+        self.assertEqual((row["memory_avg"], row["memory_peak"]), (13 * 2**30, 13 * 2**30))
+        # Totals stored by the previous version are treated the same way.
+        stored = usage_log.summarize([sample(ts, [account(ts, memory=600 * 2**30)]) for ts in (0, 60, 120)])
+        del stored["version"]
+        recent = usage_log.summarize([sample(ts, [account(ts, memory=13 * 2**30)]) for ts in (120, 180)])
+        row = usage_log.report(usage_log.merge([stored, recent], 0), 0, 180)["subjects"][0]
+        self.assertEqual((row["memory_avg"], row["memory_peak"]), (13 * 2**30, 13 * 2**30))
+        self.assertEqual(row["cpu_avg"], 100)
+        latest = usage_log.hide_cached_memory(samples[0])
+        self.assertIsNone(latest["accounts"][0]["memory"])
+        latest = usage_log.hide_cached_memory(samples[-1])
+        self.assertEqual(latest["accounts"][0]["memory"], "1GiB / 2GiB")
+
+    def test_stopped_time_counts_as_zero_in_averages(self):
+        samples = [sample(ts, [account(ts, cpu=200, running=ts <= 60)]) for ts in range(0, 300, 60)]
+        row = usage_log.report(usage_log.summarize(samples), 0, 240)["subjects"][0]
+        self.assertEqual((row["seconds"], row["cpu_avg"]), (60, 50))
 
 
 class UsageStorageTests(unittest.TestCase):
@@ -209,6 +255,64 @@ class UsageStorageTests(unittest.TestCase):
             self.assertTrue(result["archive"])
             self.assertEqual(got["rx"], whole["rx"])
 
+    def test_server_traffic_includes_shared_containers(self):
+        def at(ts):
+            box = account(ts, lab="s", user="alice", rx=ts * 100)
+            box["rates"] = dict(rx=100, tx=25)
+            member = dict(account(ts, lab="s", user="alice"), scope="shared_container", network=None, memory_used=None)
+            solo = dict(account(ts, rx=ts * 8), rates=dict(rx=8, tx=2))
+            return sample(ts, [member, solo], shared=dict(s=box))
+
+        self.assertEqual(history_store.traffic(at(60)), dict(rx=108, tx=27))
+        self.assertEqual(history_store.traffic(sample(60, [account(60)])), dict(rx=None, tx=None))
+        with telemetry.database() as c:
+            for ts in range(0, 4 * 86400, 900):
+                c.executemany("INSERT INTO samples VALUES(?,?)", [(t, json.dumps(at(t))) for t in (ts, ts + 60)])
+            for _ in range(200):
+                history_store.maintain(c, 4 * 86400, telemetry.network_summary, usage_log)
+            query = lambda: history_store.query(c, 0, 4 * 86400, telemetry.network_summary, usage_log)
+            result = query()
+            self.assertTrue(result["archive"])
+            self.assertEqual({(p["rx"], p["tx"]) for p in result["history"]}, {(108, 27)})
+            # Archives written before points had the server total: use the stored totals.
+            for ts, payload in c.execute("SELECT ts, payload FROM rollups").fetchall():
+                old = json.loads(payload)
+                del old["point"]["rx"], old["point"]["tx"]
+                c.execute("UPDATE rollups SET payload=? WHERE ts=?", (json.dumps(old), ts))
+            points = query()["history"]
+            self.assertEqual({(p["rx"], p["tx"]) for p in points[1:]}, {(108, 27)})
+            self.assertIsNotNone(points[0]["rx"])
+
+    def test_sample_separates_container_and_account_memory(self):
+        box = "a" * 64
+        users = [dict(name=n, container="box", uid=uid) for n, uid in (("alice", 1001), ("bob", 1002))]
+        config = dict(labs=dict(s=dict(title="S", prefix="", storage=self.tmp.name, account_layout="shared", index=0, users=users)))
+        answers = {
+            "docker ps": box,
+            "docker inspect": json.dumps([dict(Id=box, Name="/box", State=dict(Running=True, StartedAt="one", Pid=42))]),
+            "docker stats": json.dumps(dict(Name="box", CPUPerc="150.00%", MemUsage="566.8GiB / 1.968TiB", BlockIO="0B / 0B")),
+            "docker top": "PID COMMAND\n1 sshd\n",
+            "nvidia-smi": "0, 10, 100, 1000, 40, 90",
+        }
+
+        def run(*command, timeout=None):
+            return next(v for k, v in answers.items() if k in " ".join(command))
+
+        exact = dict(memory=13 * 2**30, programs=12 * 2**30, read=1, write=2)
+        with (
+            patch.object(hotops, "cfg", return_value=config),
+            patch.object(hotops, "run", side_effect=run),
+            patch.object(telemetry, "cgroup", return_value=exact),
+            patch.object(telemetry, "network", return_value=None),
+            patch.object(telemetry.gpu_usage, "collect", return_value=dict(accounts=[])),
+            patch.object(telemetry, "member_memory", return_value=dict(alice=7 * 2**30)) as member,
+        ):
+            result = telemetry.sample()
+        member.assert_called_once_with("box", box, users, 12 * 2**30)
+        shared = result["shared_totals"]["s"]
+        self.assertEqual((shared["memory"], shared["memory_used"]), ("13GiB / 1.968TiB", 13 * 2**30))
+        self.assertEqual([(a["memory"], a["memory_used"]) for a in result["accounts"]], [(None, 7 * 2**30), (None, None)])
+
     def test_cgroup_counters(self):
         base = pathlib.Path(self.tmp.name)
         (base / "proc/42").mkdir(parents=True)
@@ -216,20 +320,61 @@ class UsageStorageTests(unittest.TestCase):
         group = base / "cg/system.slice/docker-abc.scope"
         group.mkdir(parents=True)
         (group / "memory.current").write_text("1000\n")
-        (group / "memory.stat").write_text("anon 600\ninactive_file 300\n")
+        (group / "memory.stat").write_text(
+            "anon 90\nshmem 10\ninactive_file 300\nactive_file 500\nslab_reclaimable 60\nslab_unreclaimable 5\n"
+        )
         (group / "io.stat").write_text("8:0 rbytes=10 wbytes=20 rios=1 wios=2\n8:16 rbytes=5 wbytes=0\n")
         self.assertEqual(
             telemetry.cgroup(42, base / "proc", base / "cg"),
-            dict(memory=700, read=15, write=20),
+            dict(memory=140, programs=100, read=15, write=20),
         )
         (base / "proc/42/cgroup").write_text("0::/../escape\n")
         self.assertIsNone(telemetry.cgroup(42, base / "proc", base / "cg"))
         self.assertIsNone(telemetry.cgroup(43, base / "proc", base / "cg"))
 
-    def test_member_memory_by_uid(self):
-        users = [dict(name="alice", uid=1001), dict(name="bob", uid=1002), dict(name="nouid")]
-        with patch.object(hotops, "run", return_value="UID RSS\n1001 2048\n1001 1024\n0 999\n"):
-            self.assertEqual(telemetry.member_memory("box", users), dict(alice=3072 * 1024, bob=0))
+    def test_memory_text_keeps_the_limit(self):
+        self.assertEqual(telemetry.memory_text(13.08 * 2**30, "566.8GiB / 1.968TiB"), "13.08GiB / 1.968TiB")
+        self.assertEqual(telemetry.memory_text(0, None), "0B")
+        self.assertEqual(usage_log.size(telemetry.memory_text(3 * 2**40, "x / 2TiB")), 3 * 2**40)
+
+    def members(self, processes, programs):
+        """member_memory over a fake /proc of (container, uid, anonymous MiB, shared MiB)."""
+        box = "a" * 64
+        proc = pathlib.Path(self.tmp.name) / "proc"
+        for pid, (container, uid, anon, shmem) in enumerate(processes, 100):
+            root = proc / str(pid)
+            root.mkdir(parents=True)
+            (root / "stat").write_text("%d (python) %s\n" % (pid, " ".join(["S"] + ["0"] * 18 + ["7"])))
+            (root / "status").write_text(
+                "Uid:\t%d\t%d\t%d\t%d\nVmRSS:\t9999999 kB\nRssAnon:\t%d kB\nRssFile:\t9999999 kB\nRssShmem:\t%d kB\n"
+                % (uid, uid, uid, uid, anon * 1024, shmem * 1024)
+            )
+            (root / "uid_map").write_text("0 0 4294967295\n")
+            (root / "cgroup").write_text("0::/system.slice/docker-%s.scope\n" % container)
+        users = [dict(name="alice", uid=1001), dict(name="bob", uid=1002), dict(name="idle", uid=1003), dict(name="nouid")]
+        # 99 ended between the two reads.
+        listed = "PID\n99\n" + "".join("%d\n" % p for p in range(100, 100 + len(processes)))
+        with patch.object(hotops, "run", return_value=listed) as run:
+            result = telemetry.member_memory("box", box, users, programs * 2**20, proc)
+        # Docker refuses a process list without the PID column.
+        self.assertIn("pid", run.call_args.args[-1].split(","))
+        return {k: round(v / 2**20) for k, v in result.items()}
+
+    def test_member_memory_adds_up_separate_processes(self):
+        box = "a" * 64
+        processes = [(box, 1001, 40, 0), (box, 1001, 20, 5), (box, 1002, 30, 0), (box, 0, 5, 0), ("b" * 64, 1002, 900, 0)]
+        self.assertEqual(self.members(processes, 100), dict(alice=65, bob=30, idle=0))
+
+    def test_member_memory_counts_pages_shared_by_forked_workers_once(self):
+        box = "a" * 64
+        # Eight workers still share the 30 GiB their parent loaded; the container holds 41 GiB.
+        processes = [(box, 1001, 30720, 0)] * 9 + [(box, 1002, 1024, 0)]
+        self.assertEqual(self.members(processes, 41984), dict(alice=40960, bob=1024, idle=0))
+
+    def test_member_memory_is_unknown_without_a_process_list(self):
+        refused = subprocess.CalledProcessError(1, "docker", stderr="Couldn't find PID field in ps output")
+        with patch.object(hotops, "run", side_effect=refused):
+            self.assertEqual(telemetry.member_memory("box", "a" * 64, [dict(name="alice", uid=1001)], 1), {})
 
     def test_cached_folder_sizes_and_refresh_choice(self):
         roots = {}
@@ -288,6 +433,26 @@ class UsageCsvTests(unittest.TestCase):
         self.assertTrue(lines[1].startswith("Lab A,'=cmd,개별 컨테이너,"))
         self.assertIn(",4000,1000,", lines[1])
         self.assertTrue(lines[2].startswith("Lab A,연구실 합계,연구실 합계,"))
+
+    def test_csv_leaves_unmeasured_cells_empty(self):
+        def at(ts):
+            box = account(ts, lab="s", rx=ts * 100, read=ts * 10, memory=2**30)
+            member = account(ts, lab="s", user="alice", gpu_mib=500)
+            member.update(scope="shared_container", cpu=None, memory=None, memory_used=2**20, io=None, network=None)
+            return sample(ts, [member], shared=dict(s=box))
+
+        usage = usage_log.report(usage_log.summarize([at(0), at(3600), at(3660)]), 0, 3660)
+        rows = self.web.usage_rows(usage, {}, lambda text: text)
+        box, member, lab = (dict(zip(self.web.USAGE_COLUMNS, row)) for row in rows)
+        shared = ("네트워크 받기(바이트)", "네트워크 보내기(바이트)", "디스크 읽기(바이트)", "디스크 쓰기(바이트)", "CPU 기간 평균(코어)")
+        self.assertEqual([member[c] for c in shared], [""] * 5)
+        self.assertEqual([lab[c] for c in shared], [box[c] for c in shared])
+        self.assertNotIn("", [box[c] for c in shared])
+        personal = ("GPU 점유 시간(시간)", "GPU 메모리 기간 평균(MiB)")
+        self.assertEqual([box[c] for c in personal], [""] * 2)
+        self.assertEqual([lab[c] for c in personal], [member[c] for c in personal])
+        self.assertEqual((member["GPU 점유 시간(시간)"], member["저장 공간 변화(바이트)"]), (0.02, ""))
+        self.assertNotIn("", [r["메모리 기간 평균(바이트)"] for r in (box, member, lab)])
 
 
 if __name__ == "__main__":
