@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% import '_parts.html' as parts %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/records">기록</a><span class="crumb-sep" aria-hidden="true">/</span><span>서버 알림</span>{% endblock %}
+{% block content %}
+{% include 'records_tabs.html' %}
+<form method="get" class="form-row record-filter">
+  {{parts.record_period(period)}}
+  {{parts.record_lab(labs, choices.lab)}}
+  <button>찾기</button>
+</form>
+{% if period.wrong %}<p class="notice is-bad" role="status">날짜를 다시 확인해 주세요. 우선 최근 기록을 보여 줍니다.</p>{% endif %}
+<section class="panel" aria-labelledby="records-title">
+  {{parts.record_head('서버 알림', period, found)}}
+  {% if rows %}
+  <table class="stack-phone is-brief record-table">
+    <thead><tr><th>시각</th><th>연구실</th><th>무슨 일</th><th><span class="sr-only">이어 보기</span></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="row-link">
+        <td><span class="cell-label">시각</span>{{parts.record_time(r.time)}}</td>
+        <td><span class="cell-label">연구실</span><span>{{r.title}}</span>{% if r.accounts %}, <span>{{r.accounts|join(', ')}}</span>{% endif %}</td>
+        <td class="cell-title"><span{% if r.mark %} class="state {{r.mark}}"{% endif %}>{{r.text}}</span></td>
+        <td class="cell-actions"><a href="/records?start={{r.time[:10]}}&amp;end={{r.time[:10]}}&amp;lab={{r.lab|urlencode}}">그날의 사용량</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {{parts.record_pages(found, newer, older)}}
+  {% else %}<p>이 기간에는 알림이 없습니다.</p>{% endif %}
+  <p class="note">컨테이너가 켜지고 꺼지거나 다시 시작된 때, 디스크 연결이 끊기거나 90% 넘게 찬 때를 1분마다 살펴 적습니다.</p>
+</section>
+{% endblock %}

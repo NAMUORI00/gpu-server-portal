@@ -153,8 +153,10 @@ class LatestUsageTests(unittest.TestCase):
             self.assertNotIn("processes",result["accounts"][0])
             self.assertIsNone(result["cpu_util"])
             with telemetry.database() as c:
-                c.execute("INSERT INTO samples VALUES(?,?)", (3, json.dumps({"ts":3, "cpu_count":32, "cpu_util":75, "accounts":[{"lab":"a", "user":"alice", "cpu":125}]})))
+                c.execute("INSERT INTO samples VALUES(?,?)", (3, json.dumps({"ts":3, "cpu_count":32, "cpu_util":75, "accounts":[{"lab":"a", "user":"alice", "cpu":125}], "disks":[{"lab":"a", "mounted":True}, {"lab":"b", "mounted":False}, {"lab":"c"}]})))
             self.assertEqual(telemetry.latest_lab("a")["cpu_util"],75)
+            # The start page asks for one lab and learns which disks of any lab are gone.
+            self.assertEqual(telemetry.latest_lab("a")["unmounted"],["b"])
             with self.assertRaises(ValueError):telemetry.latest_lab("unknown")
 
     def test_missing_sample_remains_unknown(self):

@@ -174,20 +174,6 @@ def snapshot():
                 temp=int(temp),
             )
         )
-    events = []
-    if (STATE / "audit.jsonl").exists():
-        with (STATE / "audit.jsonl").open("rb") as stream:
-            stream.seek(0, 2)
-            offset = max(0, stream.tell() - 262144)
-            stream.seek(offset)
-            if offset:
-                stream.readline()
-            lines = stream.read().decode("utf-8", errors="replace").splitlines()
-        for line in reversed(lines[-100:]):
-            try:
-                events.append(json.loads(line))
-            except ValueError:
-                continue
     mem = {
         l.split(":")[0]: int(l.split()[1])
         for l in pathlib.Path("/proc/meminfo").read_text().splitlines()
@@ -197,7 +183,6 @@ def snapshot():
         labs=labs,
         gpus=gpus,
         engine_containers=__import__("docker_console").inventory(objects, c, gpus),
-        events=events,
         host_storage=_host_storage_info(c, labs),
         load=os.getloadavg()[0],
         memory_used_gib=round((mem["MemTotal"] - mem["MemAvailable"]) / 1048576, 1),
@@ -346,10 +331,18 @@ def process_request(req):
                 result = __import__("docker_console").detail(req["cid"], snapshot())
             elif req.get("action") == "docker_logs":
                 result = __import__("docker_console").logs(req["cid"])
+            elif req.get("action") == "records":
+                result = __import__("activity_view").search(req, STATE, config()["labs"])
             elif req.get("action") == "telemetry":
-                result = __import__("telemetry").latest_lab(req["usage_lab"]) if req.get("usage_lab") else __import__("telemetry").read(
-                    req.get("hours", 2), req.get("start"), req.get("end")
-                )
+                telemetry = __import__("telemetry")
+                if req.get("usage_lab"):
+                    result = telemetry.latest_lab(req["usage_lab"])
+                elif req.get("trend"):
+                    result = telemetry.trend(req["trend"])
+                elif req.get("alerts"):
+                    result = telemetry.alerts(req["alerts"])
+                else:
+                    result = telemetry.read(req.get("hours", 2), req.get("start"), req.get("end"))
                 if not req.get("usage_lab") and not result.get("historical") and result.get("latest"):
                     try:
                         live = {g["index"]: g for g in snapshot()["gpus"]}
@@ -422,6 +415,7 @@ def process_request(req):
             "docker_logs",
             "catalog",
             "provision_sources",
+            "records",
             "telemetry",
             "storage_usage",
             "files",
@@ -435,6 +429,7 @@ def process_request(req):
             "docker_logs",
             "catalog",
             "provision_sources",
+            "records",
             "telemetry",
             "storage_usage",
             "files",

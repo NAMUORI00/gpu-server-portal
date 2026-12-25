@@ -124,6 +124,34 @@ window.orviaSyncLangLinks = () => {
   });
 };
 
+/* A line that leads somewhere can be pressed anywhere, not only on its name. Marking text presses nothing. */
+document.addEventListener("click", (event) => {
+  const row = event.target.closest?.("tr.row-link");
+  if (row && !event.target.closest("a, button") && !String(getSelection())) row.querySelector("a, button").click();
+});
+
+/* The address of a filtered list names only what was chosen. */
+document.querySelector('.record-filter[method="get"]')?.addEventListener("formdata", ({ formData }) => {
+  const dated = formData.get("days") === "custom";
+  for (const [name, value] of [...formData]) if (!value || (!dated && ["start", "end"].includes(name))) formData.delete(name);
+});
+
+/* Work that is still going on in the list of records: follow it, and show the list again once it has ended. */
+(() => {
+  const running = [...document.querySelectorAll("[data-job]")];
+  if (!running.length) return;
+  setInterval(async () => {
+    const res = !document.hidden && (await fetch("/api/catalog").catch(() => null));
+    if (!res || !res.ok) return;
+    const { jobs } = await res.json();
+    for (const row of running) {
+      const job = jobs.find((j) => j.id === row.dataset.job);
+      if (job && !["queued", "running"].includes(job.state)) return location.reload();
+      if (job) row.querySelector("[data-job-message]").textContent = tr(job.message);
+    }
+  }, 5000);
+})();
+
 const helpBanner = document.getElementById("help-banner");
 const helpToggle = document.querySelector("[data-help-toggle]");
 if (helpBanner && helpToggle) {

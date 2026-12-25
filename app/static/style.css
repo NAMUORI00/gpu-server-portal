@@ -281,6 +281,7 @@ select:disabled {
   border-radius: 0;
   background: none;
   color: var(--accent-text);
+  justify-content: flex-start;
   text-align: left;
 }
 a.link-button {
@@ -347,7 +348,7 @@ input[type="range"] {
   border: 0;
   background: none;
 }
-form > button:not(.link-button):last-child {
+form:where(:not(.form-row)) > button:not(.link-button):last-child {
   margin-top: 16px;
 }
 .form-row {
@@ -360,9 +361,6 @@ form > button:not(.link-button):last-child {
   flex: 1 1 200px;
 }
 .form-row > div > label {
-  margin-top: 0;
-}
-.form-row > button:last-child {
   margin-top: 0;
 }
 .form-row > .note {
@@ -406,13 +404,6 @@ form > button:not(.link-button):last-child {
   width: 320px;
   max-width: 100%;
   margin: 0;
-}
-.field-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  white-space: nowrap;
 }
 .choice {
   display: flex;
@@ -576,6 +567,14 @@ form > button:not(.link-button):last-child {
   justify-content: space-between;
   gap: 8px 16px;
   margin-bottom: 8px;
+}
+/* In a window the way out stays in its corner, however long the name is. */
+dialog > .panel-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+dialog > .panel-head > button {
+  flex: none;
 }
 .panel-head h2,
 .panel-head h3,
@@ -840,11 +839,14 @@ tbody th,
   margin-left: 16px;
 }
 tr.is-selected > *,
-tr.group-row > * {
+.row-link:hover > * {
   background: var(--surface-2);
 }
-tr.is-selected > :first-child,
-tr.group-row > :first-child {
+/* The whole line does what its name does (console.js). */
+.row-link {
+  cursor: pointer;
+}
+tr.is-selected > :first-child {
   padding-left: 12px;
 }
 .compare th:first-child {
@@ -1104,8 +1106,7 @@ dialog form > .form-actions:last-child {
   display: grid;
   gap: 4px;
 }
-.nav a,
-.nav summary {
+.nav a {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1115,8 +1116,7 @@ dialog form > .form-actions:last-child {
   color: var(--text);
   font-weight: 500;
 }
-.nav a:hover,
-.nav summary:hover {
+.nav a:hover {
   background: var(--surface-2);
   text-decoration: none;
 }
@@ -1129,14 +1129,6 @@ dialog form > .form-actions:last-child {
   flex: none;
   width: 20px;
   height: 20px;
-}
-.nav summary::before {
-  order: 1;
-  margin: 0 4px 0 auto;
-}
-.advanced-menu > a {
-  margin-top: 4px;
-  padding-left: 36px;
 }
 .shell {
   display: flex;
@@ -1301,23 +1293,13 @@ footer {
   .nav {
     display: contents;
   }
-  .nav a,
-  .nav summary {
+  .nav a {
     justify-content: center;
     min-width: 44px;
     min-height: 44px;
   }
   .nav svg {
     display: none;
-  }
-  .advanced-menu[open] {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .advanced-menu > a {
-    display: inline-flex;
-    margin: 0;
-    padding: 4px 8px;
   }
   .shell {
     margin: 0;
@@ -1363,7 +1345,8 @@ footer {
   .form-row > div {
     flex-basis: 100%;
   }
-  .panel-head > a {
+  .panel-head > a,
+  .notice > a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -1436,13 +1419,11 @@ footer {
   .stack-phone.is-brief .cell-label {
     display: none;
   }
-  .stack-phone tr.is-selected,
-  .stack-phone tr.group-row {
+  .stack-phone tr.is-selected {
     padding-inline: 12px;
     background: var(--surface-2);
   }
-  .stack-phone tr.is-selected > *,
-  .stack-phone tr.group-row > * {
+  .stack-phone tr.is-selected > * {
     padding-left: 0;
     background: none;
   }

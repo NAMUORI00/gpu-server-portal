@@ -1,24 +1,18 @@
-/* 사용 기록: what the server, each lab and each account used over the chosen period. */
+/* 기록 > 사용량: which account used how much over a period, the biggest first.
+   A line opens how that account or lab went over the same period. */
 (async () => {
-  const messages = await fetch("/api/translations").then((r) => r.json()),
+  const messages = await window.orviaTrReady,
     t = (s) => messages[s] || s,
     U = window.OrviaUnits,
     P = window.OrviaParts,
     V = window.OrviaViz,
     G = window.OrviaGpuUsage;
-  await (window.orviaTrReady || Promise.resolve());
 
   const el = (id) => document.getElementById(id);
   const node = (tag, text, cls) => {
     const n = document.createElement(tag);
     n.textContent = text ?? "";
     if (cls) n.className = cls;
-    return n;
-  };
-  const button = (text, use, cls) => {
-    const n = node("button", text, cls);
-    n.type = "button";
-    n.onclick = use;
     return n;
   };
   // One cell of a table that turns into one block per row on a phone; the label shows only there.
@@ -29,7 +23,7 @@
     row.append(td);
     return td;
   };
-  const withBar = (text, pct, label, full = true) => {
+  const withBar = (text, pct, label, full = false) => {
     const box = node("span", "", "with-bar");
     box.append(node("span", text), P.bar(pct ?? 0, label, full));
     return box;
@@ -43,10 +37,16 @@
     }
     return list;
   };
+  const link = (text, href) => {
+    const a = node("a", t(text), "button");
+    a.href = href;
+    return a;
+  };
 
   const english = () => document.documentElement.lang === "en",
-    when = (ts) => U.when(ts * 1000);
-  const measured = (time) => t("{time}에 잰 값").replace("{time}", time);
+    when = (ts) => U.when(ts * 1000),
+    measured = (text = "{time}에 잰 값") =>
+      t(text).replace("{time}", data.historical ? when(data.latest.ts) : U.clock(data.latest.ts * 1000));
   const duration = (s) =>
     s == null
       ? t("재지 못함")
@@ -54,608 +54,520 @@
         ? Math.round(s / 60) + (english() ? " min" : "분")
         : (s / 3600).toFixed(1).replace(".0", "") + (english() ? " h" : "시간");
   const plus = (a, b) => (a == null || b == null ? null : a + b);
+  const over = (value, by) => (value == null ? null : value / by);
   const sum = (values) => (values.length && values.every((v) => Number.isFinite(v)) ? values.reduce((a, b) => a + b, 0) : null);
   const ratio = (used, whole) => (used == null || !(whole > 0) ? null : (100 * used) / whole);
-  const flow = (received, sent, write, between = ", ") =>
-    received == null || sent == null ? t("재지 못함") : t("받음") + " " + write(received) + between + t("보냄") + " " + write(sent);
+  const flow = (received, sent, write) =>
+    received == null || sent == null ? t("재지 못함") : t("받음") + " " + write(received) + ", " + t("보냄") + " " + write(sent);
   const disk = (read, written, write) =>
     read == null || written == null ? t("재지 못함") : t("읽음") + " " + write(read) + ", " + t("씀") + " " + write(written);
-  const memoryOf = (a) => a.memory_used ?? U.dockerBytes(a.memory)[0];
+  const mean = (value, write) => (value == null ? t("재지 못함") : t("평균") + " " + write(value));
+  const change = (bytes) =>
+    bytes ? ", " + t(bytes > 0 ? "기간 중 {size} 늘어남" : "기간 중 {size} 줄어듦").replace("{size}", U.diskBytes(Math.abs(bytes))) : "";
 
-  let data,
-    timer,
-    selectedLab = null,
-    detail = null;
-  const stale = () => !data.historical && Date.now() / 1000 - data.latest.ts > 180;
-  const titleOf = (lab) => data.latest.disks.find((d) => d.lab === lab)?.title || lab;
-  const sharedLab = (lab) =>
-    Boolean(data.latest.shared_totals?.[lab]) || data.latest.accounts.some((a) => a.lab === lab && a.scope === "shared_container");
-  // A lab on one shared container has one figure for the whole container; the others add up their accounts.
-  const sources = (lab) => {
-    if (!sharedLab(lab)) return data.latest.accounts.filter((a) => a.lab === lab);
-    const shared = data.latest.shared_totals?.[lab];
-    return shared ? [shared] : [];
+  /* What can be looked at. `members`: it can be told apart inside a container that a lab shares.
+     value: what the lines are ranked by, text: how it reads, peak: when it was highest and how high,
+     point and write: the line over time. */
+  const cores = (pct) => U.cores(over(pct, 100)),
+    HIGHEST = "가장 많았던 때",
+    FASTEST = "가장 빨랐던 때";
+  const ITEMS = {
+    gpu: {
+      name: "GPU",
+      members: true,
+      value: (r) => r.gpu_busy,
+      text: (r) => duration(r.gpu_busy),
+      top: "GPU 메모리를 가장 많이 쓴 때",
+      peak: (r) => [r.gpu_peak_ts, U.memoryMib(r.gpu_peak)],
+      line: "GPU 메모리",
+      about: "그래프는 GPU 메모리를 쓴 양입니다.",
+      point: (p) => over(p.gpu, 1024),
+      write: U.memory,
+      note: "GPU 메모리를 잡고 있던 시간입니다. 계산을 쉬고 있던 시간도 들어갑니다.",
+    },
+    storage: {
+      name: "저장 공간",
+      members: true,
+      value: (r) => r.storage_last,
+      text: (r) => U.diskBytes(r.storage_last) + change(r.storage_change),
+      top: "잰 때",
+      peak: (r) => [r.storage_last_ts],
+      point: (p) => over(p.storage, 1e9),
+      write: U.disk,
+      note: "몇 시간마다 잰 폴더 크기입니다.",
+    },
+    memory: {
+      name: "메모리",
+      members: true,
+      value: (r) => r.memory_avg,
+      text: (r) => mean(r.memory_avg, U.memoryBytes),
+      top: HIGHEST,
+      peak: (r) => [r.memory_peak_ts, U.memoryBytes(r.memory_peak)],
+      point: (p) => over(p.memory, U.GIB),
+      write: U.memory,
+      note: "프로그램이 실제로 쓴 양의 평균입니다.",
+    },
+    cpu: {
+      name: "CPU",
+      value: (r) => r.cpu_avg,
+      text: (r) => mean(r.cpu_avg, cores),
+      top: HIGHEST,
+      peak: (r) => [r.cpu_peak_ts, cores(r.cpu_peak)],
+      point: (p) => over(p.cpu, 100),
+      write: U.cores,
+      note: "쓴 코어 수의 평균입니다. 스레드 하나를 1코어로 셉니다.",
+    },
+    network: {
+      name: "네트워크",
+      value: (r) => plus(r.rx, r.tx),
+      text: (r) => flow(r.rx, r.tx, U.transfer),
+      top: FASTEST,
+      peak: (r) => [r.network_peak_ts, U.rate(r.network_peak)],
+      point: (p) => p.network,
+      write: U.rate,
+      note: "컨테이너가 받고 보낸 양입니다.",
+    },
+    disk: {
+      name: "디스크 읽기와 쓰기",
+      value: (r) => plus(r.read, r.write),
+      text: (r) => disk(r.read, r.write, U.transfer),
+      top: FASTEST,
+      peak: (r) => [r.io_peak_ts, U.rate(r.io_peak)],
+      point: (p) => p.io,
+      write: U.rate,
+      note: "컨테이너가 디스크에서 읽고 쓴 양입니다.",
+    },
   };
-  const SHARED = "컨테이너 하나를 함께 쓰므로 CPU와 네트워크는 연구실 합계만 잴 수 있습니다.";
+  // A lab's own disk is measured directly, so it is not the sum of its folders.
+  const inLab = (l) => ({ ...l, storage_last: l.used_last, storage_last_ts: l.used_last_ts });
 
-  /* What needs a look, one line each, leading to the page where it is settled. */
-  function issues() {
-    const d = data.latest,
-      list = [],
-      off = d.accounts.filter((a) => !a.running);
-    for (const lab of new Set(off.map((a) => a.lab))) {
-      const names = off.filter((a) => a.lab === lab).map((a) => a.user);
-      list.push([titleOf(lab) + (sharedLab(lab) ? "" : " " + names.join(", ")) + ": " + t("컨테이너가 꺼져 있습니다."), "/containers/" + encodeURIComponent(lab)]);
-    }
-    for (const s of d.disks) {
-      if (!s.mounted) list.push([s.title + ": " + t("디스크 연결이 끊겼습니다."), "/labs/" + encodeURIComponent(s.lab) + "/storage"]);
-      else if (s.capacity && s.used / s.capacity >= 0.9)
-        list.push([s.title + ": " + t("디스크가 90% 넘게 찼습니다."), "/labs/" + encodeURIComponent(s.lab) + "/storage"]);
-    }
-    for (const g of d.gpus) if (g.temperature >= 85) list.push(["GPU " + g.index + ": " + t("온도가 높습니다.") + " " + g.temperature + " °C", null]);
-    return list;
+  /* The choices, kept in the address so that a page can be sent to somebody or opened again. */
+  const asked = new URLSearchParams(location.search),
+    range = el("monitor-window"),
+    dates = [el("history-start"), el("history-end")],
+    now = new Date(),
+    today = new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  let data,
+    query,
+    late = false,
+    timer,
+    metric = Object.hasOwn(ITEMS, asked.get("metric")) ? asked.get("metric") : "gpu",
+    lab = asked.get("lab") || "",
+    opened = null;
+  dates.forEach((box, i) => {
+    box.max = today;
+    box.value = asked.get(["start", "end"][i]) || today;
+  });
+  if (asked.has("start") && asked.has("end")) range.value = "custom";
+  else if (["24", "2"].includes(asked.get("hours"))) range.value = asked.get("hours");
+  function remember() {
+    const kept = new URLSearchParams();
+    if (range.value === "custom") {
+      kept.set("start", dates[0].value);
+      kept.set("end", dates[1].value);
+    } else if (range.value !== "168") kept.set("hours", range.value);
+    if (metric !== "gpu") kept.set("metric", metric);
+    if (lab) kept.set("lab", lab);
+    history.replaceState(null, "", location.pathname + (String(kept) && "?" + kept) + location.hash);
+    window.orviaSyncLangLinks?.();
   }
 
-  function renderState() {
-    const d = data.latest,
-      found = issues(),
-      [kind, text] = data.historical
-        ? ["is-idle", t("지난 기록")]
-        : stale()
-          ? ["is-warn", t("새 값이 오지 않음")]
-          : found.length
-            ? ["is-warn", t("확인할 일") + " " + found.length]
-            : ["is-ok", t("모두 실행 중")];
-    el("monitor-health").className = "state " + kind;
-    el("monitor-health").textContent = text;
-    el("monitor-time").textContent = measured(data.historical ? when(d.ts) : U.clock(d.ts * 1000));
-    el("history-summary").textContent = t(data.archive ? "오래된 부분은 15분마다 줄인 요약입니다." : "1분마다 잰 값입니다.");
-    showError(stale() ? t("3분 넘게 새 값이 오지 않았습니다. 마지막 값을 보여 줍니다.") : "");
-    el("monitor-issues").hidden = !found.length;
-    el("monitor-issues").replaceChildren(
-      ...found.map(([text, href]) => {
-        const li = node("li"),
-          line = node(href ? "a" : "span", text);
-        if (href) line.href = href;
-        li.append(line);
-        return li;
-      }),
-    );
-  }
+  const titleOf = (id) => data.latest.disks.find((d) => d.lab === id)?.title || id;
+  const accountsOf = (item) => data.usage.subjects.filter((r) => r.scope === "account" || (item.members && r.scope === "shared_member"));
+  const periodText = () => when(data.usage.from_ts) + " ~ " + when(data.usage.to_ts);
   function showError(text) {
     el("monitor-error").textContent = text;
     el("monitor-error").hidden = !text;
   }
 
-  function renderTrends() {
-    const d = data.latest,
-      h = data.history,
-      gib = (bytes) => (bytes == null ? null : bytes / U.GIB),
-      gpu = sum(d.gpus.map((g) => g.util)),
-      // Older archived points only have the network per account.
-      side = (p, key) => p[key] ?? sum(p.accounts.map((a) => a[key]).filter((v) => v != null)),
-      network = h.map((p) => ({ ts: p.ts, value: plus(side(p, "rx"), side(p, "tx")) })),
-      now = network.filter((p) => p.value != null).pop();
-    const trends = [
-      ["GPU 평균 사용률", U.percent(gpu == null ? null : gpu / d.gpus.length),
-        t("GPU 메모리") + " " + U.memoryPair(sum(d.gpus.map((g) => g.used / 1024)), sum(d.gpus.map((g) => g.total / 1024))),
-        h.map((p) => ({ ts: p.ts, value: p.gpu })), U.percent, 100],
-      ["CPU 사용률", U.percent(d.cpu_util), U.coresPair(d.cpu_util == null ? null : (d.cpu_util * d.cpu_count) / 100, d.cpu_count),
-        h.map((p) => ({ ts: p.ts, value: p.cpu_util })), U.percent, 100],
-      ["메모리", U.percent(ratio(d.memory_used, d.memory_total)), U.memoryPair(gib(d.memory_used), gib(d.memory_total)),
-        h.map((p) => ({ ts: p.ts, value: gib(p.memory) })), U.memory, gib(d.memory_total)],
-      ["네트워크", U.rate(now?.value), t("모든 컨테이너가 받고 보낸 양을 더한 값"), network, U.rate, null],
-    ];
-    el("monitor-overview").replaceChildren(
-      ...trends.map(([name, value, note, points, format, max]) => {
-        const box = node("div", "", "trend"),
-          head = node("div", "", "panel-head");
-        head.append(node("h3", t(name)), node("strong", value, "figure"));
-        box.append(head, node("p", note, "note"));
-        V.chart(box, points, { label: t(name), format, max });
-        return box;
-      }),
-    );
+  let offered = "";
+  function renderLabChoice() {
+    const ids = [...new Set([...data.latest.disks, ...data.usage.labs].map((l) => l.lab))];
+    if (!ids.includes(lab)) lab = "";
+    if (offered !== ids.join()) {
+      offered = ids.join();
+      el("usage-lab").replaceChildren(
+        ...["", ...ids].map((id) => {
+          const choice = node("option", id ? titleOf(id) : t("모든 연구실"));
+          choice.value = id;
+          return choice;
+        }),
+      );
+    }
+    el("usage-lab").value = lab;
   }
 
-  function renderLabs() {
-    const d = data.latest;
-    if (!d.disks.some((s) => s.lab === selectedLab)) selectedLab = null;
-    el("monitor-labs").replaceChildren(
-      ...d.disks.map((s) => {
-        const row = node("tr", "", s.lab === selectedLab ? "is-selected" : ""),
-          who = sources(s.lab),
-          gpus = d.gpus.filter((g) => (s.gpu_indices || []).includes(g.index)),
-          load = sum(gpus.map((g) => g.util)),
-          gpuPct = load == null ? null : load / gpus.length,
-          cores = sum(who.map((a) => (!a.running ? 0 : a.cpu == null ? null : a.cpu / 100))),
-          memory = sum(who.map((a) => (a.running ? U.dockerBytes(a.memory)[0] : 0))),
-          name = button(s.title, () => select(s.lab), "link-button");
-        name.setAttribute("aria-pressed", String(s.lab === selectedLab));
-        cell(row, "", name, node("span", " " + (s.gpu_indices?.length ? "GPU " + s.gpu_indices.join(", ") : t("배정된 GPU 없음")), "note"));
-        cell(row, "GPU 사용률", gpus.length ? withBar(U.percent(gpuPct), gpuPct, "GPU 사용률", false) : node("span", t("배정된 GPU 없음")));
-        cell(row, "CPU", withBar(U.coresPair(cores, d.cpu_count), ratio(cores, d.cpu_count), "CPU"));
-        cell(row, "메모리", withBar(U.memoryPair(memory == null ? null : memory / U.GIB, d.memory_total / U.GIB), ratio(memory, d.memory_total), "메모리"));
-        cell(row, "디스크", s.mounted === false
-          ? P.state("is-bad", "연결 끊김")
-          : withBar(U.diskPair(s.used == null ? null : s.used / 1e9, s.capacity == null ? null : s.capacity / 1e9), ratio(s.used, s.capacity), "디스크"));
-        cell(row, "네트워크", node("span", flow(sum(who.map((a) => (a.running ? a.rates?.rx : 0))), sum(who.map((a) => (a.running ? a.rates?.tx : 0))), U.rate, "\n"), "lines"));
+  // The name is the button; console.js lets the whole line be pressed.
+  const line = (text, id, user) => {
+    const row = node("tr", "", "row-link"),
+      name = node("button", text, "link-button");
+    name.type = "button";
+    name.dataset.key = id + "/" + (user || "");
+    name.onclick = () => open(id, user);
+    cell(row, "", name);
+    return row;
+  };
+  function renderUsage() {
+    const item = ITEMS[metric],
+      { subjects, complete, labs: all } = data.usage,
+      labs = all.filter((l) => !lab || l.lab === lab),
+      rows = accountsOf(item).filter((r) => !lab || r.lab === lab),
+      most = Math.max(...rows.map(item.value)),
+      name = (r) => r.user + (rows.some((o) => o !== r && o.user === r.user) ? " (" + titleOf(r.lab) + ")" : "");
+    // Older days have the figures of the whole server, but none of single accounts.
+    el("usage-none").hidden = all.length > 0;
+    for (const id of ["usage-items", "usage-csv", "usage-coverage", "usage-by-lab"]) el(id).hidden = !all.length;
+    if (!all.length) el("server-trend").open = true;
+    el("usage-body").querySelectorAll("[data-metric]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.metric === metric)));
+    el("usage-csv").href = "/api/telemetry/usage.csv?" + query;
+    el("usage-coverage").textContent = [
+      periodText() + ".",
+      t(item.note),
+      complete ? "" : t("이 기간의 앞부분은 계정별 기록을 시작하기 전이라 빠져 있습니다."),
+    ].join(" ");
+    el("usage-reason").hidden = item.members || !subjects.some((r) => r.scope === "shared_member" && (!lab || r.lab === lab));
+
+    el("usage-table").hidden = !rows.length;
+    el("usage-top").textContent = t(item.top);
+    const lines = rows
+      .filter((r) => item.value(r) > 0)
+      .sort((a, b) => item.value(b) - item.value(a))
+      .map((r) => {
+        const row = line(r.user, r.lab, r.user),
+          [ts, peak] = item.peak(r);
+        cell(row, "연구실", node("span", titleOf(r.lab)));
+        cell(row, "사용량", withBar(item.text(r), ratio(item.value(r), most), "사용량"));
+        cell(row, item.top, node("span", ts ? [peak, when(ts)].filter(Boolean).join(", ") : t("재지 못함")));
+        return row;
+      });
+    for (const [label, group] of [
+      ["쓰지 않음", rows.filter((r) => item.value(r) === 0)],
+      ["재지 못함", rows.filter((r) => item.value(r) == null)],
+    ]) {
+      if (!group.length) continue;
+      const row = node("tr"),
+        names = node("td", t(label) + ": " + group.map(name).join(", "), "note");
+      names.colSpan = 4;
+      row.append(names);
+      lines.push(row);
+    }
+    el("usage-rows").replaceChildren(...lines);
+
+    const totals = labs.map(inLab).sort((a, b) => (item.value(b) ?? -1) - (item.value(a) ?? -1)),
+      top = Math.max(...totals.map(item.value));
+    el("usage-labs-note").hidden = metric !== "gpu";
+    el("usage-labs").replaceChildren(
+      ...totals.map((l) => {
+        const row = line(titleOf(l.lab), l.lab),
+          gpus = data.latest.disks.find((d) => d.lab === l.lab)?.gpu_indices || [],
+          value = item.value(l),
+          stored = metric === "storage" && value != null;
+        cell(row, "GPU 배정", node("span", gpus.length ? "GPU " + gpus.join(", ") : t("배정된 GPU 없음")));
+        cell(
+          row,
+          "사용량",
+          stored
+            ? withBar(U.diskPair(over(value, 1e9), over(l.capacity, 1e9)) + change(l.storage_change), ratio(value, l.capacity), "사용량", true)
+            : value
+              ? withBar(item.text(l), ratio(value, top), "사용량")
+              : node("span", t(value === 0 ? "쓰지 않음" : "재지 못함")),
+        );
         return row;
       }),
     );
   }
-  function select(lab) {
-    const back = P.place(document.body);
-    selectedLab = lab;
-    renderLabs();
-    renderAccounts();
-    back();
-    el("lab-users-panel").scrollIntoView?.({ block: "nearest" });
-  }
 
-  function renderAccounts() {
-    const panel = el("lab-users-panel"),
-      d = data.latest;
-    panel.hidden = !selectedLab;
-    el("selected-gpu-unassigned").replaceChildren();
-    if (!selectedLab) return;
-    const shared = sharedLab(selectedLab),
-      head = node("tr");
-    el("lab-users-title").textContent = titleOf(selectedLab);
-    el("lab-users-note").textContent = t(shared ? SHARED : "계정별 값은 그 계정의 컨테이너가 쓰는 양입니다.");
-    for (const label of shared ? ["계정", "GPU", "메모리"] : ["계정", "GPU", "CPU", "메모리"]) head.append(node("th", t(label)));
-    el("monitor-users-head").replaceChildren(head);
-    el("monitor-users").replaceChildren(
-      ...d.accounts
-        .filter((a) => a.lab === selectedLab)
-        .map((a) => {
-          const row = node("tr");
-          cell(row, "", button(a.user, () => open("account", a.lab + "/" + a.user), "link-button"));
-          if (!a.running) {
-            cell(row, "상태", P.state("is-warn", "꺼져 있음")).colSpan = shared ? 2 : 3;
-            return row;
-          }
-          const gpus = node("span", "", "lines");
-          if (stale() || !Array.isArray(a.gpu_usage)) gpus.append(node("span", t("재지 못함")));
-          else if (!a.gpu_usage.length) gpus.append(node("span", t("배정된 GPU 없음")));
-          else gpus.append(...a.gpu_usage.map((g) => node("span", "GPU " + g.index + ": " + G.describe(g, t))));
-          cell(row, "GPU", gpus);
-          if (!shared) cell(row, "CPU", node("span", U.cores(a.cpu == null ? null : a.cpu / 100)));
-          cell(row, "메모리", node("span", U.memoryBytes(memoryOf(a))));
-          return row;
-        }),
+  /* One item over the period: its name, one figure, a word about it and the line. */
+  function drawLine(name, figure, note, points, { label = name, write, ...more }) {
+    const box = node("div", "", "trend");
+    box.append(node("h3", t(name)), node("strong", figure, "figure"), node("p", note, "note"));
+    V.chart(box, points, { label: t(label), format: write, ...more });
+    return box;
+  }
+  function renderServer() {
+    const d = data.latest,
+      gib = (bytes) => over(bytes, U.GIB),
+      gpu = sum(d.gpus.map((g) => g.util)),
+      series = (value) => data.history.map((p) => ({ ts: p.ts, value: value(p) })),
+      // Older archived points only have the network per account.
+      side = (p, key) => p[key] ?? sum(p.accounts.map((a) => a[key]).filter((v) => v != null)),
+      network = series((p) => plus(side(p, "rx"), side(p, "tx")));
+    el("overview-time").textContent = measured("큰 숫자는 {time}에 잰 값입니다.");
+    el("monitor-overview").replaceChildren(
+      drawLine("GPU 평균 사용률", U.percent(over(gpu, d.gpus.length)),
+        t("GPU 메모리") + " " + U.memoryPair(sum(d.gpus.map((g) => g.used / 1024)), sum(d.gpus.map((g) => g.total / 1024))),
+        series((p) => p.gpu), { write: U.percent, max: 100 }),
+      drawLine("CPU 사용률", U.percent(d.cpu_util), U.coresPair(d.cpu_util == null ? null : (d.cpu_util * d.cpu_count) / 100, d.cpu_count),
+        series((p) => p.cpu_util), { write: U.percent, max: 100 }),
+      drawLine("메모리", U.percent(ratio(d.memory_used, d.memory_total)), U.memoryPair(gib(d.memory_used), gib(d.memory_total)),
+        series((p) => gib(p.memory)), { write: U.memory, max: gib(d.memory_total) }),
+      drawLine("네트워크", U.rate(network.filter((p) => p.value != null).pop()?.value), t("모든 컨테이너가 받고 보낸 양을 더한 값"), network, { write: U.rate }),
     );
-    renderNetwork();
-    G.renderUnassigned(el("selected-gpu-unassigned"), d.gpu_attribution, { translate: t, stale: stale(), lab: selectedLab });
   }
-
-  function renderNetwork() {
-    const target = el("network-ranking");
-    if (sharedLab(selectedLab)) {
-      const rates = data.latest.shared_totals?.[selectedLab]?.rates;
-      target.replaceChildren(node("p", t("연구실 합계") + ": " + flow(rates?.rx, rates?.tx, U.rate)));
-      return;
-    }
-    const rows = (data.network_usage || []).filter((a) => a.lab === selectedLab),
-      most = Math.max(1, ...rows.map((a) => a.rx + a.tx)),
-      table = node("table", "", "stack-phone"),
-      body = node("tbody");
-    rows.forEach((a) => {
-      const row = node("tr");
-      cell(row, "", button(a.user, () => open("network", a.lab + "/" + a.user), "link-button"));
-      cell(row, "고른 기간", a.seconds ? withBar(flow(a.rx, a.tx, U.transfer), (100 * (a.rx + a.tx)) / most, "네트워크", false) : node("span", t("재지 못함")));
-      body.append(row);
-    });
-    table.append(body);
-    target.replaceChildren(rows.length ? table : node("p", t("이 기간에는 잰 값이 없습니다.")));
-  }
-
-  /* Totals of the chosen period for each account (usage_log.py), the biggest first. */
-  let usageMetric = "network",
-    usageQuery = "hours=2";
-  const OWN = "account",
-    MEMBER = "shared_member",
-    WHOLE = "shared_container";
-  const mib = U.memoryMib,
-    core = (pct) => U.cores(pct == null ? null : pct / 100),
-    stored = U.diskBytes,
-    average = (value, most) => t("평균") + " " + value + ", " + t("최고") + " " + most,
-    change = (bytes) => (bytes ? ", " + t(bytes > 0 ? "기간 중 {size} 늘어남" : "기간 중 {size} 줄어듦").replace("{size}", stored(Math.abs(bytes))) : "");
-  const USAGE = {
-    network: {
-      scopes: [OWN, WHOLE],
-      value: (r) => plus(r.rx, r.tx),
-      text: (r) => flow(r.rx, r.tx, U.transfer),
-      peak: (r) => [r.network_peak_ts, U.rate(r.network_peak)],
-      lab: (l) => flow(l.rx, l.tx, U.transfer),
-    },
-    gpu: {
-      scopes: [OWN, MEMBER],
-      value: (r) => r.gpu_busy,
-      text: (r) => duration(r.gpu_busy) + ", " + t("GPU 메모리 최고") + " " + mib(r.gpu_peak),
-      peak: (r) => [r.gpu_peak_ts, mib(r.gpu_peak)],
-      lab: (l) => duration(l.gpu_busy),
-    },
-    memory: {
-      scopes: [OWN, WHOLE, MEMBER],
-      value: (r) => r.memory_avg,
-      text: (r) => average(U.memoryBytes(r.memory_avg), U.memoryBytes(r.memory_peak)),
-      peak: (r) => [r.memory_peak_ts, U.memoryBytes(r.memory_peak)],
-      lab: (l) => t("평균") + " " + U.memoryBytes(l.memory_avg),
-    },
-    disk: {
-      scopes: [OWN, WHOLE],
-      value: (r) => plus(r.read, r.write),
-      text: (r) => disk(r.read, r.write, U.transfer),
-      peak: (r) => [r.io_peak_ts, U.rate(r.io_peak)],
-      lab: (l) => disk(l.read, l.write, U.transfer),
-    },
-    storage: {
-      scopes: [OWN, MEMBER],
-      value: (r) => r.storage_last,
-      text: (r) => stored(r.storage_last) + change(r.storage_change),
-      peak: (r) => [r.storage_last_ts, null],
-      lab: (l) => stored(l.used_last) + change(l.storage_change),
-      labValue: (l) => l.used_last,
-    },
-    cpu: {
-      scopes: [OWN, WHOLE],
-      value: (r) => r.cpu_avg,
-      text: (r) => average(core(r.cpu_avg), core(r.cpu_peak)),
-      peak: (r) => [r.cpu_peak_ts, core(r.cpu_peak)],
-      lab: (l) => t("평균") + " " + core(l.cpu_avg),
-    },
-  };
-  const NOTES = {
-    network: ["컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다."],
-    disk: ["컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다."],
-    cpu: ["컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다."],
-    gpu: ["GPU 메모리를 잡고 있던 시간입니다. 계산을 쉬고 있던 시간도 들어갑니다."],
-    memory: ["프로그램이 실제로 쓰는 양입니다. 필요하면 바로 비워지는 파일 캐시는 빼고, 여러 프로그램이 함께 쓰는 부분은 한 번만 셉니다.", "이 기준으로 기록한 시간만 평균에 넣습니다."],
-    storage: ["몇 시간마다 잰 폴더 크기입니다. 늘거나 준 양은 이 기간에 두 번 이상 잰 계정에만 나옵니다."],
-  };
-  function renderUsage() {
-    const usage = data?.usage,
-      panel = el("usage-panel");
-    panel.hidden = !usage;
-    el("usage-csv").href = "/api/telemetry/usage.csv?" + usageQuery;
-    if (!usage) return;
-    panel.querySelectorAll("[data-metric]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.metric === usageMetric)));
-    const m = USAGE[usageMetric],
-      labValue = m.labValue || m.value,
-      rows = usage.subjects.filter((r) => m.scopes.includes(r.scope)),
-      most = Math.max(1, ...rows.map((r) => m.value(r) || 0)),
-      nameOf = (r) => (r.scope === WHOLE ? t("컨테이너 전체") : r.user),
-      lines = [];
-    [...usage.labs]
-      .sort((a, b) => (labValue(b) || 0) - (labValue(a) || 0))
-      .forEach((l) => {
-        // The shared container's own row first; the rows of its accounts break it down.
-        const mine = rows
-          .filter((r) => r.lab === l.lab)
-          .sort((a, b) => (b.scope === WHOLE) - (a.scope === WHOLE) || (m.value(b) || 0) - (m.value(a) || 0));
-        if (!mine.length && labValue(l) == null) return;
-        const head = node("tr", "", "group-row"),
-          name = node("th", titleOf(l.lab), "cell-title");
-        name.scope = "rowgroup";
-        head.append(name);
-        cell(head, "연구실 합계", node("span", m.lab(l))).colSpan = 2;
-        lines.push(head);
-        mine
-          .filter((r) => m.value(r) > 0)
-          .forEach((r) => {
-            const row = node("tr"),
-              [ts, text] = m.peak(r);
-            cell(row, "", node("span", nameOf(r)));
-            cell(row, "사용량", withBar(m.text(r), (100 * m.value(r)) / most, "사용량", false));
-            cell(row, "가장 많았던 때", node("span", !ts ? t("재지 못함") : text ? when(ts) + ", " + text : measured(when(ts))));
-            lines.push(row);
-          });
-        for (const [label, group] of [
-          ["쓰지 않음", mine.filter((r) => m.value(r) === 0)],
-          ["재지 못함", mine.filter((r) => m.value(r) == null)],
-        ]) {
-          if (!group.length) continue;
-          const row = node("tr", "", "note");
-          cell(row, "", node("span", t(label) + ": " + group.map(nameOf).join(", "))).colSpan = 3;
-          lines.push(row);
-        }
+  function renderHardware() {
+    const table = (heads, rows) => {
+      const box = node("table", "", "stack-phone"),
+        head = node("thead"),
+        titles = node("tr"),
+        list = node("tbody");
+      heads.forEach((h) => titles.append(node("th", t(h))));
+      head.append(titles);
+      rows.forEach((values) => {
+        const row = node("tr");
+        values.forEach((value, i) => cell(row, i ? heads[i] : "", typeof value === "string" ? node("span", value) : value));
+        list.append(row);
       });
-    el("usage-rows").replaceChildren(...lines);
-    el("usage-coverage").textContent = [
-      t("기간") + ": " + when(usage.from_ts) + " ~ " + when(usage.to_ts) + ".",
-      ...(usage.complete ? [] : [t("이 기간의 앞부분은 계정별 기록을 시작하기 전이라 빠져 있습니다.")]),
-      ...NOTES[usageMetric].map(t),
-    ].join(" ");
+      box.append(head, list);
+      return box;
+    };
+    const known = (value, unit) => (value == null ? t("재지 못함") : Math.round(value) + " " + unit);
+    el("hardware").replaceChildren(
+      node("p", measured(), "note"),
+      table(
+        ["GPU", "사용률", "GPU 메모리", "온도", "쓰는 전력"],
+        data.latest.gpus.map((g) => [
+          "GPU " + g.index,
+          U.percent(g.util),
+          U.memoryPair(over(g.used, 1024), over(g.total, 1024)),
+          g.temperature >= 85 ? P.state("is-warn", known(g.temperature, "°C")) : known(g.temperature, "°C"),
+          known(g.power, "W"),
+        ]),
+      ),
+      node("h3", t("연구실 디스크")),
+      table(
+        ["연구실", "쓰는 양"],
+        data.latest.disks.map((s) => [s.title, s.mounted === false ? P.state("is-bad", "연결 끊김") : U.diskPair(over(s.used, 1e9), over(s.capacity, 1e9))]),
+      ),
+    );
   }
-  el("usage-panel")
-    .querySelectorAll("[data-metric]")
-    .forEach((b) => {
-      b.onclick = () => {
-        usageMetric = b.dataset.metric;
-        renderUsage();
-      };
-    });
 
   function render() {
-    if (!data?.latest) {
-      ["monitor-overview", "monitor-labs", "monitor-users", "network-ranking", "gpu-attribution", "selected-gpu-unassigned", "monitor-issues"].forEach((id) =>
-        el(id).replaceChildren(),
-      );
-      el("monitor-health").className = "state is-idle";
-      el("monitor-health").textContent = t("기록 없음");
-      el("monitor-time").textContent = el("history-summary").textContent = "";
+    el("usage-body").hidden = !data.latest;
+    if (!data.latest) {
       showError(t("선택한 기간에 기록이 없습니다."));
-      el("usage-panel").hidden = el("lab-users-panel").hidden = true;
       if (el("monitor-detail").open) el("monitor-detail").close();
       return;
     }
+    late = !data.historical && Date.now() / 1000 - data.latest.ts > 180;
     if (!data.historical) window.orviaSeen?.(data.latest.ts * 1000);
-    const back = P.place(document.body);
-    renderState();
-    renderTrends();
-    renderLabs();
-    renderAccounts();
+    showError(late ? t("3분 넘게 새 값이 오지 않았습니다. 마지막 값을 보여 줍니다.") : "");
+    const back = P.place(document.body),
+      days = (n) => n + (english() ? " days" : "일");
+    renderLabChoice();
     renderUsage();
-    el("gpu-attribution").replaceChildren();
+    renderServer();
+    renderHardware();
+    el("kept-raw").textContent = days(data.settings.raw_days);
+    el("kept-all").textContent = days(data.settings.archive_days);
     // Work whose account is unknown is listed only when there is any.
-    if (!stale() && data.latest.gpu_attribution?.unassigned?.length)
-      G.renderUnassigned(el("gpu-attribution"), data.latest.gpu_attribution, { translate: t, stale: false });
-    if (el("monitor-detail").open) renderDetail();
+    el("gpu-attribution").replaceChildren();
+    if (!late && data.latest.gpu_attribution?.unassigned?.length)
+      G.renderUnassigned(el("gpu-attribution"), data.latest.gpu_attribution, { translate: t });
     back();
+    if (el("monitor-detail").open) renderOpened();
   }
 
-  let backToOpener = null;
-  function open(kind, subject = null) {
-    const already = el("monitor-detail").open;
-    if (!already) backToOpener = P.place(document.body);
-    detail = { kind, subject };
-    V.hide();
-    renderDetail();
-    if (already) el("detail-close").focus();
-    else el("monitor-detail").showModal();
+  /* The window of one account, or of a whole lab when no account is named. */
+  let backToOpener = null,
+    drawing = 0;
+  function open(id, user) {
+    opened = { id, user };
+    backToOpener = P.place(document.body);
+    el("detail-title").textContent = user || titleOf(id);
+    el("detail-body").replaceChildren(node("p", t("불러오는 중입니다.")));
+    el("monitor-detail").showModal();
+    renderOpened();
   }
-  const EVENTS = {
-    started: "컨테이너가 켜짐",
-    stopped: "컨테이너가 꺼짐",
-    restarted: "컨테이너가 다시 시작됨",
-    mount_missing: "디스크 연결이 끊김",
-    storage_high: "디스크가 90% 넘게 참",
-  };
-  const DETAILS = {
-    account(body, subject) {
-      const a = data.latest.accounts.find((x) => x.lab + "/" + x.user === subject);
-      if (!a) return "";
-      const shared = sharedLab(a.lab),
-        lab = "/labs/" + encodeURIComponent(a.lab),
-        links = node("p", "", "form-actions");
-      G.renderAccount(body, a.gpu_usage, { translate: t, stale: stale() });
-      body.append(
-        facts([
-          ["연구실", titleOf(a.lab)],
-          ["상태", t(a.running ? "실행 중" : "꺼져 있음")],
-          ["메모리", U.memoryBytes(memoryOf(a))],
-          ...(shared
-            ? []
-            : [
-                ["CPU", U.cores(a.cpu == null ? null : a.cpu / 100)],
-                ["네트워크", flow(a.rates?.rx, a.rates?.tx, U.rate)],
-                ["디스크 읽기와 쓰기", disk(...U.dockerBytes(a.block_io), U.transfer)],
-                ["실행 중인 프로그램", (a.processes || []).map((p) => p.name + " " + p.count).join(", ") || t("없습니다.")],
-              ]),
-        ]),
-      );
-      if (shared) body.append(node("p", t(SHARED), "note"));
-      else {
-        body.append(node("h3", t("CPU 사용 추이")));
-        V.chart(
-          body,
-          data.history.map((p) => {
-            const match = p.accounts.find((u) => u.lab + "/" + u.user === subject);
-            return { ts: p.ts, value: match?.cpu == null ? null : match.cpu / 100 };
-          }),
-          { label: "CPU", format: U.cores },
+  async function renderOpened() {
+    const { id, user } = opened,
+      mine = ++drawing,
+      parts = [];
+    let trend = null;
+    try {
+      const r = await fetch("/api/telemetry/trend?" + query + "&" + new URLSearchParams(user ? { lab: id, user } : { lab: id }));
+      if (r.ok) trend = await r.json();
+    } catch (_) {
+      /* said below */
+    }
+    if (mine !== drawing) return;
+    const inside = data.usage.subjects.filter((r) => r.lab === id),
+      found = data.usage.labs.find((l) => l.lab === id),
+      // The highest values of a whole lab are known only where all its accounts share one container.
+      whole = inside.every((r) => r.scope !== "account") && inside.find((r) => r.scope === "shared_container"),
+      row = user ? inside.find((r) => r.user === user) : found && { ...whole, ...inLab(found) },
+      member = row?.scope === "shared_member",
+      items = Object.keys(ITEMS)
+        .filter((key) => !member || ITEMS[key].members)
+        .sort((a, b) => (b === metric) - (a === metric))
+        .map((key) => ITEMS[key]);
+    parts.push(node("p", (user ? titleOf(id) + ", " : "") + periodText(), "note"));
+    if (!trend || !row) parts.push(node("p", t(trend ? "이 기간에는 잰 값이 없습니다." : "기록을 불러오지 못했습니다.")));
+    else {
+      const grid = node("div", "", "trend-grid"),
+        net = (data.network_usage || []).find((x) => x.lab === id && x.user === user),
+        lost = net ? net.errors + net.drops : 0;
+      for (const item of items) {
+        const [ts, peak] = item.peak(row),
+          points = trend.points.map((p) => ({ ts: p.ts, value: item.point(p) })),
+          about = [
+            ts ? t(item.top) + ": " + [peak, when(ts)].filter(Boolean).join(", ") + "." : "",
+            item === ITEMS.network && lost ? t("오류와 버려진 조각") + ": " + lost + "." : "",
+            t(item.about),
+          ];
+        grid.append(
+          drawLine(item.name, item.text(row), about.filter(Boolean).join(" "),
+            // Folders are measured only now and then: join what there is instead of showing dots.
+            item === ITEMS.storage ? points.filter((p) => p.value != null) : points,
+            { label: item.line, write: item.write, from: data.usage.from_ts, to: data.usage.to_ts }),
         );
       }
-      for (const [text, href] of [
-        ["계정 관리", lab + "/accounts#account-" + encodeURIComponent(a.user)],
-        ["폴더별 용량", lab + "/files"],
-      ]) {
-        const link = node("a", t(text), "button");
-        link.href = href;
-        links.append(link);
-      }
-      if (!shared) links.append(button(t("네트워크 상세"), () => open("network", subject)));
-      body.append(links);
-      return a.user;
-    },
-    network(body, subject) {
-      const a = (data.network_usage || []).find((x) => x.lab + "/" + x.user === subject);
-      if (!a) return "";
-      const known = (value) => (a.seconds ? value : t("재지 못함")),
-        history = (key) =>
-          data.history.map((p) => ({ ts: p.ts, value: p.accounts.find((u) => u.lab + "/" + u.user === subject)?.[key] ?? null })),
-        received = history("rx"),
-        sent = history("tx"),
-        most = Math.max(1, ...received.map((p) => p.value || 0), ...sent.map((p) => p.value || 0));
-      body.append(
-        facts([
-          ["받은 양", known(U.transfer(a.rx))],
-          ["보낸 양", known(U.transfer(a.tx))],
-          ["가장 빨랐던 때", a.peak_ts ? when(a.peak_ts) + ", " + U.rate(a.peak) : t("재지 못함")],
-          ["잰 시간", duration(a.seconds)],
-          ["받고 보낸 조각(패킷) 수", known(a.rx_packets?.toLocaleString() + " / " + a.tx_packets?.toLocaleString())],
-          ["오류와 버려진 조각", known(a.errors + " / " + a.drops)],
-        ]),
-        node("p", t("이어서 잰 시간만 더합니다. 다시 시작하거나 재지 못한 동안은 빠집니다. 속도는 1분 동안의 평균입니다."), "note"),
-      );
-      for (const [name, points] of [["받음", received], ["보냄", sent]]) {
-        body.append(node("h3", t(name)));
-        V.chart(body, points, { label: t(name), format: U.rate, max: most });
-      }
-      body.append(node("h3", t("오류 기록")));
-      if (!a.incidents?.length) body.append(node("p", t(a.seconds ? "없습니다." : "재지 못함")));
-      [...(a.incidents || [])]
-        .reverse()
-        .forEach((e) => body.append(node("p", when(e.ts) + " · " + t("오류") + " " + e.errors + ", " + t("버려진 조각") + " " + e.drops)));
-      return a.user + " " + t("네트워크");
-    },
-    hardware(body) {
-      const table = (heads, rows) => {
-        const box = node("table", "", "stack-phone"),
-          head = node("thead"),
-          line = node("tr"),
-          list = node("tbody");
-        heads.forEach((h) => line.append(node("th", t(h))));
-        head.append(line);
-        rows.forEach((values) => {
-          const row = node("tr");
-          values.forEach((value, i) => cell(row, i ? heads[i] : "", node("span", value)));
-          list.append(row);
-        });
-        box.append(head, list);
-        return box;
-      };
-      const known = (value, unit) => (value == null ? t("재지 못함") : Math.round(value) + " " + unit);
-      body.append(
-        table(
-          ["GPU", "사용률", "GPU 메모리", "온도", "쓰는 전력"],
-          data.latest.gpus.map((g) => ["GPU " + g.index, U.percent(g.util), U.memoryPair(g.used == null ? null : g.used / 1024, g.total / 1024), known(g.temperature, "°C"), known(g.power, "W")]),
-        ),
-        node("h3", t("연구실 디스크")),
-        table(
-          ["연구실", "쓰는 양"],
-          data.latest.disks.map((s) => [s.title, s.mounted ? U.diskPair(s.used == null ? null : s.used / 1e9, s.capacity / 1e9) : t("연결 끊김")]),
-        ),
-      );
-      return t("GPU와 디스크 상태");
-    },
-    events(body) {
-      if (!data.events.length) body.append(node("p", t("이 기간에는 알림이 없습니다.")));
-      data.events.forEach((e) =>
-        body.append(node("p", when(e.ts) + " · " + titleOf(e.lab) + (e.subject && e.subject !== titleOf(e.lab) ? " " + e.subject : "") + " · " + t(EVENTS[e.kind] || e.kind))),
-      );
-      return t("서버 알림");
-    },
-    info(body) {
-      const days = (n) => n + (english() ? " days" : "일");
-      body.append(
-        facts([
-          ["상세 기록", days(data.settings.raw_days)],
-          ["전체 보관 기간", days(data.settings.archive_days)],
-        ]),
-        ...[
-          "디스크는 1 TB를 1,000 GB로, 메모리와 GPU 메모리는 1 GB를 1,024 MB로 셉니다.",
-          "CPU는 스레드 하나를 1코어로 셉니다.",
-          "네트워크는 컨테이너가 받고 보낸 양입니다. 주고받은 내용이나 상대 주소는 기록하지 않습니다.",
-          "명령에 붙인 값과 파일 내용은 모으지 않습니다. 프로그램 이름만으로 무슨 연구를 하는지 판단하지 않습니다.",
-          "실행 중이라는 표시는 컨테이너가 켜져 있다는 뜻입니다. 밖에서 SSH로 접속되는지는 따로 확인해야 합니다.",
-        ].map((text) => node("p", t(text))),
-      );
-      return t("집계 기준");
-    },
-  };
-  function renderDetail() {
-    if (!data?.latest || !detail) return;
-    const body = el("detail-body");
-    body.replaceChildren();
-    el("detail-title").textContent = DETAILS[detail.kind](body, detail.subject);
+      parts.push(grid, node("p", t("그래프의 점 하나는 {time} 평균입니다.").replace("{time}", duration(trend.step)), "note"));
+      if (member) parts.push(node("p", t("컨테이너 하나를 함께 쓰므로 CPU, 네트워크, 디스크 읽기와 쓰기는 연구실 합계만 잴 수 있습니다.")));
+    }
+    parts.push(...(user ? accountNow(id, user) : [labLinks(id)]));
+    const back = P.place(el("detail-body"));
+    V.hide();
+    el("detail-body").replaceChildren(...parts);
+    back();
   }
-
+  function accountNow(id, user) {
+    const a = data.latest.accounts.find((x) => x.lab === id && x.user === user),
+      about = "/labs/" + encodeURIComponent(id),
+      links = node("p", "", "form-actions");
+    if (!a) return []; // The account is gone; what it used is still in the record.
+    links.append(link("계정 관리", about + "/accounts#account-" + encodeURIComponent(user)), link("폴더별 용량", about + "/files"));
+    if (data.historical || late) return [links];
+    const gpus = (a.gpu_usage || []).map((g) => [
+        "GPU " + g.index,
+        G.describe(g, t) + (g.status === "partial" ? ". " + t("재지 못한 작업이 있어 실제보다 적을 수 있습니다.") : ""),
+      ]);
+    return [
+      node("h3", t("지금 쓰는 양")),
+      facts([
+        ["상태", t(a.running ? "실행 중" : "꺼져 있음")],
+        ...(gpus.length ? gpus : [["GPU", t(Array.isArray(a.gpu_usage) ? "배정된 GPU 없음" : "재지 못함")]]),
+        ["메모리", U.memoryBytes(a.memory_used ?? U.dockerBytes(a.memory)[0])],
+        ...(a.scope === "shared_container"
+          ? []
+          : [
+              ["CPU", cores(a.cpu)],
+              ["네트워크", flow(a.rates?.rx, a.rates?.tx, U.rate)],
+              ["실행 중인 프로그램", (a.processes || []).map((p) => p.name + " " + p.count).join(", ") || t("없습니다.")],
+            ]),
+      ]),
+      node("p", measured(), "note"),
+      links,
+    ];
+  }
+  function labLinks(id) {
+    const links = node("p", "", "form-actions"),
+      days = range.value === "custom" ? "days=custom&start=" + dates[0].value + "&end=" + dates[1].value + "&" : "";
+    if (data.latest.disks.some((d) => d.lab === id))
+      links.append(
+        link("연구실 보기", "/labs/" + encodeURIComponent(id)),
+        link("컨테이너 보기", "/containers/" + encodeURIComponent(id)),
+        link("서버 알림 보기", "/records/alerts?" + days + "lab=" + encodeURIComponent(id)),
+      );
+    return links;
+  }
   el("detail-close").onclick = () => el("monitor-detail").close();
   el("monitor-detail").addEventListener("close", () => {
+    drawing++;
     V.hide();
     backToOpener?.();
   });
-  el("lab-users-close").onclick = () => {
-    const title = titleOf(selectedLab);
-    selectedLab = null;
-    renderLabs();
-    renderAccounts();
-    [...el("monitor-labs").querySelectorAll("button")].find((b) => b.textContent === title)?.focus();
-  };
-  for (const kind of ["hardware", "events", "info"]) el("monitor-" + kind + "-open").onclick = () => data?.latest && open(kind);
 
   function schedule() {
     clearTimeout(timer);
-    if (el("monitor-window").value === "custom") return;
-    timer = setTimeout(() => (document.hidden ? schedule() : load()), 60000);
+    if (range.value === "custom") return;
+    timer = setTimeout(() => (document.hidden ? schedule() : load()), range.value === "2" ? 60000 : 300000);
   }
   let loadSequence = 0;
   async function load() {
     const sequence = ++loadSequence;
     try {
-      let query = "hours=" + el("monitor-window").value;
-      if (el("monitor-window").value === "custom") {
-        const start = new Date(el("history-start").value + "T00:00:00"),
-          end = new Date(el("history-end").value + "T00:00:00");
+      let period = "hours=" + range.value;
+      if (range.value === "custom") {
+        const [start, end] = dates.map((box) => new Date(box.value + "T00:00:00"));
         end.setDate(end.getDate() + 1);
         if (!Number.isFinite(+start) || !Number.isFinite(+end) || end <= start || end - start > 31 * 86400000)
           throw Error(t("날짜 범위는 최대 31일입니다."));
-        query = "start=" + Math.floor(+start / 1000) + "&end=" + Math.floor(+end / 1000);
+        period = "start=" + Math.floor(+start / 1000) + "&end=" + Math.floor(+end / 1000);
       }
-      const r = await fetch("/api/telemetry?" + query);
-      if (!r.ok) throw Error(t("기록을 불러오지 못했습니다."));
+      const r = await fetch("/api/telemetry?" + period).catch(() => null);
+      if (!r?.ok) throw Error(t("기록을 불러오지 못했습니다."));
       const next = await r.json();
       if (sequence !== loadSequence) return;
+      const first = !data;
       data = next;
-      usageQuery = query;
+      query = period;
       render();
+      remember();
+      if (first) goToPart();
     } catch (e) {
-      if (sequence === loadSequence) showError(e.message);
+      if (sequence !== loadSequence) return;
+      showError(e.message);
+      if (!data) el("usage-body").hidden = true;
     } finally {
       schedule();
     }
   }
-  el("monitor-window").onchange = () => {
-    clearTimeout(timer);
-    el("history-range").hidden = el("monitor-window").value !== "custom";
-    load();
-  };
-  const today = new Date(),
-    dateValue = new Date(+today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  ["history-start", "history-end"].forEach((id) => {
-    el(id).value = dateValue;
-    el(id).max = dateValue;
-  });
+  // The start page links to one part of this page, which is only there once it is drawn.
+  function goToPart() {
+    const part = location.hash && el(location.hash.slice(1));
+    if (!part) return;
+    if (part.tagName === "DETAILS") part.open = true;
+    part.scrollIntoView();
+  }
+
+  range.onchange = load;
   el("history-range").onsubmit = (e) => {
     e.preventDefault();
     load();
   };
+  const redraw = () => {
+    if (!data?.latest) return;
+    renderUsage();
+    remember();
+  };
+  el("usage-lab").onchange = () => {
+    lab = el("usage-lab").value;
+    redraw();
+  };
+  el("usage-body")
+    .querySelectorAll("[data-metric]")
+    .forEach((b) => {
+      b.onclick = () => {
+        metric = b.dataset.metric;
+        redraw();
+      };
+    });
 
   el("retention-open").onclick = () => {
     el("raw-days").value = data?.settings?.raw_days || 7;
     el("archive-days").value = data?.settings?.archive_days || 90;
-    el("retention-ack").checked = false;
     el("retention-result").textContent = "";
     el("retention-dialog").showModal();
   };
   el("retention-close").onclick = () => el("retention-dialog").close();
   el("retention-form").onsubmit = async (e) => {
     e.preventDefault();
-    if (!el("retention-ack").checked) {
-      el("retention-result").textContent = t("자동 삭제 안내를 확인해 주세요.");
-      return;
-    }
     try {
       const r = await fetch("/api/telemetry/retention", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": el("retention-form").elements.csrf.value },
         body: JSON.stringify({ raw_days: Number(el("raw-days").value), archive_days: Number(el("archive-days").value) }),
-      });
-      if (!r.ok) throw Error(t("저장 실패"));
-      const cfg = await r.json();
-      if (data) data.settings = cfg;
+      }).catch(() => null);
+      if (!r?.ok) throw Error(t("저장 실패"));
+      data.settings = await r.json();
+      render();
       el("retention-result").textContent = t("저장되었습니다. 다음 수집부터 적용됩니다.");
     } catch (e) {
       el("retention-result").textContent = e.message;
     }
   };
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && el("monitor-window").value !== "custom") {
-      clearTimeout(timer);
-      load();
-    }
+    if (!document.hidden && range.value !== "custom") load();
   });
   load();
 })();

@@ -5,6 +5,7 @@ import json
 import time
 
 STEP = 900
+PAGE = 50
 DEFAULT = {"raw_days": 7, "archive_days": 90}
 
 
@@ -262,13 +263,6 @@ def query(c, since, until, summarize, usage=None):
     latest = raw[-1] if raw else archived[-1]["latest"] if archived else None
     if latest and usage is not None:
         latest = usage.hide_cached_memory(latest)
-    events = [
-        dict(ts=r[0], subject=r[1], kind=r[2], lab=r[3])
-        for r in c.execute(
-            "SELECT ts,subject,kind,detail FROM events WHERE ts>=? AND ts<? ORDER BY ts DESC LIMIT 100",
-            (since, until),
-        )
-    ]
     usage_report = None
     if usage is not None:
         groups, covered = list(totals.values()), list(totals)
@@ -286,7 +280,6 @@ def query(c, since, until, summarize, usage=None):
         history=list(reduced.values()),
         usage=usage_report,
         network_usage=merge_network(networks),
-        events=events,
         settings=cfg,
         archive=bool(archived),
         from_ts=since,
@@ -294,3 +287,64 @@ def query(c, since, until, summarize, usage=None):
         interval=60,
         retention_days=cfg["archive_days"],
     )
+
+
+def alerts(c, since, until, lab=None, page=1):
+    """One page of container and disk events, newest first.
+
+    When a shared container stops, that is noted once for each of its accounts. It is one event.
+    """
+    where, values = "ts>=? AND ts<?", [since, until]
+    if lab:
+        where, values = where + " AND detail=?", values + [lab]
+    grouped = " FROM events WHERE " + where + " GROUP BY ts,kind,detail"
+    total = c.execute("SELECT count(*) FROM (SELECT 1" + grouped + ")", values).fetchone()[0]
+    pages = max(1, -(-total // PAGE))
+    page = min(max(1, page), pages)
+    rows = c.execute(
+        "SELECT ts,kind,detail,group_concat(subject,char(10))" + grouped + " ORDER BY ts DESC,detail,kind LIMIT ? OFFSET ?",
+        values + [PAGE, (page - 1) * PAGE],
+    )
+    return dict(
+        events=[dict(ts=r[0], kind=r[1], lab=r[2], subjects=r[3].split("\n")) for r in rows],
+        total=total,
+        page=page,
+        pages=pages,
+    )
+
+
+def quarters(c, since, until, usage):
+    """(from, to, usage totals) of every quarter of an hour in a period: the stored ones, and
+    fresh ones where nothing is stored yet."""
+    for ts in range(-(-since // STEP) * STEP, until, STEP):
+        row = c.execute("SELECT payload FROM usage_rollups WHERE ts=?", (ts,)).fetchone()
+        if row:
+            yield ts, ts + STEP, json.loads(row[0])
+            continue
+        samples, prior = bucket_samples(c, ts)
+        if samples and samples[-1]["ts"] > ts:
+            yield ts, samples[-1]["ts"], usage.summarize(([prior] if prior else []) + samples)
+
+
+def trend(c, since, until, lab, user, usage):
+    """How the use of one account, or of a whole lab without `user`, went over a period.
+
+    At most 125 points. Hours are drawn from the minute samples, longer periods from the
+    quarter-hour totals behind the usage table.
+    """
+    until = min(until, int(time.time()) + 1)
+    unit = 60 if until - since <= 6 * 3600 else STEP
+    step = max(1, -(-(until - since) // (125 * unit))) * unit
+    if unit == STEP:
+        pieces = quarters(c, since, until, usage)
+    else:
+        samples = [
+            json.loads(r[0])
+            for r in c.execute("SELECT payload FROM samples WHERE ts>=? AND ts<? ORDER BY ts", (since, until))
+        ]
+        pieces = [
+            (a["ts"], b["ts"], usage.summarize([a, b]))
+            for a, b in zip(samples, samples[1:])
+            if b["ts"] - a["ts"] <= usage.GAP
+        ]
+    return dict(step=step, from_ts=since, to_ts=until, points=usage.trend(pieces, lab, user, step))

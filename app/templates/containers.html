@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>컨테이너 관리</span>{% endblock %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>컨테이너</span>{% endblock %}
 {% block content %}
 {% macro gpus_of(row) %}{% if row.gpus %}GPU {{ row.gpus|join(', ') if row.gpus|length < 8 else '0-7' }}{% else %}<span>없음</span>{% endif %}{% endmacro %}
 {% macro image_of(row) %}{% if row.image and row.image.startswith('sha256:') %}<span>이미지 번호</span> {{row.image[7:19]}}{% else %}{{row.image or '-'}}{% endif %}{% endmacro %}
 <section class="page-head">
-  <div><h1>컨테이너 관리</h1><p>이름을 누르면 자세한 내용을 볼 수 있습니다. 연구실 컨테이너는 다시 시작하거나 초기화할 수도 있습니다.</p></div>
+  <div><h1>컨테이너</h1><p>이름을 누르면 자세한 내용을 볼 수 있습니다. 연구실 컨테이너는 다시 시작하거나 초기화할 수도 있습니다.</p></div>
   <div class="page-actions"><a class="button" href="/labs/add">연구실 추가</a></div>
 </section>
 
