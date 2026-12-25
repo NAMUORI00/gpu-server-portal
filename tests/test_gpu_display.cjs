@@ -44,4 +44,17 @@ const units=context.window.OrviaUnits;
 for(const [name,rows] of Object.entries(JSON.parse(read('amounts.json'))))
   for(const row of rows)
     assert.equal(units[name.replace(/_(.)/,(m,c)=>c.toUpperCase())](...row.slice(0,-1)),row.at(-1),name+' '+row);
+// A shared lab whose total is not in the sample yet is unknown; its members' rows alone must not add up to zero.
+const shown=(shared,sample)=>{
+  const total={},root={dataset:{usageLab:'a',usageShared:shared},querySelectorAll(s){const key=/total-detail="(\w+)"/.exec(s)?.[1];return key?[total[key]??={}]:[]}};
+  const page={hidden:false,querySelector:s=>s==='[data-usage-lab]'?root:null,addEventListener(){}};
+  let done;const window={...context.window,orviaTrReady:{finally(run){done=run()}}};
+  vm.runInNewContext(read('../app/static/lab-usage.js'),{window,document:page,clearTimeout(){},setTimeout(){},fetch:async()=>({ok:true,json:async()=>({ts:Date.now()/1000,cpu_count:224,memory_total:2**41,accounts:[],...sample})})});
+  return done.then(()=>[total.cpu.textContent,total.memory.textContent]);
+};
+(async()=>{
+  assert.deepEqual(await shown('yes',{shared:null}),['재지 못함','재지 못함']);
+  assert.match((await shown('yes',{shared:{cpu:250,memory:'4GiB / 64GiB'}})).join(),/^2\.5 .*4/);
+  assert.match((await shown('no',{})).join(),/^0 /);
+})().catch(e=>{console.error(e);process.exitCode=1});
 console.log('GPU display: measured, idle, unavailable, unattributed, stale, lab filtering, amounts and English passed');

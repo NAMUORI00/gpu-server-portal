@@ -36,9 +36,10 @@
       const at = data.ts && U.clock(data.ts * 1000);
       node.textContent = !at ? t("재지 못함") : stale ? t("새 값이 오지 않음. 마지막 값") + " " + at : t("{time}에 잰 값").replace("{time}", at);
     });
+    // A lab on one shared container has a single figure. Without it the use is unknown, not zero.
     let cpu = 0,
       memory = 0,
-      known = !stale;
+      known = !stale && root.dataset.usageShared !== "yes";
     root.querySelectorAll("[data-usage-user]").forEach((line) => {
       const a = stale ? null : data.accounts.find((x) => x.user === line.dataset.usageUser),
         cores = !a ? null : !a.running ? 0 : a.cpu == null ? null : a.cpu / 100,

@@ -81,6 +81,10 @@
     if (fields.get("scope") === "all") {
       add("적용 대상", "연구실 전체 계정");
     }
+    // Here "user" is not a person affected but whose port everybody will use from now on.
+    if (action === "lab_share") {
+      add("함께 쓸 접속 포트", form.elements.user?.selectedOptions?.[0]?.textContent.trim() || fields.get("user"), true);
+    }
 
     for (const [key, label] of [
       ["user", "대상 사용자"],

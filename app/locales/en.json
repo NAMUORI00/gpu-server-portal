@@ -916,7 +916,7 @@
   "다시 시작하지 않고 늘립니다.": "Grows without a restart.",
   "접속과 작업을 그대로 둔 채 바로 바꿉니다.": "Changed at once; connections and jobs keep running.",
   "메모리를 줄이려면 다시 시작해야 합니다. 접속과 작업이 끊기고, 저장한 파일은 남습니다.": "Less memory needs a restart. Connections and jobs end; saved files stay.",
-  "한도를 없애려면 컨테이너를 새로 만들어야 합니다. 연구실 전체의 접속과 작업이 끊기고, 저장한 파일은 남습니다.": "Removing a limit creates the container anew. Connections and jobs of the whole lab end; saved files stay.",
+  "한도를 없애려면 컨테이너를 새로 만들어야 합니다. 접속과 작업이 끊기고, 저장한 파일은 남습니다.": "Removing a limit creates the container anew. Connections and jobs end; saved files stay.",
   "바뀌는 한도": "Limits that change",
   "막대는 서버 전체와 견준 한도이며, 지금 쓰는 양이 아닙니다.": "Bars compare the limit with the whole server. They do not show current use.",
   "이 한도는 연구실 전체가 함께 쓰고, 한 사람의 몫이 아닙니다.": "The whole lab shares this limit; it is not one person's share.",

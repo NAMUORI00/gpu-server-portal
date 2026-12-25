@@ -55,7 +55,7 @@
 {% endif %}
 
 {% if section=='overview' %}
-<div data-usage-lab="{{lab.id}}">
+<div data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if shared else 'no' }}">
   <section class="panel" aria-labelledby="lab-use-title">
     <div class="panel-head"><h2 id="lab-use-title">자원 사용</h2><small class="note" data-usage-time>재는 중</small></div>
     <table class="stack-phone">

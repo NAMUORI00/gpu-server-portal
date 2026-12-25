@@ -310,6 +310,12 @@ class TemplateAndAssetContractTests(unittest.TestCase):
         for pixels in re.findall(r"\b(\d+)px", " ".join(spaces)):
             self.assertTrue(pixels == "1" or int(pixels) % 4 == 0, f"{pixels}px is not a step of 4")
 
+    def test_joining_containers_names_the_port_everybody_will_use(self):
+        form = (ROOT / "app/templates/lab_maintenance.html").read_text(encoding="utf-8")
+        self.assertRegex(form, r'<select id="shared-port-user" name="user">.*\{\{u\.port\}\}')
+        review = (ROOT / "app/static/review.js").read_text(encoding="utf-8")
+        self.assertRegex(review, r'action === "lab_share"\) \{\s+add\("함께 쓸 접속 포트"')
+
     def test_id_fields_use_patterns_that_browsers_accept(self):
         # A pattern attribute is compiled with the "v" flag: a bare hyphen inside brackets makes the browser ignore it.
         found = []

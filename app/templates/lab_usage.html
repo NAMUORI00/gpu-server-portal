@@ -1,5 +1,5 @@
 {# What the lab uses now, against the whole server. Filled in by lab-usage.js. #}
-<section class="panel" data-usage-lab="{{lab.id}}">
+<section class="panel" data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if current.account_layout == 'shared' else 'no' }}">
 <div class="panel-head"><h2>지금 쓰는 양</h2><small class="note" data-usage-time>재는 중</small></div>
 <dl class="facts">
   <div><dt>CPU</dt><dd class="with-bar"><span><strong data-total-detail="cpu">재는 중</strong> <span class="note" data-usage-total="cpu"></span></span><progress class="bar" max="100" value="0" data-usage-bar="cpu" aria-label="연구실 CPU"></progress></dd></div>
