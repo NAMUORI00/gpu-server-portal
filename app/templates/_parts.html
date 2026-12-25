@@ -1,0 +1,11 @@
+{# Pieces several screens show the same way. #}
+
+{# A container's state in one mark. A stopped container of a lab needs a look; one outside the labs does not. #}
+{%- macro container_state(status, of_lab=true) -%}
+<span class="state {{ {'running':'is-ok','paused':'is-warn','restarting':'is-warn','dead':'is-bad'}.get(status, 'is-warn' if of_lab else 'is-idle') }}">{{ {'running':'실행 중','exited':'꺼져 있음','created':'만들어만 둠','paused':'잠시 멈춤','restarting':'다시 시작하는 중','dead':'오류로 멈춤','removing':'지우는 중'}.get(status, status) }}</span>
+{%- endmacro -%}
+
+{# Past and running work of a lab. console.js keeps the list up to date. #}
+{%- macro job_list(jobs, lab_id, kind='', empty='작업 기록이 없습니다.') -%}
+<div id="backup-jobs" class="job-list" data-lab="{{lab_id}}" data-kind="{{kind}}">{% for j in jobs if j.lab==lab_id and (not kind or j.kind==kind) %}<p{% if j.state == 'failed' %} class="is-bad"{% endif %}>{{j.time}} · {{ {'running':'진행 중','complete':'완료','queued':'대기 중','failed':'실패'}.get(j.state, j.state) }} · {{j.message}}{% if j.path %} <code>{{j.path}}</code>{% endif %}</p>{% else %}<p>{{empty}}</p>{% endfor %}</div>
+{%- endmacro -%}

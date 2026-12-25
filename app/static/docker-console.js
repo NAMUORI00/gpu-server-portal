@@ -1,9 +1,67 @@
-(() => {
-  const root = document.getElementById("docker-metrics");
-  const auto = document.getElementById("docker-auto");
-  const status = document.getElementById("docker-sample-status");
-  const t = (key) => typeof tr === "function" ? tr(key) : key;
-  const api = "/api/docker/" + root.dataset.cid;
+/* One container: what it uses now, measured every 10 seconds, and its last log lines. */
+(async () => {
+  const root = document.getElementById("docker-metrics"),
+    auto = document.getElementById("docker-auto"),
+    status = document.getElementById("docker-sample-status"),
+    U = window.OrviaUnits,
+    first = JSON.parse(root.dataset.sample),
+    api = "/api/docker/" + root.dataset.cid;
+  await (window.orviaTrReady || Promise.resolve());
+  const t = (key) => (typeof tr === "function" ? tr(key) : key);
+
+  const put = (key, text) => (root.querySelector('[data-metric="' + key + '"]').textContent = text);
+
+  function render(d) {
+    const s = d.stats || {},
+      cpu = parseFloat(s.CPUPerc),
+      [used, limit] = U.dockerBytes(s.MemUsage),
+      [received, sent] = U.dockerBytes(s.NetIO),
+      [readBytes, written] = U.dockerBytes(s.BlockIO),
+      off = d.state !== "running",
+      say = (missing, text) => (off ? t("꺼져 있어 재지 않음") : missing ? t("재지 못함") : text);
+    put("cpu", say(Number.isNaN(cpu), U.cores(cpu / 100)));
+    put("memory", say(used == null, U.memoryPair(used / U.GIB, limit == null ? null : limit / U.GIB)));
+    put("gpu_memory", say(d.gpu_memory == null, U.memoryMib(d.gpu_memory)));
+    put("network", say(received == null, t("받음") + " " + U.transfer(received) + ", " + t("보냄") + " " + U.transfer(sent)));
+    put("disk", say(readBytes == null, t("읽음") + " " + U.transfer(readBytes) + ", " + t("씀") + " " + U.transfer(written)));
+    put("processes", say(s.PIDs == null, s.PIDs));
+    document.getElementById("docker-devices").replaceChildren(
+      ...(d.gpus.length ? d.gpus : [null]).map((g) => {
+        const row = document.createElement("tr");
+        const cell = (label, text, cls) => {
+          const td = document.createElement("td");
+          if (cls) td.className = cls;
+          if (label) {
+            const name = document.createElement("span");
+            name.className = "cell-label";
+            name.textContent = t(label);
+            td.append(name);
+          }
+          const value = document.createElement("span");
+          value.textContent = text;
+          td.append(value);
+          row.append(td);
+          return td;
+        };
+        if (!g) cell("", t("연결된 GPU가 없습니다.")).colSpan = 3;
+        else {
+          cell("", "GPU " + g.index, "cell-title");
+          cell("사용률", U.percent(g.util));
+          cell("GPU 메모리", U.memoryPair(g.used / 1024, g.total / 1024));
+        }
+        return row;
+      }),
+    );
+    const lines = d.processes.map((p) => "GPU " + p.gpu + " · " + p.command + " · PID " + p.pid + " · " + U.memoryMib(p.memory));
+    document.getElementById("docker-processes").replaceChildren(
+      ...(lines.length ? lines : [t("없습니다.")]).map((line) => {
+        const p = document.createElement("p");
+        p.textContent = line;
+        return p;
+      }),
+    );
+  }
+
   async function read(kind) {
     const res = await fetch(api + "/" + kind, { cache: "no-store" });
     if (!res.ok) throw new Error(String(res.status));
@@ -13,27 +71,23 @@
     if (auto.checked && !document.hidden) {
       try {
         const data = await read("metrics");
-        const STATE = { running: "실행 중", exited: "중지됨", created: "만들어만 둠", paused: "일시 정지", restarting: "다시 시작 중", dead: "오류", removing: "지우는 중" };
-        const values = { ...data.stats, state: t(STATE[data.state] || data.state), gpu_memory: data.gpu_memory == null ? "—" : data.gpu_memory + " MiB" };
-        root.querySelectorAll("[data-metric]").forEach(node => { node.textContent = values[node.dataset.metric] ?? "—"; });
-        const rows = data.gpus.map(g => {
-          const row = document.createElement("tr");
-          for (const value of ["GPU " + g.index, g.util + "%", g.used + " / " + g.total + " MiB"]) {
-            const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
-          }
-          return row;
-        });
-        document.getElementById("docker-devices").replaceChildren(...rows);
-        document.getElementById("docker-processes").textContent = data.processes.map(p =>
-          "GPU " + p.gpu + " · PID " + p.pid + " · " + p.command + " · " + p.memory + " MiB").join("\n") || "—";
-        status.textContent = new Date().toLocaleTimeString();
-        if (root.dataset.state !== data.state || root.dataset.started !== data.started) {
-          window.location.reload(); return;
+        if (first.state !== data.state || first.started !== data.started) {
+          window.location.reload();
+          return;
         }
-      } catch { status.textContent = t("갱신 실패 · 마지막 조회값"); }
+        render(data);
+        window.orviaSeen?.(Date.now());
+        status.textContent = t("{time}에 잰 값").replace("{time}", U.clock(Date.now()));
+      } catch {
+        status.textContent = t("새 값을 받지 못했습니다. 마지막 값을 보여 줍니다.");
+      }
     }
     window.setTimeout(refresh, 10000);
   }
+
+  const started = new Date(first.started);
+  document.getElementById("docker-started").textContent = started.getFullYear() > 1 ? U.when(started) : t("켜진 적 없음");
+  render(first);
   window.setTimeout(refresh, 10000);
   document.getElementById("docker-logs").addEventListener("click", async (event) => {
     const button = event.currentTarget;
@@ -41,8 +95,12 @@
     button.disabled = true;
     try {
       const logs = await read("logs");
-      out.textContent = (logs.text || t("로그 없음")) + (logs.truncated ? "\n[… 32 KiB]" : "");
-    } catch { out.textContent = t("로그 조회 실패"); }
-    finally { out.hidden = false; button.disabled = false; }
+      out.textContent = (logs.text || t("로그가 없습니다.")) + (logs.truncated ? "\n" + t("(길어서 앞부분만 보여 줍니다)") : "");
+    } catch {
+      out.textContent = t("로그를 읽지 못했습니다.");
+    } finally {
+      out.hidden = false;
+      button.disabled = false;
+    }
   });
 })();

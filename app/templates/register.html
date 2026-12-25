@@ -1,4 +1,32 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/labs">연구실</a><span class="crumb-sep" aria-hidden="true">/</span><a href="/labs/add">연구실 추가</a><span class="crumb-sep" aria-hidden="true">/</span><span>기존 환경 연결</span>{% endblock %}
-{% block content %}<a class="back-link" href="/labs/add">‹ 연구실 추가</a><h1>연구실 추가</h1>{% include 'lab_add_tabs.html' %}<h2>기존 환경 연결</h2><p>이미 있는 컨테이너를 연구실 관리 대상으로 연결합니다. 컨테이너를 새로 만들거나 재시작하지 않습니다.</p>
-{% for item in catalog.available %}<details class="card card-pad"><summary>{{item.name}} · {{item.image}}</summary><form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="container" value="{{item.name}}"><label>연구실 ID</label><input name="id" pattern="[a-z][a-z0-9-]{2,23}" required><label>연구실 이름</label><input name="title" maxlength="100" required><label>기존 계정 ID</label><input name="username" required><label>SSH 포트</label><input type="number" name="port" min="1" max="65535" required><label>영구 저장경로</label><select name="storage">{% for m in item.mounts %}<option>{{m}}</option>{% endfor %}</select><button {% if not item.mounts %}disabled{% endif %}>연구실 등록</button></form></details>{% else %}<section class="card card-pad"><p>연결 가능한 기존 환경이 없습니다.</p></section>{% endfor %}{% endblock %}
+{% block content %}
+<section class="page-head"><div><h1>연구실 추가</h1><p>이미 있는 컨테이너를 연구실로 등록합니다. 컨테이너를 새로 만들거나 다시 시작하지 않습니다.</p></div></section>
+{% include 'lab_add_tabs.html' %}
+{% if catalog.available %}
+<section class="panel rows">
+{% for item in catalog.available %}
+<details class="fold"{% if loop.length == 1 %} open{% endif %}>
+  <summary><strong>{{item.name}}</strong> <code>{{item.image}}</code></summary>
+  <form method="post" class="form-narrow">
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <input type="hidden" name="container" value="{{item.name}}">
+    <label for="reg-id-{{loop.index}}">연구실 ID</label>
+    <input id="reg-id-{{loop.index}}" name="id" pattern="[a-z][a-z0-9\-]{2,23}" required aria-describedby="reg-id-note-{{loop.index}}">
+    <p class="note" id="reg-id-note-{{loop.index}}">영어 소문자로 시작하고 소문자, 숫자, -만 씁니다. 3~24자입니다.</p>
+    <label for="reg-title-{{loop.index}}">연구실 이름</label>
+    <input id="reg-title-{{loop.index}}" name="title" maxlength="100" required>
+    <label for="reg-user-{{loop.index}}">기존 계정 ID</label>
+    <input id="reg-user-{{loop.index}}" name="username" required>
+    <label for="reg-port-{{loop.index}}">SSH 포트</label>
+    <input id="reg-port-{{loop.index}}" type="number" name="port" min="1" max="65535" required>
+    <label for="reg-storage-{{loop.index}}">파일을 보관할 경로</label>
+    <select id="reg-storage-{{loop.index}}" name="storage">{% for m in item.mounts %}<option>{{m}}</option>{% endfor %}</select>
+    {% if not item.mounts %}<p class="note">연결된 저장 경로가 없는 컨테이너는 등록할 수 없습니다.</p>{% endif %}
+    <button class="{{ 'primary' if loop.length == 1 else '' }}" {% if not item.mounts %}disabled{% endif %}>연구실 등록</button>
+  </form>
+</details>
+{% endfor %}
+</section>
+{% else %}<section class="panel"><p>연결 가능한 기존 환경이 없습니다.</p></section>{% endif %}
+{% endblock %}

@@ -1,140 +1,100 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>고급 관리</span><span class="crumb-sep" aria-hidden="true">/</span><span>사용 기록</span>{% endblock %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>사용 기록</span>{% endblock %}
 {% block content %}
-<section class="page-head monitor-head">
+<section class="page-head">
   <div>
     <h1>사용 기록</h1>
-    <p class="muted"><span>기간별 사용 추이와 기록 보관 설정입니다.</span> <a href="/">현재 상태 보기 ›</a></p>
+    <p>기간을 고르면 그동안 서버, 연구실, 계정이 얼마나 썼는지 보여 줍니다.</p>
   </div>
-  <div class="monitor-tools">
-    <label
-      >조회 기간<select id="monitor-window">
-        <option value="2">최근 2시간</option>
-        <option value="24">최근 24시간</option>
-        <option value="168">최근 7일</option>
-        <option value="custom">날짜 선택</option>
-      </select></label
-    ><button type="button" id="monitor-health" class="health-pill">
-      수집 대기
-    </button>
-  </div>
+  <div class="page-actions"><label class="field-inline"><span>기간</span><select id="monitor-window">
+    <option value="2">최근 2시간</option>
+    <option value="24">최근 24시간</option>
+    <option value="168">최근 7일</option>
+    <option value="custom">날짜 선택</option>
+  </select></label></div>
 </section>
-<form id="history-range" class="monitor-tools" hidden>
-  <label>시작 날짜<input id="history-start" type="date" required /></label>
-  <label>종료 날짜<input id="history-end" type="date" required /></label>
-  <button type="submit">조회</button
-  ><span class="muted">최대 31일 · 현지 시간 기준</span>
+<form id="history-range" class="panel form-row" hidden>
+  <div><label for="history-start">시작 날짜</label><input id="history-start" type="date" required></div>
+  <div><label for="history-end">종료 날짜</label><input id="history-end" type="date" required></div>
+  <button type="submit">조회</button>
+  <p class="note">최대 31일까지 고를 수 있습니다.</p>
 </form>
-<p id="history-summary" class="muted"></p>
-<div class="monitor-meta">
-  <span id="monitor-time">수집 대기</span>
-  <div class="monitor-actions">
-    <button id="monitor-hardware-open" class="secondary btn-sm" type="button">하드웨어</button>
-    <button id="monitor-events-open" class="secondary btn-sm" type="button">변경 기록</button>
-    <button id="monitor-info-open" class="secondary btn-sm" type="button">집계 기준</button>
-    <button id="retention-open" type="button" class="secondary btn-sm">기록 보관</button>
+<p id="monitor-error" class="notice is-bad" role="status" hidden></p>
+<div class="list-tools">
+  <p class="meta-line"><span id="monitor-health" class="state is-idle">재는 중</span> <span id="monitor-time"></span> <span id="history-summary" class="note"></span></p>
+  <div class="form-actions">
+    <button id="monitor-hardware-open" class="btn-sm" type="button">GPU와 디스크 상태</button>
+    <button id="monitor-events-open" class="btn-sm" type="button">서버 알림</button>
+    <button id="monitor-info-open" class="btn-sm" type="button">집계 기준</button>
+    <button id="retention-open" type="button" class="btn-sm">기록 보관</button>
   </div>
 </div>
+<ul id="monitor-issues" class="issue-list" hidden></ul>
 
-<!-- Server-wide trends for the selected period -->
-<h2>서버 사용 추이</h2>
-<div id="monitor-overview" class="trend-grid"></div>
+<section class="panel" aria-labelledby="trend-title">
+  <h2 id="trend-title">서버 전체 추이</h2>
+  <div id="monitor-overview" class="trend-grid"></div>
+</section>
 <div id="gpu-attribution"></div>
 
-<!-- Lab selector for the per-user drilldown -->
-<section class="cloud-panel trend-lab-panel" aria-label="연구실별 사용 기록">
-  <div class="cloud-panel-head">
-    <h2>연구실별 사용 기록</h2>
-    <span class="cloud-panel-note">연구실을 선택하면 사용자별 기록이 열립니다.</span>
-  </div>
-  <div class="trend-lab-head" aria-hidden="true">
-    <span>연구실</span><span>GPU</span><span>CPU</span><span>메모리</span><span>디스크</span>
-  </div>
-  <div id="monitor-labs" class="trend-lab-list"></div>
+<section class="panel" aria-labelledby="lab-record-title">
+  <div class="panel-head"><h2 id="lab-record-title">연구실별 지금 값</h2><span class="note">연구실을 누르면 아래에 계정별 값이 나옵니다.</span></div>
+  <table class="stack-phone">
+    <thead><tr><th>연구실</th><th>GPU 사용률</th><th>CPU</th><th>메모리</th><th>디스크</th><th>네트워크</th></tr></thead>
+    <tbody id="monitor-labs"></tbody>
+  </table>
 </section>
 
-<!-- Selected Lab Inline Member Drilldown -->
-<section id="lab-users-panel" class="card card-pad" hidden>
-  <div class="usage-heading">
-    <h2 id="lab-users-title"></h2>
-    <button id="lab-users-close" type="button" class="secondary">접기</button>
-  </div>
-  <p class="muted">
-    CPU·메모리는 계정 환경 기준이며 GPU·연구실 디스크는 연구실 단위 공동 자원입니다.
-  </p>
-  <h3>사용자별 자원</h3>
-  <div id="monitor-users" class="monitor-user-grid"></div>
-  <div id="selected-gpu-unassigned"></div>
-  <h3>네트워크 사용량</h3>
-  <div class="network-legend"><span>● 수신</span><span>● 송신</span></div>
-  <div id="network-ranking" class="network-ranking"></div>
+<section id="lab-users-panel" class="panel" aria-labelledby="lab-users-title" hidden>
+  <div class="panel-head"><h2 id="lab-users-title"></h2><button id="lab-users-close" type="button" class="btn-sm">접기</button></div>
+  <p class="note" id="lab-users-note"></p>
+  <table class="stack-phone">
+    <thead id="monitor-users-head"></thead>
+    <tbody id="monitor-users"></tbody>
+  </table>
+  <h3>네트워크</h3>
+  <div id="network-ranking"></div>
 </section>
+<div id="selected-gpu-unassigned"></div>
 
-<!-- Who used how much in the selected period, for finding the source of overuse -->
-<section id="usage-panel" class="cloud-panel usage-panel" aria-labelledby="usage-title" hidden>
-  <div class="cloud-panel-head">
+<section id="usage-panel" class="panel" aria-labelledby="usage-title" hidden>
+  <div class="panel-head">
     <h2 id="usage-title">계정별 사용량</h2>
-    <a id="usage-csv" class="button secondary btn-sm" href="/api/telemetry/usage.csv?hours=2" download>CSV로 저장</a>
+    <a id="usage-csv" class="button btn-sm" href="/api/telemetry/usage.csv?hours=2" download>CSV로 저장</a>
   </div>
-  <p class="muted usage-intro">선택한 기간 동안 연구실과 계정마다 얼마나 썼는지 많이 쓴 순서로 보여 줍니다. 가장 많았던 때를 함께 기록합니다.</p>
-  <div class="usage-metric" role="group" aria-label="볼 항목">
+  <p>고른 기간에 많이 쓴 순서로 보여 줍니다.</p>
+  <div class="switch is-wrap" role="group" aria-label="볼 항목">
     <button type="button" data-metric="network" aria-pressed="true">네트워크</button>
     <button type="button" data-metric="gpu" aria-pressed="false">GPU</button>
     <button type="button" data-metric="memory" aria-pressed="false">메모리</button>
-    <button type="button" data-metric="disk" aria-pressed="false">디스크 읽기·쓰기</button>
+    <button type="button" data-metric="disk" aria-pressed="false">디스크 읽기와 쓰기</button>
     <button type="button" data-metric="storage" aria-pressed="false">저장 공간</button>
     <button type="button" data-metric="cpu" aria-pressed="false">CPU</button>
   </div>
-  <div class="scroll">
-    <table class="plain-table usage-table">
-      <thead><tr><th scope="col">연구실 · 계정</th><th scope="col">사용량</th><th scope="col">가장 많았던 때</th></tr></thead>
-      <tbody id="usage-rows"></tbody>
-    </table>
-  </div>
-  <p id="usage-coverage" class="muted usage-coverage"></p>
+  <table class="stack-phone usage-table">
+    <thead><tr><th scope="col">계정</th><th scope="col">사용량</th><th scope="col">가장 많았던 때</th></tr></thead>
+    <tbody id="usage-rows"></tbody>
+  </table>
+  <p id="usage-coverage" class="note"></p>
 </section>
 
-<dialog id="retention-dialog" class="insight-dialog">
+<dialog id="retention-dialog" aria-labelledby="retention-title">
   <form id="retention-form">
-    <input type="hidden" name="csrf" value="{{session.csrf}}" />
-    <h2>기록 보관</h2>
-    <p>기본 설정: 상세 7일 · 요약 90일. 수집은 1분, 요약은 15분 간격입니다.</p>
-    <label
-      >상세 기록<select id="raw-days">
-        <option value="1">1일</option>
-        <option value="3">3일</option>
-        <option value="7">7일</option>
-      </select></label
-    >
-    <label
-      >전체 보관 기간<select id="archive-days">
-        <option value="30">30일</option>
-        <option value="60">60일</option>
-        <option value="90">90일</option>
-        <option value="180">180일</option>
-      </select></label
-    >
-    <p>
-      기간을 줄이면 초과 기록이 자동 삭제됩니다. 삭제된 기록은 복원되지
-      않습니다.
-    </p>
-    <label
-      ><input id="retention-ack" type="checkbox" />보관 기간과 자동 삭제를
-      확인했습니다.</label
-    >
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <h2 id="retention-title">기록 보관</h2>
+    <p>1분마다 잰 상세 기록은 7일, 15분마다 줄인 요약은 90일 보관하는 것이 기본입니다.</p>
+    <label for="raw-days">상세 기록</label>
+    <select id="raw-days"><option value="1">1일</option><option value="3">3일</option><option value="7">7일</option></select>
+    <label for="archive-days">전체 보관 기간</label>
+    <select id="archive-days"><option value="30">30일</option><option value="60">60일</option><option value="90">90일</option><option value="180">180일</option></select>
+    <p>기간을 줄이면 넘친 기록이 자동으로 지워지고 되살릴 수 없습니다.</p>
+    <label class="choice"><input id="retention-ack" type="checkbox"><span>보관 기간과 자동 삭제를 확인했습니다.</span></label>
     <p id="retention-result" role="status"></p>
-    <button type="submit">저장</button
-    ><button type="button" id="retention-close" class="secondary">닫기</button>
+    <div class="form-actions"><button type="submit">저장</button><button type="button" id="retention-close">닫기</button></div>
   </form>
 </dialog>
-<p id="monitor-error" role="status"></p>
-<dialog id="monitor-detail" class="insight-dialog">
-  <div class="usage-heading">
-    <h2 id="detail-title"></h2>
-    <button type="button" id="detail-close" class="secondary" aria-label="닫기">
-      ✕
-    </button>
-  </div>
+<dialog id="monitor-detail" aria-labelledby="detail-title">
+  <div class="panel-head"><h2 id="detail-title"></h2><button type="button" id="detail-close" class="btn-sm">닫기</button></div>
   <div id="detail-body"></div>
 </dialog>
 <script defer src="/static/visual-metrics.js"></script>

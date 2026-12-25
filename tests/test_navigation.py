@@ -6,6 +6,7 @@ import pathlib
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
@@ -43,6 +44,7 @@ class NavigationTests(unittest.TestCase):
         self.calls.append(request)
         action = request['action']
         if action == 'linux_session': return {'username': 'review'}
+        if action == 'linux_login': return {'username': 'review', 'token': 'test-token'}
         if action == 'status': return self.data
         if action == 'catalog': return self.catalog
         if action == 'files': raise ValueError('test only')
@@ -74,7 +76,7 @@ class NavigationTests(unittest.TestCase):
             gpu(0), gpu(1), gpu(2, external_containers=[dict(name='other-service')]), gpu(3, unresolved_work=True), gpu(4, util=5), gpu(5, used=900)])
         self.data['labs'][0].update(storage_gb=100, used_gb=10)
         html = self.client.get('/labs/alpha/files').get_data(as_text=True)
-        self.assertIn('1 / 6 <small>(여유 140 GB 할당 가능)</small>', html)
+        self.assertIn('<dt>빈 GPU</dt><dd>1 / 6</dd>', html)
 
     def test_existing_environment_empty_state_and_mode_links(self):
         html = self.client.get('/labs/add/existing').get_data(as_text=True)
@@ -102,6 +104,40 @@ class NavigationTests(unittest.TestCase):
     def test_unknown_lab_and_section_not_found(self):
         for route in ['/containers/unknown','/containers/alpha/delete']:
             self.assertEqual(self.client.get(route).status_code, 404)
+
+    def sign_in(self, visitor, address):
+        with visitor.session_transaction() as session: session['csrf'] = 'test-csrf'
+        return visitor.post(address, data={'csrf': 'test-csrf', 'username': 'review', 'password': 'test only'})
+
+    def test_signing_in_leads_back_to_the_page_asked_for(self):
+        visitor = self.web.app.test_client()
+        answer = visitor.get('/labs/alpha/files?path=a%26b&x=1')
+        self.assertEqual(answer.status_code, 302)
+        address = urlsplit(answer.headers['Location'])
+        self.assertEqual(address.path, '/login')
+        self.assertEqual(parse_qs(address.query), {'next': ['/labs/alpha/files?path=a%26b&x=1']})
+        self.assertEqual(self.sign_in(visitor, answer.headers['Location']).headers['Location'], '/labs/alpha/files?path=a%26b&x=1')
+
+    def test_ended_sign_in_leads_back_too_and_data_requests_stay_401(self):
+        def ended(request):
+            if request['action'] == 'linux_session': raise ValueError('session ended')
+            return self.call(request)
+        with patch.object(self.web, 'call', side_effect=ended):
+            self.assertEqual(self.client.get('/containers/alpha').headers['Location'], '/login?next=/containers/alpha')
+            with self.client.session_transaction() as session: session['linux_token'] = 'test-token'
+            self.assertEqual(self.client.get('/api/status').status_code, 401)
+        visitor = self.web.app.test_client()
+        self.assertEqual(visitor.get('/api/status').status_code, 401)
+        self.assertEqual(visitor.get('/').headers['Location'], '/login')
+        self.assertFalse(any(c['action'] == 'status' for c in self.calls))
+
+    def test_sign_in_never_leads_off_the_site_or_to_something_that_is_not_a_page(self):
+        for target in ['https://outside.example/labs', '//outside.example/', '/%5coutside.example', '/%2foutside.example', 'javascript:alert(1)',
+                       '/login?next=/labs', '/language?lang=en', '/logout', '/api/status', '/static/style.css', '', 'labs']:
+            with self.subTest(target=target):
+                answer = self.sign_in(self.web.app.test_client(), '/login?' + urlencode({'next': target}))
+                self.assertEqual(answer.status_code, 302)
+                self.assertEqual(answer.headers['Location'], '/')
 
     def test_english_navigation(self):
         with self.client.session_transaction() as session: session['language']='en'

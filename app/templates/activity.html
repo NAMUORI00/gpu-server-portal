@@ -1,65 +1,35 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>작업 기록</span>{% endblock %}
 {% block content %}
-<section class="page-head">
-  <div>
-    <h1>작업 기록</h1>
-    <p>작업 종류 · 대상 · 처리 결과</p>
-  </div>
-</section>
+<section class="page-head"><div><h1>작업 기록</h1><p>누가 언제 무엇을 바꿨고 어떻게 끝났는지 최근 것부터 보여 줍니다.</p></div></section>
 {% if jobs %}
-<section class="card card-pad">
-  <h2>실행 작업</h2>
-  <div class="activity-jobs">
-    {% for j in jobs %}
-    <article class="job-card">
-      <span class="activity-icon" aria-hidden="true"
-        >{{'↻' if j.state in ['running','queued'] else '✓' if
-        j.state=='complete' else '!'}}</span
-      >
-      <div>
-        <strong
-          >{{
-          (data.labs|selectattr('id','equalto',j.lab)|map(attribute='title')|list|first)
-          or j.lab }}</strong
-        >
-        <p>{{j.message}}</p>
-        <small>{{j.time}}</small>
-      </div>
-      <span class="badge"
-        >{{'진행 중' if j.state=='running' else '대기' if j.state=='queued' else
-        '완료' if j.state=='complete' else '실패' if j.state=='failed' else
-        '확인 필요'}}</span
-      >
-    </article>
-    {% endfor %}
-  </div>
+<section class="panel" aria-labelledby="jobs-title">
+  <h2 id="jobs-title">오래 걸리는 작업</h2>
+  <div class="job-list">{% for j in jobs %}<p{% if j.state == 'failed' %} class="is-bad"{% endif %}>{{j.time}} · {{ (data.labs|selectattr('id','equalto',j.lab)|map(attribute='title')|list|first) or j.lab }} · {{ {'running':'진행 중','queued':'대기 중','complete':'완료','failed':'실패'}.get(j.state, '확인 필요') }} · {{j.message}}</p>{% endfor %}</div>
 </section>
 {% endif %}
-<section class="card card-pad">
-  <h2>최근 관리 기록</h2>
-  <div class="activity-timeline">
+{% macro target(e) %}{{e.lab}}{% if e.user != '전체' %}, {{e.user}}{% endif %}{% endmacro %}
+{% macro actor(e) %}{{ '알 수 없음' if e.actor == 'N/A' else e.actor }}{% endmacro %}
+<section class="panel" aria-labelledby="records-title">
+  <h2 id="records-title">최근 관리 기록</h2>
+  <table class="stack-phone is-brief">
+    <thead><tr><th>시각</th><th>관리자</th><th>대상</th><th>한 일</th><th>결과</th></tr></thead>
+    <tbody>
     {% for e in records if not e.read %}
-    <details class="activity-entry {{e.state}}">
-      <summary>
-        <span class="activity-icon" aria-hidden="true">{{e.icon}}</span
-        ><span class="activity-main"
-          ><strong>{{e.label}}</strong><span>{{e.lab}} · {{e.user}}</span></span
-        ><span class="activity-result">{{e.label_result}}</span
-        ><time>{{e.time}}</time>
-      </summary>
-      <dl>
-        <dt>실행 관리자</dt><dd>{{e.actor}}</dd><dt>작업 식별자</dt>
-        <dd><code>{{e.code}}</code></dd>
-        <dt>대상 연구실</dt>
-        <dd>{{e.lab}}</dd>
-        <dt>대상 사용자</dt>
-        <dd>{{e.user}}</dd>
-      </dl>
-    </details>
-    {% else %}
-    <p>기록 없음</p>
-    {% endfor %}
-  </div>
+      <tr>
+        <td><span class="cell-label">시각</span><time>{{e.time}}</time></td>
+        <td><span class="cell-label">관리자</span><span>{{actor(e)}}</span></td>
+        <td class="cell-wrap"><span class="cell-label">대상</span><span>{{target(e)}}</span></td>
+        <td class="cell-title">{{e.label}}{% if e.label == '관리 작업' %} <code>{{e.code}}</code>{% endif %}</td>
+        <td><span class="cell-label">결과</span><span{% if e.state != 'ok' %} class="state {{ 'is-bad' if e.state in ['denied','failed'] else 'is-warn' }}"{% endif %}>{{e.label_result}}</span></td>
+      </tr>
+    {% else %}<tr><td colspan="5">기록이 없습니다.</td></tr>{% endfor %}
+    </tbody>
+  </table>
 </section>
-<details class="card card-pad"><summary>조회 기록</summary>{% for e in records if e.read %}<p>{{e.icon}} {{e.label}} · {{e.lab}} · {{e.time}}</p>{% else %}<p>기록 없음</p>{% endfor %}</details>{% endblock %}
+<details class="panel fold">
+  <summary>조회 기록</summary>
+  <p class="note">무엇도 바꾸지 않고 보기만 한 기록입니다.</p>
+  <div class="job-list">{% for e in records if e.read %}<p>{{e.time}} · {{actor(e)}} · {{target(e)}} · {{e.label}}</p>{% else %}<p>기록이 없습니다.</p>{% endfor %}</div>
+</details>
+{% endblock %}

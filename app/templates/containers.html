@@ -1,76 +1,74 @@
 {% extends 'base.html' %}
+{% import '_parts.html' as parts %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>컨테이너 관리</span>{% endblock %}
 {% block content %}
-{% set STATE_WORD = {'running': '실행 중', 'exited': '중지됨', 'created': '만들어만 둠', 'paused': '일시 정지', 'restarting': '다시 시작 중', 'dead': '오류', 'removing': '지우는 중'} %}
+{% macro gpus_of(row) %}{% if row.gpus %}GPU {{ row.gpus|join(', ') if row.gpus|length < 8 else '0-7' }}{% else %}<span>없음</span>{% endif %}{% endmacro %}
+{% macro image_of(row) %}{% if row.image and row.image.startswith('sha256:') %}<span>이미지 번호</span> {{row.image[7:19]}}{% else %}{{row.image or '-'}}{% endif %}{% endmacro %}
 <section class="page-head">
-  <div>
-    <h1>컨테이너 관리</h1>
-    <p>연구실마다 쓰는 컨테이너를 묶어서 보여 줍니다. 줄을 누르면 자세한 내용과 관리 화면이 열립니다.</p>
-  </div>
-  <a class="button secondary" href="/labs/add">연구실 추가</a>
+  <div><h1>컨테이너 관리</h1><p>이름을 누르면 자세한 내용을 볼 수 있습니다. 연구실 컨테이너는 다시 시작하거나 초기화할 수도 있습니다.</p></div>
+  <div class="page-actions"><a class="button" href="/labs/add">연구실 추가</a></div>
 </section>
 
-<section class="cloud-panel ctr-list" aria-label="컨테이너 목록">
-  <form method="get" class="ctr-toolbar">
-    <div class="ctr-filter" role="group" aria-label="상태로 거르기">
-      {% for key, label in [('running', '실행 중'), ('stopped', '중지됨'), ('all', '전체')] %}
-      <a href="?state={{key}}{{ '&q=' ~ query|urlencode if query else '' }}" class="{{ 'is-active' if key == state else '' }}" aria-current="{{ 'true' if key == state else 'false' }}"><span>{{label}}</span> <strong>{{counts[key]}}</strong></a>
-      {% endfor %}
-    </div>
-    <input type="hidden" name="state" value="{{state}}">
-    <div class="ctr-search"><label><span class="sr-only">컨테이너 검색</span><input type="search" name="q" value="{{query}}" placeholder="이름 · 이미지 · ID"></label><button class="secondary btn-sm">검색</button></div>
-  </form>
+<form method="get" class="list-tools">
+  <div class="switch" role="group" aria-label="상태로 거르기">
+    {% for key, label in [('running', '실행 중'), ('stopped', '꺼져 있음'), ('all', '전체')] %}<a href="?state={{key}}{{ '&q=' ~ query|urlencode if query else '' }}"{% if key == state %} class="active" aria-current="true"{% endif %}><span>{{label}}</span> {{counts[key]}}</a>{% endfor %}
+  </div>
+  <input type="hidden" name="state" value="{{state}}">
+  <div class="search-row"><label class="search-field"><span class="sr-only">컨테이너 검색</span><input type="search" name="q" value="{{query}}" placeholder="이름, 이미지, ID로 찾기"></label><button>찾기</button></div>
+</form>
 
-  {% for group in groups %}
-  <div class="ctr-group">
-    <div class="ctr-group-head">
-      {% if group.kind == 'lab' %}
-      <div class="ctr-group-title">
-        <a href="/containers/{{group.lab.id}}"><strong>{{group.lab.title}}</strong></a>
-        <small><span>계정</span> {{group.lab.users|length}} · GPU {{ (group.lab.gpu_indices or [group.lab.gpu])|join(', ') }}{% if not group.lab.writable %} · <span>조회 전용</span>{% endif %}</small>
-      </div>
-      <span class="ctr-group-state {{ 'is-on' if group.running and group.running == group.total else 'is-part' if group.running else '' }}"><span>실행 중</span> {{group.running}} / {{group.total}}</span>
-      {% else %}
-      <div class="ctr-group-title">
-        <strong>연구실에 속하지 않은 컨테이너</strong>
-        <small>Orvia가 만들지 않은 컨테이너입니다. 상태만 볼 수 있습니다.</small>
-      </div>
-      <span class="ctr-group-state {{ 'is-on' if group.running else '' }}"><span>실행 중</span> {{group.running}} / {{group.total}}</span>
-      {% endif %}
-    </div>
-    {% if group.rows %}
-    <ul class="ctr-rows">
+{% set lab_groups = groups|selectattr('kind','equalto','lab')|list %}
+{% if lab_groups %}
+<section class="panel" aria-labelledby="ctr-lab-title">
+  <h2 id="ctr-lab-title">연구실 컨테이너</h2>
+  <table class="stack-phone">
+    <thead><tr><th>이름</th><th>연구실</th><th>상태</th><th>GPU</th><th>계정</th><th>이미지</th></tr></thead>
+    <tbody>
+    {% for group in lab_groups %}
       {% for row in group.rows %}
-      {% set short_image = ('이미지 ID ' ~ row.image[7:19]) if row.image and row.image.startswith('sha256:') else row.image %}
-      <li>
-        <a class="ctr-row" href="{{row.href}}">
-          <span class="state-text {{ 'is-on' if row.state == 'running' else '' }}">{{ STATE_WORD.get(row.state, row.state) }}</span>
-          <span class="ctr-row-name"><strong>{{row.name}}</strong>{% if row.accounts %}<small><span>계정</span> {{row.accounts|length}}{% if row.accounts|length > 1 %} · <span>공용</span>{% endif %}</small>{% endif %}</span>
-          <span class="ctr-row-image" title="{{row.image}}">{{short_image or '—'}}</span>
-          <span class="ctr-row-gpu">{% if row.gpus %}GPU {{ row.gpus|join(', ') if row.gpus|length < 8 else '0–7' }}{% else %}<span>GPU 없음</span>{% endif %}</span>
-          <span class="ctr-row-go" aria-hidden="true">›</span>
-        </a>
-      </li>
+      <tr>
+        <td class="cell-title"><a href="{{row.href}}">{{row.name}}</a></td>
+        <td><span class="cell-label">연구실</span><span>{{group.lab.title}}{% if not group.lab.writable %} <span class="note">보기만 가능</span>{% endif %}</span></td>
+        <td><span class="cell-label">상태</span>{{parts.container_state(row.state)}}</td>
+        <td><span class="cell-label">GPU</span><span>{{gpus_of(row)}}</span></td>
+        <td><span class="cell-label">계정</span><span>{{row.accounts|length}}</span></td>
+        <td class="cell-wrap"><span class="cell-label">이미지</span><span>{{image_of(row)}}</span></td>
+      </tr>
+      {% else %}
+      <tr><td class="cell-title"><a href="/containers/{{group.lab.id}}">{{group.lab.title}}</a></td><td colspan="5">컨테이너가 없습니다.</td></tr>
       {% endfor %}
-    </ul>
-    {% else %}
-    <p class="ctr-empty">컨테이너가 없습니다.</p>
-    {% endif %}
-  </div>
-  {% else %}
-  <p class="ctr-empty">조건에 맞는 컨테이너가 없습니다.</p>
-  {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
 </section>
+{% endif %}
+
+{% for group in groups if group.kind != 'lab' %}
+<section class="panel" aria-labelledby="ctr-outside-title">
+  <div class="panel-head"><h2 id="ctr-outside-title">연구실에 속하지 않은 컨테이너</h2><span class="note">보기만 가능</span></div>
+  <table class="stack-phone">
+    <thead><tr><th>이름</th><th>상태</th><th>GPU</th><th>이미지</th></tr></thead>
+    <tbody>
+    {% for row in group.rows %}
+      <tr>
+        <td class="cell-title"><a href="{{row.href}}">{{row.name}}</a></td>
+        <td><span class="cell-label">상태</span>{{parts.container_state(row.state, false)}}</td>
+        <td><span class="cell-label">GPU</span><span>{{gpus_of(row)}}</span></td>
+        <td class="cell-wrap"><span class="cell-label">이미지</span><span>{{image_of(row)}}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% if not groups %}<section class="panel"><p>조건에 맞는 컨테이너가 없습니다.</p></section>{% endif %}
 
 {% if catalog.available %}
-<section class="cloud-panel ctr-list">
-  <div class="cloud-panel-head">
-    <div class="lab-panel-title"><h2>연구실에 연결할 수 있는 환경</h2><p class="cloud-panel-note">연구실 추가에서 기존 환경으로 등록할 수 있습니다.</p></div>
-    <a class="cloud-panel-link" href="/labs/add/existing">기존 환경 연결 ›</a>
-  </div>
-  <ul class="ctr-rows">
-    {% for item in catalog.available %}<li><div class="ctr-row is-static"><span class="ctr-row-name"><strong>{{item.name}}</strong></span><span class="ctr-row-image" title="{{item.image}}">{{item.image}}</span></div></li>{% endfor %}
-  </ul>
+<section class="panel" aria-labelledby="ctr-available-title">
+  <div class="panel-head"><h2 id="ctr-available-title">연구실에 연결할 수 있는 환경</h2><a href="/labs/add/existing">기존 환경 연결</a></div>
+  <table class="stack-phone"><thead><tr><th>이름</th><th>이미지</th></tr></thead><tbody>
+    {% for item in catalog.available %}<tr><td class="cell-title">{{item.name}}</td><td class="cell-wrap"><span class="cell-label">이미지</span><span>{{image_of(item)}}</span></td></tr>{% endfor %}
+  </tbody></table>
 </section>
 {% endif %}
 {% endblock %}

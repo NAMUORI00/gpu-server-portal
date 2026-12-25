@@ -1,74 +1,78 @@
 {% extends 'base.html' %}
+{% import '_units.html' as units %}
+{% import '_gpu.html' as gpus %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/labs">연구실</a><span class="crumb-sep" aria-hidden="true">/</span><a href="/labs/add">연구실 추가</a><span class="crumb-sep" aria-hidden="true">/</span><span>새 환경 만들기</span>{% endblock %}
 {% block content %}
-<a class="back-link" href="/labs/add">‹ 연구실 추가</a>
-<h1>연구실 추가</h1>
+<section class="page-head"><div><h1>연구실 추가</h1><p>세 단계로 정하고, 마지막에 한 번 더 확인한 뒤 만듭니다.</p></div></section>
 {% include 'lab_add_tabs.html' %}
-<h2>새 환경 만들기</h2>
-<p>연구실 구성을 준비하고 확인 후 생성합니다.</p>
-<section class="card card-pad provision-wizard">
-<nav class="wizard-steps" aria-label="생성 단계"><span data-step-label="0">1 · 연구실·이미지</span><span data-step-label="1">2 · 자원 배정</span><span data-step-label="2">3 · 첫 사용자</span></nav>
+<section class="panel wizard">
+<ol class="steps" aria-label="생성 단계"><li data-step-label="0">1. 연구실과 이미지</li><li data-step-label="1">2. 자원</li><li data-step-label="2">3. 첫 사용자</li></ol>
 <form id="create-lab-form" method="post" action="/provision/prepare" data-impact="새 연구실 생성 준비" data-submit-label="생성 설정 준비" data-review-tone="safe" data-review="표시된 구성으로 연구실 생성 계획을 준비합니다. 기존 연구실 컨테이너에는 영향을 주지 않습니다.">
 <input type="hidden" name="csrf" value="{{session.csrf}}">
 <input type="hidden" name="ack_shared" value="">
-<div class="lab-blueprint" aria-label="구성 미리보기">
-<div class="blueprint-heading"><strong>구성 미리보기</strong><small>생성 전 설정</small></div>
-<div class="blueprint-nodes">
-<div class="blueprint-node">
-  <svg class="node-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7L12 2.5Z"/><path d="M3.5 7 12 11.5 20.5 7"/><path d="M12 11.5v10"/></svg>
-  <small>Docker 이미지</small><strong id="blueprint-image">—</strong>
-</div>
-<div class="blueprint-node">
-  <svg class="node-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/></svg>
-  <small>GPU</small><strong id="blueprint-gpu">—</strong>
-</div>
-<div class="blueprint-node">
-  <svg class="node-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
-  <small>연구실 디스크</small><strong id="blueprint-storage">—</strong>
-</div>
-<div class="blueprint-node">
-  <svg class="node-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"/></svg>
-  <small>계정</small><strong id="blueprint-user">—</strong>
-</div>
-</div></div>
+
 <section data-wizard-step="0">
-<label for="new-lab-title">연구실 이름</label><input id="new-lab-title" name="title" required maxlength="100" placeholder="교수님 연구실">
+<label for="new-lab-title">연구실 이름</label><input id="new-lab-title" name="title" required maxlength="100" placeholder="예: 로보틱스 연구실">
 <h2>사용할 Docker 이미지</h2>
-<label class="official-mode"><input type="radio" name="image_mode" value="official" checked>공식 공급자 이미지</label>
-<div id="official-images">
-<div class="creation-summary" aria-live="polite"><small>선택한 이미지</small><strong id="selected-official-image"></strong></div><details class="wizard-advanced"><summary>기존 연구실 기반 이미지</summary><div class="official-base-cards">{% for item in environment_templates.bases %}<button type="button" class="official-base" data-base-provider="{{item.provider}}" data-base-tag="{{item.tag}}"><svg class="choice-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7L12 2.5Z"/></svg><strong>{{item.label}}</strong><small>현재 연구실에서 사용한 공식 베이스</small></button>{% endfor %}</div></details>
-<p>공식 베이스에 SSH·Python 기본 도구를 구성합니다. Conda·추가 라이브러리는 베이스 이미지와 별도입니다.</p>
-<div class="form-grid"><div><label for="provision-provider">공급자</label><select id="provision-provider" name="image_provider"><option value="cuda">NVIDIA CUDA · Docker Hub</option><option value="pytorch">NVIDIA PyTorch · NGC</option></select></div><div><label for="provision-tag">이미지 버전</label><select id="provision-tag" name="image_tag" disabled></select></div></div><p id="provision-catalog-status" role="status"></p>
+<label class="choice"><input type="radio" name="image_mode" value="official" checked><span>공식 이미지</span></label>
+<div id="official-images" class="choice-body">
+<p>공식 이미지에 SSH와 Python 기본 도구를 더해 만듭니다. Conda와 다른 라이브러리는 들어 있지 않습니다.</p>
+<div class="form-grid"><div><label for="provision-provider">종류</label><select id="provision-provider" name="image_provider"><option value="cuda">NVIDIA CUDA · Docker Hub</option><option value="pytorch">NVIDIA PyTorch · NGC</option></select></div><div><label for="provision-tag">이미지 버전</label><select id="provision-tag" name="image_tag" disabled></select></div></div>
+<p id="provision-catalog-status" class="note" role="status"></p>
+{% if environment_templates.bases %}<details class="fold"><summary>다른 연구실이 쓰는 공식 버전에서 고르기</summary><div class="choices">{% for item in environment_templates.bases %}<button type="button" class="btn-sm" data-base-provider="{{item.provider}}" data-base-tag="{{item.tag}}" aria-pressed="false">{{item.label}}</button>{% endfor %}</div></details>{% endif %}
+<p class="note" aria-live="polite"><span>선택한 이미지</span> <code id="selected-official-image"></code></p>
 </div>
-<details class="wizard-advanced" id="advanced-images"><summary>고급 · 개별 연구실 이미지 재사용</summary><label><input type="radio" name="image_mode" value="registered">개별 이미지 재사용</label><div id="registered-images" hidden><p>개별 연구실 이미지만 재사용합니다. 저장 자료 복원이나 실행 중인 환경의 복제는 수행하지 않습니다.</p><div id="image-drop" class="resource-drop" data-drop-kind="image" role="status">이미지를 선택하거나 여기에 놓으세요</div><div class="environment-choices">{% for item in environment_templates.registered %}<label class="environment-choice" draggable="true" data-drag-kind="image"><input type="radio" name="source_container" value="{{item.source}}"><svg class="choice-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7L12 2.5Z"/></svg><strong>{{item.label}}</strong><span>{{item.title}}</span></label>{% endfor %}</div></div></details>
-<details class="wizard-advanced"><summary>식별자 설정</summary><label for="new-lab-id">연구실 ID</label><input id="new-lab-id" name="id" required pattern="[a-z][a-z0-9-]{2,23}"><label for="new-storage-name">저장 폴더명</label><input id="new-storage-name" name="storage_name" pattern="[a-z][a-z0-9_-]{1,31}" placeholder="연구실 ID와 동일"><p>자동 생성된 ID를 그대로 사용해도 됩니다.</p></details>
+<details class="fold" id="advanced-images"><summary>이미 등록된 연구실의 이미지로 만들기</summary><label class="choice"><input type="radio" name="image_mode" value="registered"><span>등록된 이미지 사용</span></label><div id="registered-images" class="choice-body" hidden><p>이미지만 다시 씁니다. 그 연구실의 파일이나 실행 중인 환경은 옮기지 않습니다.</p><div class="pick-list is-text">{% for item in environment_templates.registered %}<label class="pick"><input type="radio" name="source_container" value="{{item.source}}"><strong>{{item.label}}</strong><span class="note">{{item.title}}</span></label>{% endfor %}</div></div></details>
+<details class="fold"><summary>연구실 ID와 저장 폴더 이름</summary><label for="new-lab-id">연구실 ID</label><input id="new-lab-id" name="id" required pattern="[a-z][a-z0-9\-]{2,23}"><label for="new-storage-name">저장 폴더 이름</label><input id="new-storage-name" name="storage_name" pattern="[a-z][a-z0-9_\-]{1,31}" placeholder="연구실 ID와 동일"><p class="note">자동으로 만든 ID를 그대로 써도 됩니다.</p></details>
 </section>
-<section data-wizard-step="1" hidden><h2>자원 배정</h2><p>미배정 GPU 중 번호가 가장 큰 유휴 GPU를 기본 선택합니다. 이미 배정된 GPU 선택 시 검토 모달에서 공유 경고가 표시됩니다.</p><div id="gpu-drop" class="resource-drop" data-drop-kind="gpu" role="status">GPU를 선택하거나 여기에 놓으세요</div><div class="wizard-gpus">{% for g in data.gpus|sort(attribute='index',reverse=true) %}{% set g_owners = [] %}{% for owner in data.labs %}{% if g.index in (owner.gpu_indices or [owner.gpu]) %}{% set _ = g_owners.append(owner) %}{% endif %}{% endfor %}<label class="wizard-gpu" draggable="true" data-drag-kind="gpu"><input type="radio" name="gpu_index" value="{{g.index}}" data-owner-title="{{g_owners|map(attribute='title')|join(', ')}}" data-gpu-busy="{{ 'yes' if (g.util > 0 or g.used > 32) else 'no' }}" required {{'checked' if g.index==default_gpu else ''}}><strong>GPU {{g.index}}</strong><span>{{g.name}}</span><small>{{ g_owners|map(attribute='title')|join(', ') if g_owners else '미배정 여유' }}</small><small>{{g.util}}% · {{"%.1f"|format(g.used/1024.0)}} / {{"%.0f"|format(g.total/1024.0)}} GB</small></label>{% endfor %}</div>
-<label for="new-storage-gb">공유 저장 용량 (GB)</label><div class="storage-presets"><button type="button" data-size="500">500 GB</button><button type="button" data-size="1000">1 TB</button><button type="button" data-size="5000">5 TB</button></div><input id="storage-range" type="range" min="1" max="{{changes.storage_max_gb or 1}}" value="{{[1000,changes.storage_max_gb or 1]|min}}" aria-label="저장 용량 조절"><input id="new-storage-gb" type="number" name="storage_gb" min="1" max="{{changes.storage_max_gb or 1}}" value="{{[1000,changes.storage_max_gb or 1]|min}}" required><p>CPU·시스템 메모리는 공유 사용으로 시작하며 생성 후 할당량을 조절할 수 있습니다.</p></section>
-<section data-wizard-step="2" hidden><h2>첫 사용자</h2><div class="form-grid"><div><label for="new-account">계정 ID</label><input id="new-account" name="new_user" pattern="[a-z][a-z0-9_]{1,30}" required autocomplete="off"></div><div><label for="new-password">비밀번호</label><input id="new-password" type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" required></div></div><details class="wizard-advanced"><summary>사용자 추가 정보</summary><label for="new-display-name">사용자명</label><input id="new-display-name" name="display_name" maxlength="100"><label for="new-student-id">학번</label><input id="new-student-id" name="student_id" maxlength="40"></details><div id="creation-summary" class="creation-summary"></div><p>설정을 검토한 뒤 별도 확인을 거쳐 생성합니다.</p></section>
-<div class="wizard-actions"><button id="wizard-back" class="secondary" type="button" hidden>이전</button><button id="wizard-next" type="button">다음</button><button id="wizard-submit" type="submit" hidden>생성 설정 검토</button></div>
+
+<section data-wizard-step="1" hidden>
+<h2>GPU</h2>
+<p>비어 있는 GPU 가운데 번호가 가장 큰 것을 먼저 골라 둡니다. 다른 곳이 쓰는 GPU를 고르면 확인 창에서 함께 쓰게 된다고 알립니다.</p>
+{% set ns = namespace(pick=none) %}
+{% for g in data.gpus %}{% if g.index == default_gpu and not g.external_containers %}{% set ns.pick = g.index %}{% endif %}{% endfor %}
+{% for g in data.gpus|sort(attribute='index',reverse=true) %}{% if ns.pick is none and gpus.state(g, data.labs) == 'free' %}{% set ns.pick = g.index %}{% endif %}{% endfor %}
+<div class="pick-list">{% for g in data.gpus|sort(attribute='index',reverse=true) %}{% set who = gpus.state(g, data.labs) %}{% set names = [gpus.labs_of(g, data.labs)|string, gpus.outside_of(g)|string]|select|join(', ') %}<label class="pick"><input type="radio" name="gpu_index" value="{{g.index}}" data-owner-title="{{names}}" data-gpu-busy="{{ 'yes' if (g.util > 0 or g.used > 32) else 'no' }}" required{{ ' disabled' if g.external_containers else '' }}{{ ' checked' if g.index == ns.pick else '' }}><strong>GPU {{g.index}}</strong><span class="pick-who">{% if names %}{{names}}{% elif who == 'busy' %}소속을 알 수 없는 작업{% else %}<span class="state is-free">비어 있음</span>{% endif %}</span><span class="note"><span>사용률</span> {{units.percent(g.util)}}, <span>GPU 메모리</span> {{units.memory_pair(g.used/1024, g.total/1024)}}</span></label>{% endfor %}</div>
+<h2>디스크</h2>
+<label for="new-storage-gb">연구실이 함께 쓸 용량 (GB)</label><div class="choices"><button type="button" class="btn-sm" data-size="500">500 GB</button><button type="button" class="btn-sm" data-size="1000">1 TB</button><button type="button" class="btn-sm" data-size="5000">5 TB</button></div>
+<div class="range-pair"><input id="storage-range" type="range" min="1" max="{{changes.storage_max_gb or 1}}" value="{{[1000,changes.storage_max_gb or 1]|min}}" aria-label="저장 용량 조절"><input id="new-storage-gb" type="number" name="storage_gb" min="1" max="{{changes.storage_max_gb or 1}}" value="{{[1000,changes.storage_max_gb or 1]|min}}" required></div>
+<p class="note">CPU와 메모리는 제한 없이 시작합니다. 만든 뒤 자원 조절에서 한도를 정할 수 있습니다.</p>
+</section>
+
+<section data-wizard-step="2" hidden>
+<h2>첫 사용자</h2>
+<div class="form-grid"><div><label for="new-account">계정 ID</label><input id="new-account" name="new_user" pattern="[a-z][a-z0-9_]{1,30}" required autocomplete="off"></div><div><label for="new-password">비밀번호</label><input id="new-password" type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="8자 이상" required></div></div>
+<details class="fold"><summary>이름과 학번 (선택)</summary><div class="form-grid"><div><label for="new-display-name">이름</label><input id="new-display-name" name="display_name" maxlength="100"></div><div><label for="new-student-id">학번</label><input id="new-student-id" name="student_id" maxlength="40"></div></div></details>
+</section>
+
+<section class="wizard-summary" aria-label="지금까지 정한 내용"><h2>지금까지 정한 내용</h2><dl class="facts is-inline">
+<div><dt>연구실</dt><dd id="blueprint-title">—</dd></div><div><dt>이미지</dt><dd id="blueprint-image">—</dd></div><div><dt>GPU</dt><dd id="blueprint-gpu">—</dd></div><div><dt>디스크</dt><dd id="blueprint-storage">—</dd></div><div><dt>계정</dt><dd id="blueprint-user">—</dd></div>
+</dl></section>
+<div class="form-actions"><button id="wizard-back" type="button" hidden>이전</button><button id="wizard-next" class="primary" type="button">다음</button><button id="wizard-submit" class="primary" type="submit" hidden>생성 설정 검토</button></div>
 </form></section>
+
+{% if changes.plans %}<h2 class="section-title">확인을 기다리는 구성</h2>{% endif %}
 {% for p in changes.plans %}
-<section class="card card-pad"><h2>{{p.title}}</h2>
-<table><tbody>
-<tr><th>연구실 ID</th><td>{{p.id}}</td></tr>
-<tr><th>Docker 이미지</th><td>{{p.official_image or p.source_label or '등록 이미지'}}</td></tr>
-<tr><th>계정</th><td>{{p.user}}</td></tr>
-<tr><th>GPU</th><td>{{p.index}}</td></tr>
-<tr><th>연구실 공유 저장공간</th><td>{{p.storage_gb}} GB</td></tr>
-<tr><th>CPU · 시스템 메모리</th><td>공유 사용</td></tr>
-<tr><th>SSH 포트</th><td>{{p.port}}</td></tr>
-<tr><th>교체 대상</th><td>{{p.replace or '—'}}</td></tr>
-</tbody></table>
+<section class="panel"><h3>{{p.title}}</h3>
+<dl class="facts">
+<div><dt>연구실 ID</dt><dd><code>{{p.id}}</code></dd></div>
+<div><dt>Docker 이미지</dt><dd>{{p.official_image or p.source_label or '등록 이미지'}}</dd></div>
+<div><dt>계정</dt><dd>{{p.user}}</dd></div>
+<div><dt>GPU</dt><dd>GPU {{p.index}}</dd></div>
+<div><dt>연구실 디스크</dt><dd>{{units.disk(p.storage_gb)}}</dd></div>
+<div><dt>CPU와 메모리</dt><dd>제한 없음</dd></div>
+<div><dt>SSH 포트</dt><dd>{{p.port}}</dd></div>
+{% if p.replace %}<div><dt>교체 대상</dt><dd>{{p.replace}}</dd></div>{% endif %}
+</dl>
 {% if p.replace %}<p>새 환경이 시작되면 기존 시험 계정과 저장공간을 제거합니다. 기존 파일은 복구용 보관본으로 남깁니다.</p>{% endif %}
-<form method="post" data-lab-title="{{p.title}}" data-impact="새 환경 생성" data-review="표시된 구성으로 새 환경을 생성합니다. 교체 대상이 있는 경우 해당 시험 환경이 제거됩니다."><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="plan" value="{{p.id}}"><input type="hidden" name="confirm" value="{{p.id}}">
-<label for="storage-name-{{p.id}}">저장 폴더명</label><input id="storage-name-{{p.id}}" name="storage_name" value="{{p.storage_name or p.id}}" pattern="[a-z][a-z0-9_-]{1,31}" minlength="2" maxlength="32" required autocomplete="off" data-storage-root="{{changes.storage_root}}">
-<p>서버 저장 경로: <code data-storage-preview>{{changes.storage_root}}/{{p.storage_name or p.id}}</code></p>
-<p>생성 후 실제 저장 경로 변경에는 별도 이전 작업이 필요합니다.</p>
-<button>구성 적용</button></form></section>
-{% else %}<p>적용 대기 중인 구성이 없습니다.</p>{% endfor %}
-<section class="card card-pad"><h2>진행 상태</h2><div id="provision-jobs">
-{% for j in changes.jobs %}<p>{{j.lab}} · {{j.state}} · {{j.message}}</p>{% else %}<p>작업 없음</p>{% endfor %}
+<form method="post" class="form-narrow" data-lab-title="{{p.title}}" data-impact="새 환경 생성" data-review="표시된 구성으로 새 환경을 생성합니다. 교체 대상이 있는 경우 해당 시험 환경이 제거됩니다."><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="plan" value="{{p.id}}"><input type="hidden" name="confirm" value="{{p.id}}">
+<label for="storage-name-{{p.id}}">저장 폴더 이름</label><input id="storage-name-{{p.id}}" name="storage_name" value="{{p.storage_name or p.id}}" pattern="[a-z][a-z0-9_\-]{1,31}" minlength="2" maxlength="32" required autocomplete="off" data-storage-root="{{changes.storage_root}}">
+<p class="note"><span>서버 저장 경로</span> <code data-storage-preview>{{changes.storage_root}}/{{p.storage_name or p.id}}</code></p>
+<p class="note">만든 뒤 저장 경로를 바꾸려면 파일을 따로 옮겨야 합니다.</p>
+<button>이 구성으로 만들기</button></form></section>
+{% endfor %}
+<section class="panel"><h2>만들기 진행 상태</h2><div id="provision-jobs" class="job-list">
+{% for j in changes.jobs %}<p>{{j.lab}} · {{ {'running':'진행 중','complete':'완료','queued':'대기 중','failed':'실패'}.get(j.state, j.state) }} · {{j.message}}</p>{% else %}<p>만들고 있는 환경이 없습니다.</p>{% endfor %}
 </div></section>
 <script defer src="/static/provision.js"></script>
 {% endblock %}

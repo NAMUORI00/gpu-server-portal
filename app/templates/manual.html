@@ -1,88 +1,53 @@
 {% extends 'base.html' %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>이용 안내서</span>{% endblock %}
 {% block content %}
-<section class="page-head">
-  <div>
-    <h1>이용 안내서</h1>
-    <p>연구실 설정을 기준으로 접속 안내서를 생성합니다.</p>
-  </div>
+<section class="page-head"><div><h1>이용 안내서</h1><p>연구실과 계정을 고르면 접속 방법을 담은 PDF를 만들 수 있습니다.</p></div></section>
+
+<section class="panel" aria-labelledby="manual-lab-title">
+  <h2 id="manual-lab-title">1. 연구실</h2>
+  <nav class="switch is-wrap" aria-label="연구실 선택">
+    {% for item in data.labs %}<a href="/manual?lab={{item.id}}"{% if item.id==lab.id %} class="active" aria-current="true"{% endif %}>{{item.title}}</a>
+    {% endfor %}
+  </nav>
 </section>
-<section class="manual-lab-grid" aria-label="연구실 선택">
-  {% for item in data.labs %}<a
-    class="manual-lab-card {{'selected' if item.id==lab.id else ''}}"
-    href="/manual?lab={{item.id}}"
-    aria-current="{{'true' if item.id==lab.id else 'false'}}"
-  >
-    <h2>{{item.title}}</h2>
-    <p class="manual-lab-specs">
-      <span>계정 {{item.users|length}}</span> · <span>GPU {{(item.gpu_indices or [item.gpu])|join(', ')}}</span> · <span>{{item.storage_gb}} GB</span>
-    </p>
-    <span class="manual-lab-state">{{'선택됨' if item.id==lab.id else '안내서 미리보기 ›'}}</span></a
-  >{% endfor %}
+
+<section class="panel" aria-labelledby="manual-accounts-title">
+  <h2 id="manual-accounts-title">2. 계정</h2>
+  <p>고른 계정만 문서에 들어갑니다. 계정은 바뀌지 않습니다.</p>
+  <fieldset class="check-list"><legend class="sr-only">문서에 넣을 계정</legend>{% for u in lab.users %}<label class="choice"><input type="checkbox" name="selected_account" value="{{u.name}}" form="manual-form" {% if u.name in selected_accounts %}checked{% endif %}><span>{{u.name}}</span></label>{% endfor %}</fieldset>
+  <button type="submit" form="manual-form" formaction="/manual">고른 계정으로 미리보기</button>
 </section>
-<section class="card card-pad manual-accounts" aria-labelledby="manual-accounts-title">
-  <h2 id="manual-accounts-title">출력 계정</h2>
-  <p class="muted">선택한 계정만 문서에 포함됩니다. 실제 계정은 변경되지 않습니다.</p>
-  <div class="pdf-account-chips">{% for u in lab.users %}<label class="pdf-account-chip"><input type="checkbox" name="selected_account" value="{{u.name}}" form="manual-form" {% if u.name in selected_accounts %}checked{% endif %}><span>{{u.name}}</span></label>{% endfor %}</div>
-  <button type="submit" class="secondary" form="manual-form" formaction="/manual">선택한 계정으로 미리보기</button>
-</section>
-<section class="card card-pad">
-  <h2>{{document.title}}</h2>
-  <dl class="storage-location">
-    <dt>접속 주소</dt>
-    <dd>{{document.host}}</dd>
+
+<section class="panel" aria-labelledby="manual-preview-title">
+  <h2 id="manual-preview-title">3. 미리보기</h2>
+  <dl class="facts">
+    <div><dt>연구실</dt><dd>{{document.title}}</dd></div>
+    <div><dt>접속 주소</dt><dd><code>{{document.host}}</code></dd></div>
+    {% for r in document.resources %}<div><dt>{{r.label}}</dt><dd class="lines">{{r.value}}</dd></div>
+    {% endfor %}
   </dl>
-  <div class="scroll">
-    <table>
-      <thead>
-        <tr>
-          <th>계정 ID</th>
-          <th>사용자명</th>
-          <th>SSH 포트</th>
-          <th>접속 명령</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for u in document.accounts %}
-        <tr>
-          <td>{{u.id}}</td>
-          <td>{{u.display_name}}</td>
-          <td>{{u.port}}</td>
-          <td><code>{{u.command}}</code></td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="4">N/A</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <table>
+  <h3>계정과 접속 명령</h3>
+  <table class="stack-phone">
+    <thead><tr><th>계정 ID</th><th>이름</th><th>SSH 포트</th><th>접속 명령</th></tr></thead>
     <tbody>
-      {% for r in document.resources %}
-      <tr>
-        <th>{{r.label}}</th>
-        <td class="document-value">{{r.value}}</td>
-      </tr>
-      {% endfor %}
+      {% for u in document.accounts %}<tr><td class="cell-title">{{u.id}}</td><td><span class="cell-label">이름</span><span>{{u.display_name}}</span></td><td><span class="cell-label">SSH 포트</span><span>{{u.port}}</span></td><td class="cell-wrap"><span class="cell-label">접속 명령</span><code>{{u.command}}</code></td></tr>
+      {% else %}<tr><td colspan="4">등록된 계정이 없습니다.</td></tr>{% endfor %}
     </tbody>
   </table>
-  <p class="muted">등록되지 않은 항목은 N/A로 표시합니다.</p>
+  <p class="note">N/A는 아직 등록하지 않은 항목입니다. PDF에도 그대로 나옵니다.</p>
 </section>
-<form method="post" action="/manual/pdf" class="card card-pad" id="manual-form">
-  <input type="hidden" name="account_selection" value="explicit" /><input type="hidden" name="csrf" value="{{session.csrf}}" /><input
-    type="hidden"
-    name="lab"
-    value="{{lab.id}}"
-  /><label for="document-language">문서 언어</label
-  ><select id="document-language" name="document_language">
-    <option value="ko" {% if locale=='ko' %}selected{% endif %}>한국어</option>
-    <option value="en" {% if locale=='en' %}selected{% endif %}>
-      English
-    </option></select
-  ><label for="note">추가 안내 (선택)</label
-  ><textarea id="note" name="note" rows="3" maxlength="600"></textarea
-  ><button type="submit">PDF 다운로드</button>
-</form>
+
+<section class="panel" aria-labelledby="manual-pdf-title">
+  <h2 id="manual-pdf-title">4. PDF 저장</h2>
+  <form method="post" action="/manual/pdf" class="form-narrow" id="manual-form">
+    <input type="hidden" name="account_selection" value="explicit">
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <input type="hidden" name="lab" value="{{lab.id}}">
+    <label for="document-language">문서 언어</label>
+    <select id="document-language" name="document_language"><option value="ko" {% if locale=='ko' %}selected{% endif %}>한국어</option><option value="en" {% if locale=='en' %}selected{% endif %}>English</option></select>
+    <label for="note">추가 안내 (선택)</label>
+    <textarea id="note" name="note" rows="3" maxlength="600">{{document.note}}</textarea>
+    <button type="submit" class="primary">PDF 다운로드</button>
+  </form>
+</section>
 {% endblock %}

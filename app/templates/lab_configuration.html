@@ -1,47 +1,11 @@
-<section class="card card-pad lab-configuration" data-gpus='{{(lab.gpu_indices or [lab.gpu])|tojson}}' data-storage="{{lab.allocated_gb or lab.storage_gb}}" data-section="{{section}}">
-<div class="blueprint-heading"><h2>자원 구성</h2><span class="badge">{{ '변경 미리보기' if section in ['gpu','storage'] else '현재 구성' }}</span></div>
-<div class="config-context">
-  <svg class="config-context-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7L12 2.5Z"/><path d="M3.5 7 12 11.5 20.5 7"/><path d="M12 11.5v10"/></svg>
-  <div><strong>{{lab.title}}</strong><small>{{current.users|length}} · 사용자</small></div>
-  <span class="config-wire" aria-hidden="true">→</span>
-  <div><small>실행 이미지</small>{% for image in current.users|map(attribute='image')|unique %}<code title="{{image}}">{{image[:19]}}</code>{% endfor %}</div>
-</div>
-{% if current.home_only %}<div class="config-chips"><span>공용 컨테이너 1개</span><span><span>개인 계정</span> {{lab.users|length}}</span><span>/home · {{"{:,.0f}".format(lab.allocated_gb or lab.storage_gb)}} GB</span></div><p class="muted">전체 계정이 하나의 저장공간을 사용합니다. 개인별 용량 제한은 없으며, 일반 계정은 본인 홈 폴더만 접근할 수 있습니다.</p>{% endif %}
-<div class="config-comparison {{'single' if section=='overview' else ''}}">
-  <div class="config-state">
-    <h3>{{ '현재 구성' if section=='overview' else '변경 전' }}</h3>
-    <div class="config-resources">
-      <a class="config-resource" href="/labs/{{lab.id}}/gpu">
-        <svg class="config-res-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/></svg>
-        <small>GPU</small>
-        <div class="config-chips">{% for index in (lab.gpu_indices or [lab.gpu]) %}<b>GPU {{index}}</b>{% endfor %}</div>
-      </a>
-      <a class="config-resource" href="/labs/{{lab.id}}/storage">
-        <svg class="config-res-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
-        <small>할당 용량</small>
-        <strong>{{"{:,.0f}".format(lab.allocated_gb or lab.storage_gb)}} GB</strong>
-      </a>
-    </div>
-  </div>
-  {% if section in ['gpu','storage'] %}
-  <span class="comparison-arrow" aria-hidden="true">→</span>
-  <div class="config-state proposed">
-    <h3>변경 후 예상</h3>
-    <div class="config-resources">
-      <div class="config-resource">
-        <svg class="config-res-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/></svg>
-        <small>GPU</small>
-        <div class="config-chips" data-proposed-gpus></div>
-      </div>
-      <div class="config-resource">
-        <svg class="config-res-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
-        <small>할당 용량</small>
-        <strong data-proposed-storage></strong>
-      </div>
-    </div>
-  </div>
-  {% endif %}
-</div>
-{% if section in ['gpu','storage'] %}<div class="config-difference" role="status" aria-live="polite"><strong data-change-status></strong><div class="config-chips" data-change-items></div></div><p class="muted">미리보기에는 입력값만 반영됩니다. 검토와 확인 후 적용됩니다.</p><button type="button" class="secondary" data-reset-comparison>입력값 초기화</button>{% endif %}
-<details class="config-accounts"><summary>계정 · 저장 경로</summary><div class="config-chips">{% for u in lab.users %}<span>{{u.name}}</span>{% endfor %}</div><code>{{lab.storage_path}}</code></details>
+{# Before and after of the one thing this screen changes. Filled in by lab-configuration.js. #}
+<section class="panel lab-configuration" data-gpus='{{(lab.gpu_indices or [lab.gpu])|tojson}}' data-storage="{{lab.allocated_gb or lab.storage_gb}}" data-section="{{section}}">
+<h2>바뀌는 내용</h2>
+<table class="compare"><thead><tr><th></th><th>지금</th><th>바꾼 뒤</th></tr></thead><tbody>
+{% if section == 'gpu' %}<tr><th>GPU</th><td>GPU {{(lab.gpu_indices or [lab.gpu])|join(', ')}}</td><td data-proposed-gpus></td></tr>
+{% else %}<tr><th>나눠 준 크기</th><td>{{"{:,.0f}".format(lab.allocated_gb or lab.storage_gb)}} GB</td><td data-proposed-storage></td></tr>{% endif %}
+</tbody></table>
+<p role="status" aria-live="polite"><strong data-change-status></strong> <span data-change-items></span></p>
+<p class="note">아직 바뀌지 않았습니다. 확인 창에서 한 번 더 확인한 뒤 적용합니다.</p>
+<button type="button" class="btn-sm" data-reset-comparison>고른 값 되돌리기</button>
 </section>

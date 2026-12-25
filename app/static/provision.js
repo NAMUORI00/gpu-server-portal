@@ -26,15 +26,14 @@
       const image = official
         ? (providerValue === "cuda" ? "NVIDIA CUDA" : "NVIDIA PyTorch") + " · " + (form.elements.image_tag.value || tr("이미지 버전 선택"))
         : form.querySelector("[name=source_container]:checked")?.closest("label").querySelector("strong").textContent || tr("이미지 선택");
-      const values = {image, gpu: form.elements.gpu_index.value ? "GPU " + form.elements.gpu_index.value : "—", storage: Number(form.elements.storage_gb.value).toLocaleString() + " GB", user: form.elements.new_user.value || tr("계정 입력")};
-      for (const [key,value] of Object.entries(values)) {
-        const el = document.getElementById("blueprint-" + key);
-        if (el.textContent !== value) {
-          el.textContent = value;
-          if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-            el.closest(".blueprint-node").animate([{backgroundColor:"#c7ede4"},{backgroundColor:"#f3faf8"}],{duration:450});
-        }
-      }
+      const values = {
+        title: form.elements.title.value || tr("이름 입력"),
+        image,
+        gpu: form.elements.gpu_index.value ? "GPU " + form.elements.gpu_index.value : tr("고르지 않음"),
+        storage: OrviaUnits.disk(form.elements.storage_gb.value),
+        user: form.elements.new_user.value || tr("계정 입력"),
+      };
+      for (const [key, value] of Object.entries(values)) document.getElementById("blueprint-" + key).textContent = value;
     }
     form.addEventListener("input", blueprint);
     form.addEventListener("change", blueprint);
@@ -60,39 +59,15 @@
     }
     function show(move = false) {
       blueprint();
-      if (move) form.closest(".provision-wizard").scrollIntoView({block: "start"});
+      if (move) form.closest(".wizard").scrollIntoView({ block: "start" });
       panes.forEach((p, i) => (p.hidden = i !== step));
       document.querySelectorAll("[data-step-label]").forEach((p, i) => {
-        p.classList.toggle("active", i === step);
+        p.classList.toggle("is-done", i < step);
         p.setAttribute("aria-current", i === step ? "step" : "false");
       });
       document.getElementById("wizard-back").hidden = step === 0;
       document.getElementById("wizard-next").hidden = step === 2;
       document.getElementById("wizard-submit").hidden = step !== 2;
-      if (step === 2) {
-        const summary = document.getElementById("creation-summary");
-        summary.replaceChildren();
-        const selected = form.querySelector("[name=source_container]:checked");
-        const entries = [
-          ["연구실 이름", form.elements.title.value],
-          [
-            "사용할 Docker 이미지",
-            form.elements.image_mode.value === "official"
-              ? form.elements.image_provider.selectedOptions[0].textContent +
-                " · " +
-                form.elements.image_tag.value
-              : selected?.closest("label").querySelector("strong")
-                  .textContent || "N/A",
-          ],
-          ["GPU", form.elements.gpu_index.value],
-          ["저장 용량 (GB)", form.elements.storage_gb.value],
-        ];
-        for (const [label, value] of entries) {
-          const row = document.createElement("p");
-          row.textContent = tr(label) + " · " + value;
-          summary.append(row);
-        }
-      }
     }
     document.getElementById("wizard-next").onclick = () => {
       if (valid()) {
@@ -118,6 +93,7 @@
         (button.onclick = () => {
           form.elements.storage_gb.value = button.dataset.size;
           document.getElementById("storage-range").value = button.dataset.size;
+          syncSizes();
           blueprint();
         }),
     );
@@ -129,61 +105,12 @@
         (button) =>
           (button.disabled = Number(button.dataset.size) > Number(storage.max)),
       );
+    const syncSizes = () =>
+      form.querySelectorAll("[data-size]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.size === storage.value)));
     slider.oninput = () => (storage.value = slider.value);
     storage.oninput = () => (slider.value = storage.value);
-    let dragged = null;
-    const cards = [...form.querySelectorAll("[data-drag-kind]")];
-    function selection(kind) {
-      const name = kind === "image" ? "source_container" : "gpu_index";
-      const choice = form.querySelector("[name=" + name + "]:checked");
-      const target = document.getElementById(kind + "-drop");
-      if (choice) {
-        target.textContent =
-          choice.closest("label").querySelector("strong").textContent +
-          " · " +
-          tr("선택됨");
-        target.classList.add("selected");
-      }
-    }
-    cards.forEach((card) => {
-      card.addEventListener("dragstart", (e) => {
-        dragged = card;
-        e.dataTransfer.effectAllowed = "copy";
-        e.dataTransfer.setData("text/plain", card.querySelector("input").value);
-        card.classList.add("dragging");
-      });
-      card.addEventListener("dragend", () => {
-        dragged = null;
-        card.classList.remove("dragging");
-        form
-          .querySelectorAll("[data-drop-kind]")
-          .forEach((z) => z.classList.remove("drag-over"));
-      });
-      card
-        .querySelector("input")
-        .addEventListener("change", () => selection(card.dataset.dragKind));
-    });
-    form.querySelectorAll("[data-drop-kind]").forEach((zone) => {
-      zone.addEventListener("dragover", (e) => {
-        if (dragged?.dataset.dragKind === zone.dataset.dropKind) {
-          e.preventDefault();
-          zone.classList.add("drag-over");
-        }
-      });
-      zone.addEventListener("dragleave", () =>
-        zone.classList.remove("drag-over"),
-      );
-      zone.addEventListener("drop", (e) => {
-        e.preventDefault();
-        zone.classList.remove("drag-over");
-        if (dragged?.dataset.dragKind !== zone.dataset.dropKind) return;
-        dragged.querySelector("input").checked = true;
-        selection(zone.dataset.dropKind);
-        blueprint();
-      });
-    });
-    selection("image");
-    selection("gpu");
+    form.addEventListener("input", syncSizes);
+    syncSizes();
     const provider = document.getElementById("provision-provider"),
       tag = document.getElementById("provision-tag"),
       catalogStatus = document.getElementById("provision-catalog-status");
@@ -292,18 +219,11 @@
         if (response.ok) {
           const data = await response.json();
           const root = document.getElementById("provision-jobs");
-          root.replaceChildren(
+          if (data.jobs.length) root.replaceChildren(
             ...data.jobs.map((job) => {
-              const line = document.createElement("div");
-              line.className = "provision-job";
-              const symbol = document.createElement("span");
-              symbol.className = "job-symbol";
-              symbol.textContent = job.state === "complete" ? "✓" : job.state === "failed" ? "!" : "…";
-              symbol.setAttribute("aria-hidden", "true");
-              const body = document.createElement("div"), title = document.createElement("strong"), detail = document.createElement("small");
-              title.textContent = job.lab + " · " + tr(job.state);
-              detail.textContent = tr(job.message);
-              body.append(title, detail); line.append(symbol, body);
+              const line = document.createElement("p");
+              line.textContent = job.lab + " · " + tr(job.state) + " · " + tr(job.message);
+              if (job.state === "failed") line.className = "is-bad";
               return line;
             }),
           );

@@ -1,283 +1,120 @@
+/* CPU and memory limits: the switch, the slider and the number move together, and the page says
+   before anything is sent whether the change would stop running work. */
 (() => {
   const root = document.querySelector(".user-limit-comparison"),
     select = document.querySelector("[data-resource-user]");
   if (!root || !select) return;
-  const cpu = document.getElementById("cpu-value"),
-    ram = document.getElementById("ram-value"),
-    scopeSelect = document.querySelector("[data-limit-scope]"),
+  const $ = (s) => document.querySelector(s),
+    t = (s) => (typeof tr === "function" ? tr(s) : s),
     form = select.form,
-    cpuPresets = [...document.querySelectorAll("[data-cpu-preset]")],
-    ramPresets = [...document.querySelectorAll("[data-ram-preset]")],
-    cpuSlider = document.querySelector('[data-pair="cpu-value"]'),
-    ramSlider = document.querySelector('[data-pair="ram-value"]'),
-    previewBox = document.getElementById("resource-preview"),
-    previewTitle = document.getElementById("resource-preview-title"),
-    previewBadge = document.getElementById("resource-preview-badge"),
-    previewDesc = document.getElementById("resource-preview-desc"),
-    previewTarget = document.getElementById("resource-preview-target");
-  const trText = (s) => (typeof tr === "function" ? tr(s) : s);
-  const isShared = select.dataset.sharedLayout === "yes";
-  const labTitle = select.dataset.labTitle || "";
-  const memberCount = Number(select.dataset.memberCount || 0);
-
-  const lastPositive = {
-    cpu: Number(cpu.value) > 0 ? Number(cpu.value) : Math.min(16, Number(root.dataset.cpuTotal) || 16),
-    ram: Number(ram.value) > 0 ? Number(ram.value) : Math.min(64, Number(root.dataset.ramTotal) || 64),
+    scope = $("[data-limit-scope]"),
+    userField = $("[data-limit-user-field]"),
+    shared = select.dataset.sharedLayout === "yes",
+    U = window.OrviaUnits,
+    P = window.OrviaParts;
+  const kinds = {
+    cpu: { input: $("#cpu-value"), slider: $('[data-pair="cpu-value"]'), total: Number(root.dataset.cpuTotal), low: 1, start: 16, text: U.cores },
+    ram: { input: $("#ram-value"), slider: $('[data-pair="ram-value"]'), total: Number(root.dataset.ramTotal), low: 4, start: 64, text: U.memory },
   };
+  for (const kind of Object.values(kinds)) kind.last = Number(kind.input.value) || Math.min(kind.start, kind.total || kind.start);
+  const amount = (kind, value) => (value === 0 ? t("제한 없음") : kind.text(value));
+  const all = (s, use) => document.querySelectorAll(s).forEach(use);
 
-  function syncModeUI(kind, inputEl, sliderEl) {
-    const val = Number(inputEl.value);
-    const isUnlim = inputEl.value !== "" && val === 0;
-    if (val > 0) lastPositive[kind] = val;
-    document.querySelectorAll('[data-limit-cap-wrap="' + kind + '"]').forEach((el) => {
-      el.hidden = isUnlim;
-    });
-    document.querySelectorAll('[data-limit-unlim-note="' + kind + '"]').forEach((el) => {
-      el.hidden = !isUnlim;
-    });
-    if (!isUnlim && sliderEl && val > 0) sliderEl.value = String(val);
-    document.querySelectorAll('[data-limit-switch="' + kind + '"]').forEach((sw) => {
-      sw.setAttribute("aria-checked", String(!isUnlim));
-    });
-    document.querySelectorAll('[data-limit-mode="' + kind + '"]').forEach((btn) => {
-      const on = btn.dataset.mode === (isUnlim ? "unlimited" : "cap");
-      btn.classList.toggle("active", on);
-      btn.setAttribute("aria-pressed", String(on));
-    });
-  }
-
-  function syncPresetHighlights() {
-    cpuPresets.forEach((btn) => {
-      btn.classList.toggle("active", Number(btn.dataset.cpuPreset) === Number(cpu.value));
-    });
-    ramPresets.forEach((btn) => {
-      btn.classList.toggle("active", Number(btn.dataset.ramPreset) === Number(ram.value));
-    });
-  }
-
-  function formatTargetSummary(isAll) {
-    if (isShared) {
-      return (
-        (labTitle ? labTitle + " " : "") +
-        trText("공용 환경") +
-        (memberCount ? " (" + memberCount + trText("명 공동 사용") + ")" : "")
-      );
-    }
-    if (isAll) return trText("연구실 전체 계정");
-    return select.value;
+  function set(kind, value) {
+    kind.input.value = String(value);
+    kind.input.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   function render() {
-    syncModeUI("cpu", cpu, cpuSlider);
-    syncModeUI("ram", ram, ramSlider);
-
-    const isAll = scopeSelect?.value === "all";
-    let impact = "변경 없음";
-    let allValid = true;
-    let anyChanged = false;
-    let anyReleasing = false;
-    let anyShrinking = false;
-
-    root.querySelectorAll("[data-limit-user]").forEach((card) => {
-      const selected = isAll || card.dataset.limitUser === select.value;
-      card.classList.toggle("selected", selected);
-      card
-        .querySelector("[data-select-limit-user]")
-        .setAttribute("aria-pressed", String(selected));
-      const oldCpu = Number(card.dataset.cpu),
-        oldRam = Number(card.dataset.ram);
-      const newCpu = selected ? Number(cpu.value) : oldCpu,
-        newRam = selected ? Number(ram.value) : oldRam;
-      const valid =
-        !selected ||
-        (cpu.value !== "" &&
-          ram.value !== "" &&
-          cpu.validity.valid &&
-          ram.validity.valid);
-      const changed = selected && (newCpu !== oldCpu || newRam !== oldRam);
-      card.querySelector(".limit-edit-state").textContent = trText(
-        selected ? "편집 대상" : "유지",
-      );
-      card.classList.toggle("has-changes", changed);
-
-      for (const [kind, before, after, max, unit] of [
-        ["cpu", oldCpu, newCpu, Number(root.dataset.cpuTotal), trText("코어")],
-        ["ram", oldRam, newRam, Number(root.dataset.ramTotal), "GiB"],
-      ]) {
-        for (const [side, value] of [
-          ["before", before],
-          ["after", after],
-        ]) {
-          const ok = side === "before" || valid,
-            bar = card.querySelector(
-              '[data-limit-bar="' + kind + "-" + side + '"]',
-            );
-          card.querySelector(
-            '[data-limit-value="' + kind + "-" + side + '"]',
-          ).textContent = !ok
-            ? "—"
-            : value === 0
-              ? trText("제한 없음")
-              : value.toLocaleString() + " " + unit;
-          bar.classList.toggle("unlimited", ok && value === 0);
-          const pct = !ok
-            ? 0
-            : value === 0
-              ? 100
-              : Math.min(100, Math.max(0, (value / max) * 100));
-          bar.querySelector(".limit-track-fill")?.setAttribute("width", pct.toFixed(1));
-        }
+    const everyone = scope?.value === "all";
+    if (userField) userField.hidden = everyone || shared;
+    for (const [name, kind] of Object.entries(kinds)) {
+      const value = Number(kind.input.value),
+        open = kind.input.value !== "" && value === 0;
+      if (value > 0) {
+        kind.last = value;
+        kind.slider.value = String(value);
       }
-
-      if (selected) {
-        if (!valid) allValid = false;
-        if (changed) anyChanged = true;
-        if ((oldCpu > 0 && newCpu === 0) || (oldRam > 0 && newRam === 0)) {
-          anyReleasing = true;
-        } else if (newRam > 0 && (oldRam === 0 || newRam < oldRam)) {
-          anyShrinking = true;
-        }
-      }
-    });
-
-    form.dataset.limitTransition = anyReleasing
-      ? "release"
-      : anyShrinking
-        ? "shrink"
-        : "live";
-
-    impact = !allValid
-      ? "입력값 확인 필요"
-      : !anyChanged
-        ? "변경 없음"
-        : anyReleasing
-          ? "한도 해제 · 환경 재생성"
-          : anyShrinking
-            ? "메모리 축소 · 재시작 필요"
-            : "한도 변경 · 재시작 없음";
-
-    const shortLabel = isShared || isAll ? trText("연구실 전체") : select.value;
-    root.querySelector("[data-limit-impact]").textContent =
-      shortLabel + " · " + trText(impact);
-
-    if (previewBox && previewTitle && previewBadge && previewDesc && previewTarget) {
-      const cpuStr =
-        Number(cpu.value) === 0 ? trText("제한 없음") : cpu.value + " " + trText("코어");
-      const ramStr =
-        Number(ram.value) === 0 ? trText("제한 없음") : ram.value + " GiB";
-      previewTarget.textContent =
-        trText("적용 대상") +
-        ": " +
-        formatTargetSummary(isAll) +
-        " · CPU " +
-        cpuStr +
-        " / RAM " +
-        ramStr;
-
-      previewBox.classList.remove("is-idle", "is-safe", "is-warn", "is-crit");
-      if (!allValid) {
-        previewBox.classList.add("is-crit");
-        previewTitle.textContent = trText("입력값 확인 필요");
-        previewBadge.className = "sig-badge sig-crit";
-        previewBadge.textContent = trText("확인 필요");
-        previewDesc.textContent = trText("허용 범위 내의 숫자를 입력해 주세요.");
-      } else if (!anyChanged) {
-        previewBox.classList.add("is-idle");
-        previewTitle.textContent = trText("현재 한도와 동일");
-        previewBadge.className = "sig-badge sig-idle";
-        previewBadge.textContent = trText("변경 없음");
-        previewDesc.textContent = trText("값 변경 시 작업 중단 여부를 바로 표시합니다.");
-      } else if (anyReleasing) {
-        previewBox.classList.add("is-crit");
-        previewTitle.textContent = trText("환경 재생성 필요");
-        previewBadge.className = "sig-badge sig-crit";
-        previewBadge.textContent = trText("작업 중단 · 파일 유지");
-        previewDesc.textContent = trText("한도 해제 시 컨테이너를 재생성하며 실행 작업이 중단됩니다. 저장 파일은 유지됩니다.");
-      } else if (anyShrinking) {
-        previewBox.classList.add("is-warn");
-        previewTitle.textContent = trText("재시작 필요");
-        previewBadge.className = "sig-badge sig-warn";
-        previewBadge.textContent = trText("작업 중단 · 파일 유지");
-        previewDesc.textContent = trText("메모리 축소 시 접속과 실행 작업이 중단됩니다. 저장 파일은 유지됩니다.");
-      } else {
-        previewBox.classList.add("is-safe");
-        previewTitle.textContent = trText("무중단 적용");
-        previewBadge.className = "sig-badge sig-safe";
-        previewBadge.textContent = trText("작업 유지 · 안전");
-        previewDesc.textContent = trText("실행 작업과 접속을 유지한 채 즉시 반영합니다.");
-      }
+      all('[data-limit-cap-wrap="' + name + '"]', (n) => (n.hidden = open));
+      all('[data-limit-unlim-note="' + name + '"]', (n) => (n.hidden = !open));
+      all('[data-limit-switch="' + name + '"]', (n) => n.setAttribute("aria-checked", String(!open)));
+      all("[data-" + name + "-preset]", (n) => n.setAttribute("aria-pressed", String(Number(n.getAttribute("data-" + name + "-preset")) === value)));
     }
 
-    syncPresetHighlights();
+    const valid = Object.values(kinds).every((k) => k.input.value !== "" && k.input.validity.valid);
+    let changed = false,
+      opening = false,
+      shrinking = false;
+    root.querySelectorAll("[data-limit-user]").forEach((card) => {
+      const chosen = everyone || card.dataset.limitUser === select.value;
+      card.querySelector("[data-select-limit-user]")?.setAttribute("aria-pressed", String(chosen));
+      const note = card.querySelector(".limit-edit-state");
+      if (note) note.textContent = t(chosen ? "바꾸는 중" : "그대로");
+      for (const [name, kind] of Object.entries(kinds)) {
+        const before = Number(card.dataset[name]),
+          after = chosen ? Number(kind.input.value) : before;
+        for (const [side, value] of [["before", before], ["after", after]]) {
+          const ok = side === "before" || !chosen || valid,
+            bar = card.querySelector('[data-limit-bar="' + name + "-" + side + '"]');
+          card.querySelector('[data-limit-value="' + name + "-" + side + '"]').textContent = ok ? amount(kind, value) : t("입력값 확인 필요");
+          bar.hidden = !ok || value === 0;
+          P.setBar(bar, (100 * value) / kind.total, false);
+        }
+        if (chosen && valid && after !== before) {
+          changed = true;
+          if (before > 0 && after === 0) opening = true;
+          else if (name === "ram" && (before === 0 || after < before)) shrinking = true;
+        }
+      }
+    });
+    root.querySelector("[data-limit-bar-note]").hidden = !root.querySelector("[data-limit-bar]:not([hidden])");
+    form.dataset.limitTransition = opening ? "release" : shrinking ? "shrink" : "live";
+
+    const [kind, title, text] = !valid
+      ? ["is-bad", "입력값 확인 필요", "정해진 범위 안의 숫자를 넣어 주세요."]
+      : !changed
+        ? ["", "지금 한도와 같습니다", "값을 바꾸면 작업이 끊기는지 여기에 나옵니다."]
+        : opening
+          ? ["is-bad", "작업이 끊깁니다", "한도를 없애려면 컨테이너를 새로 만들어야 합니다. 접속과 작업이 끊기고, 저장한 파일은 남습니다."]
+          : shrinking
+            ? ["is-warn", "작업이 끊깁니다", "메모리를 줄이려면 다시 시작해야 합니다. 접속과 작업이 끊기고, 저장한 파일은 남습니다."]
+            : ["is-ok", "작업이 끊기지 않습니다", "접속과 작업을 그대로 둔 채 바로 바꿉니다."];
+    const who = shared || everyone ? t("연구실 전체") : select.value;
+    root.querySelector("[data-limit-impact]").textContent = who + ": " + t(title);
+    $("#resource-preview").className = "impact " + kind;
+    $("#resource-preview-title").textContent = t(title);
+    $("#resource-preview-desc").textContent = t(text);
+    $("#resource-preview-target").textContent = [
+      who,
+      "CPU " + amount(kinds.cpu, Number(kinds.cpu.input.value)),
+      t("메모리") + " " + amount(kinds.ram, Number(kinds.ram.input.value)),
+    ].join(" · ");
   }
 
-  document.querySelectorAll("[data-limit-switch]").forEach((sw) => {
-    sw.addEventListener("click", () => {
-      const kind = sw.dataset.limitSwitch;
-      const currentlyOn = sw.getAttribute("aria-checked") === "true";
-      const inputEl = kind === "cpu" ? cpu : ram;
-      const sliderEl = kind === "cpu" ? cpuSlider : ramSlider;
-      if (currentlyOn) {
-        inputEl.value = "0";
-      } else {
-        const minVal = kind === "cpu" ? 1 : 4;
-        const maxVal = Number(inputEl.max) || (kind === "cpu" ? 64 : 256);
-        const restored = Math.min(maxVal, Math.max(minVal, Number(lastPositive[kind]) || minVal));
-        inputEl.value = String(restored);
-        if (sliderEl) sliderEl.value = String(restored);
-      }
-      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+  for (const [name, kind] of Object.entries(kinds)) {
+    all('[data-limit-switch="' + name + '"]', (button) =>
+      button.addEventListener("click", () =>
+        set(kind, button.getAttribute("aria-checked") === "true" ? 0 : Math.min(Number(kind.input.max) || kind.total, Math.max(kind.low, kind.last))),
+      ),
+    );
+    all("[data-" + name + "-preset]", (button) => button.addEventListener("click", () => set(kind, button.getAttribute("data-" + name + "-preset"))));
+  }
+  select.addEventListener("change", () => {
+    const option = select.selectedOptions[0];
+    kinds.cpu.input.value = option?.dataset.cpu || "0";
+    kinds.ram.input.value = option?.dataset.ram || "0";
+    render();
   });
-
-  document.querySelectorAll("[data-limit-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const kind = btn.dataset.limitMode;
-      const toUnlim = btn.dataset.mode === "unlimited";
-      const inputEl = kind === "cpu" ? cpu : ram;
-      const sliderEl = kind === "cpu" ? cpuSlider : ramSlider;
-      if (toUnlim) {
-        inputEl.value = "0";
-      } else {
-        const minVal = kind === "cpu" ? 1 : 4;
-        const maxVal = Number(inputEl.max) || (kind === "cpu" ? 64 : 256);
-        const restored = Math.min(maxVal, Math.max(minVal, Number(lastPositive[kind]) || minVal));
-        inputEl.value = String(restored);
-        if (sliderEl) sliderEl.value = String(restored);
-      }
-      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  });
-
-  cpuPresets.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      cpu.value = btn.dataset.cpuPreset;
-      if (cpuSlider) cpuSlider.value = cpu.value;
-      cpu.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  });
-
-  ramPresets.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      ram.value = btn.dataset.ramPreset;
-      if (ramSlider) ramSlider.value = ram.value;
-      ram.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  });
-
-  form.addEventListener("input", render);
-  form.addEventListener("change", render);
   root.querySelectorAll("[data-select-limit-user]").forEach((button) => {
     button.onclick = () => {
-      if (scopeSelect) scopeSelect.value = "one";
+      if (scope) scope.value = "one";
       select.value = button.dataset.selectLimitUser;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     };
   });
-  root.querySelector("[data-reset-user-limits]").onclick = () => {
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    render();
-  };
+  root.querySelector("[data-reset-user-limits]").onclick = () => select.dispatchEvent(new Event("change", { bubbles: true }));
+  form.addEventListener("input", render);
+  form.addEventListener("change", render);
   (window.orviaTrReady || Promise.resolve()).finally(render);
   render();
 })();

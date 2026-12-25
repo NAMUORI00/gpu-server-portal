@@ -1,7 +1,8 @@
 (() => {
   const approved = new WeakSet();
   const bound = new WeakSet();
-  const SVG_NS = "http://www.w3.org/2000/svg";
+  // These touch every account of the lab, listed under 영향받는 계정; naming one of them would mislead.
+  const WHOLE_LAB = ["lab_restart", "maintenance_restart", "maintenance_recreate", "container_rename", "environment_apply", "backup", "lab_separate", "lab_share"];
 
   const translate = (value) => (typeof tr === "function" ? tr(value) : value);
 
@@ -14,62 +15,9 @@
     return n;
   };
 
-  function makeIcon(kind) {
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.85");
-    svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-linejoin", "round");
-    svg.setAttribute("aria-hidden", "true");
-    const addPath = (d) => {
-      const p = document.createElementNS(SVG_NS, "path");
-      p.setAttribute("d", d);
-      svg.append(p);
-    };
-    const addCircle = (cx, cy, r) => {
-      const c = document.createElementNS(SVG_NS, "circle");
-      c.setAttribute("cx", String(cx));
-      c.setAttribute("cy", String(cy));
-      c.setAttribute("r", String(r));
-      svg.append(c);
-    };
-    if (kind === "warn") {
-      addPath("M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z");
-      addPath("M12 9v4");
-      addPath("M12 17h.01");
-    } else if (kind === "crit") {
-      addPath("M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86L7.86 2Z");
-      addPath("M12 8v4");
-      addPath("M12 16h.01");
-    } else if (kind === "safe") {
-      addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z");
-      addPath("m9 12 2 2 4-4");
-    } else if (kind === "close") {
-      addPath("M18 6 6 18");
-      addPath("m6 6 12 12");
-    } else {
-      addCircle(12, 12, 10);
-      addPath("M12 16v-4");
-      addPath("M12 8h.01");
-    }
-    return svg;
-  }
-
   function appendCallout(listEl, tone, heading, text, rawHeading = false, rawText = false) {
-    const box = document.createElement("div");
-    box.className = "review-callout is-" + tone;
-    const iconWrap = document.createElement("span");
-    iconWrap.className = "review-callout-icon";
-    iconWrap.append(makeIcon(tone));
-    const body = document.createElement("div");
-    body.className = "review-callout-body";
-    body.append(
-      node("strong", heading, "", rawHeading),
-      node("p", text, "", rawText),
-    );
-    box.append(iconWrap, body);
+    const box = node("div", "", "impact is-" + { safe: "ok", warn: "warn", crit: "bad", info: "info" }[tone]);
+    box.append(node("strong", heading, "", rawHeading), node("p", text, "", rawText));
     listEl.append(box);
   }
 
@@ -109,36 +57,18 @@
     const dialog = document.createElement("dialog");
     dialog.className = "review-dialog";
 
-    const head = document.createElement("div");
-    head.className = "review-head";
-    const headLeft = document.createElement("div");
-    headLeft.className = "review-head-main";
-    const headIcon = document.createElement("span");
-    headIcon.className = "review-head-icon";
     const title = node("h2", "변경 확인");
     title.id = "change-review-title";
     dialog.setAttribute("aria-labelledby", title.id);
-
-    const subtitle = form.dataset.labTitle
-      ? node("span", form.dataset.labTitle, "review-head-sub", true)
-      : null;
-    const headTitleWrap = document.createElement("div");
-    headTitleWrap.append(title);
-    if (subtitle) headTitleWrap.append(subtitle);
-    headLeft.append(headIcon, headTitleWrap);
-
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "review-close-btn";
-    closeBtn.setAttribute("aria-label", translate("닫기"));
-    closeBtn.append(makeIcon("close"));
-    head.append(headLeft, closeBtn);
-    dialog.append(head);
+    dialog.append(title);
 
     const list = document.createElement("dl");
-    list.className = "review-summary-dl";
-    const add = (label, value, rawVal = false) =>
-      list.append(node("dt", label), node("dd", value, "", rawVal));
+    list.className = "facts";
+    const add = (label, value, rawVal = false) => {
+      const row = document.createElement("div");
+      row.append(node("dt", label), node("dd", value, "", rawVal));
+      list.append(row);
+    };
 
     if (form.dataset.labTitle || fields.get("lab")) {
       add("대상 연구실", form.dataset.labTitle || fields.get("lab"), true);
@@ -150,6 +80,10 @@
 
     if (fields.get("scope") === "all") {
       add("적용 대상", "연구실 전체 계정");
+    }
+    // Here "user" is not a person affected but whose port everybody will use from now on.
+    if (action === "lab_share") {
+      add("함께 쓸 접속 포트", form.elements.user?.selectedOptions?.[0]?.textContent.trim() || fields.get("user"), true);
     }
 
     for (const [key, label] of [
@@ -164,7 +98,7 @@
       ["storage_gb", "공유 저장공간"],
     ]) {
       const val = fields.get(key);
-      if (key === "user" && fields.get("scope") === "all") continue;
+      if (key === "user" && (WHOLE_LAB.includes(action) || fields.get("scope") === "all" || form.elements.user?.dataset?.sharedLayout === "yes")) continue;
       if (val !== null && val !== "") {
         let display = String(val);
         let rawVal = true;
@@ -175,9 +109,9 @@
             display = val + " " + translate("코어");
           }
         } else if (key === "ram") {
-          display = Number(val) === 0 ? translate("제한 없음") : val + " GiB";
+          display = Number(val) === 0 ? translate("제한 없음") : Number(val).toLocaleString("en-US") + " GB";
         } else if (key === "size_gb" || key === "storage_gb") {
-          display = val + " GB";
+          display = Number(val).toLocaleString("en-US") + " GB";
         }
         add(label, display, rawVal);
       }
@@ -218,9 +152,8 @@
 
     dialog.append(list);
 
-    // Dynamic contextual warning callouts
+    // What stops, then what stays.
     const callouts = document.createElement("div");
-    callouts.className = "review-callout-list";
     let needsAckShared = false;
     let needsAckDowntime = false;
     let blockSubmit = false;
@@ -415,24 +348,18 @@
       );
     }
 
-    headIcon.classList.add("is-" + primaryTone);
-    headIcon.append(makeIcon(primaryTone));
     dialog.append(callouts);
 
     const buttons = document.createElement("div");
-    buttons.className = "review-actions";
+    buttons.className = "form-actions";
     const back = node("button", "취소"),
       apply = node("button", form.dataset.submitLabel || "확인 후 적용");
     back.type = apply.type = "button";
-    back.className = "secondary";
-    if (primaryTone === "crit" || action === "account_delete") {
-      apply.className = "danger";
-    }
+    apply.className = primaryTone === "crit" ? "danger" : "primary";
     if (blockSubmit) apply.disabled = true;
     buttons.append(back, apply);
     dialog.append(buttons);
 
-    closeBtn.addEventListener("click", () => dialog.close());
     back.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => dialog.remove());
     apply.addEventListener("click", () => {
