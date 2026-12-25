@@ -470,7 +470,8 @@ def network_summary(samples):
     return sorted(result.values(), key=lambda r: r["rx"] + r["tx"], reverse=True)
 
 
-def read(hours=2, start=None, end=None):
+def window(hours=2, start=None, end=None):
+    """(since, until, whether it is a chosen past period) in seconds."""
     now = int(time.time())
     if start is not None or end is not None:
         since, until = int(start), int(end)
@@ -481,17 +482,32 @@ def read(hours=2, start=None, end=None):
             or until > now + 86400
         ):
             raise ValueError("Select a date range of at most 31 days")
-        historical = True
-    else:
-        hours = int(hours)
-        if hours not in (2, 24, 168):
-            raise ValueError("Invalid history window")
-        since, until, historical = now - hours * 3600, now + 1, False
+        return since, until, True
+    hours = int(hours)
+    if hours not in (2, 24, 168):
+        raise ValueError("Invalid history window")
+    return now - hours * 3600, now + 1, False
+
+
+def read(hours=2, start=None, end=None):
+    since, until, historical = window(hours, start, end)
     with database() as c:
         result = history_store.query(c, since, until, network_summary, usage_log)
     result["historical"] = historical
     result["host_summary"] = _host_summary()
     return result
+
+
+def trend(req):
+    """The use of one account or one lab over the period of the usage table."""
+    since, until, _ = window(req.get("hours") or 2, req.get("start"), req.get("end"))
+    with database() as c:
+        return history_store.trend(c, since, until, req.get("lab"), req.get("user"), usage_log)
+
+
+def alerts(req):
+    with database() as c:
+        return history_store.alerts(c, int(req["start"]), int(req["end"]), req.get("lab"), int(req.get("page") or 1))
 
 
 def _host_summary():
@@ -556,4 +572,6 @@ def latest_lab(lab):
     meta = dict(meta, unassigned=[r for r in meta.get('unassigned', []) if lab in r.get('labs', [])])
     return dict(ts=data["ts"], cpu_count=data.get("cpu_count"), cpu_util=data.get("cpu_util"), memory_total=data.get("memory_total"), shared=data.get("shared_totals", {}).get(lab),
         gpu_attribution=meta,
+        # The start page asks for one lab to learn this about all of them.
+        unmounted=[d["lab"] for d in data.get("disks", []) if d.get("mounted") is False],
         accounts=[{k:a.get(k) for k in ("user","running","cpu","memory","gpu_usage")} for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])

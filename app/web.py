@@ -1,4 +1,5 @@
 import datetime, json, os, pathlib, secrets, socket, threading, time
+from urllib.parse import urlencode
 from flask import (
     Flask,
     Response,
@@ -13,6 +14,9 @@ from flask import (
     send_file,
 )
 from flask import has_request_context
+
+import activity_view
+import i18n
 
 settings = json.loads(
     pathlib.Path(
@@ -30,6 +34,7 @@ app.config.update(
         ","
     ),
 )
+app.add_template_filter(i18n.day_name)
 attempts = {}
 lock = threading.Lock()
 
@@ -427,15 +432,103 @@ def lab_page(lab_id, section="overview"):
     )
 
 
+@app.get("/monitor")
 @app.get("/activity")
-def activity_page():
-    data = call({"action": "status"})
-    catalog = call({"action": "catalog"})
+def old_records():
+    """Where the records were before they shared one place. What was asked for goes along."""
+    page = "/records" if request.path == "/monitor" else "/records/work"
+    return redirect(page + ("?" + request.query_string.decode(errors="replace") if request.query_string else ""))
+
+
+@app.get("/records")
+def usage_page():
+    return render_template("monitor.html")
+
+
+def record_days(default):
+    """The days a list of records was asked for, both ends included, as they go back into its form.
+
+    Dates that make no sense give the usual period, and `wrong` to say so.
+    """
+    today = datetime.date.today()
+    days, wrong = request.args.get("days"), False
+    if days == "custom":
+        try:
+            start, end = (datetime.date.fromisoformat(request.args.get(k, "")) for k in ("start", "end"))
+            end = min(end, today)
+            wrong = not datetime.date(2000, 1, 1) <= start <= end
+        except ValueError:
+            wrong = True
+    if days != "custom" or wrong:
+        days = days if days in ("7", "30", "90") else default
+        start, end = today - datetime.timedelta(days=int(days) - 1), today
+    return dict(days=days, start=start.isoformat(), end=end.isoformat(), today=today.isoformat(), wrong=wrong)
+
+
+def record_list(template, period, choices, found, **shown):
+    """A page of records with its form and the addresses of the pages before and after it."""
+    kept = {k: period[k] for k in (("days", "start", "end") if period["days"] == "custom" else ("days",))}
+    kept.update((k, v) for k, v in choices.items() if v)
+    link = lambda page: request.path + "?" + urlencode(dict(kept, page=page))
     return render_template(
+        template,
+        period=period,
+        choices=choices,
+        found=found,
+        newer=link(found["page"] - 1) if found["page"] > 1 else None,
+        older=link(found["page"] + 1) if found["page"] < found["pages"] else None,
+        **shown,
+    )
+
+
+@app.get("/records/work")
+def work_page():
+    # Reading the jobs also marks those that ended together with the server program.
+    labs = call({"action": "catalog"})["labs"]
+    period = record_days("7")
+    asked = lambda key, known: request.args.get(key) if request.args.get(key) in known else ""
+    choices = dict(
+        lab=asked("lab", [l["id"] for l in labs]),
+        kind=asked("kind", activity_view.KINDS),
+        result=asked("result", activity_view.RESULTS),
+        who=request.args.get("who", "").strip()[:128],
+    )
+    found = call(
+        dict(choices, action="records", start=period["start"], end=period["end"], page=request.args.get("page", 1, type=int))
+    )
+    rows = activity_view.events(dict(labs=labs, events=found["events"]))
+    # Adding a lab reports its steps in English, also on a Korean page.
+    words = i18n.TRANSLATIONS[i18n.language()]
+    for job in (row["job"] for row in rows if row["job"]):
+        job["message"] = words.get(job["message"], job["message"])
+    return record_list(
         "activity.html",
-        data=data,
-        records=__import__("activity_view").events(data),
-        jobs=catalog.get("jobs", [])[:10],
+        period,
+        choices,
+        found,
+        labs=labs,
+        rows=rows,
+        kinds=activity_view.KINDS,
+        results={k: activity_view.OUTCOMES[k] for k in activity_view.RESULTS},
+    )
+
+
+@app.get("/records/alerts")
+def alerts_page():
+    labs = call({"action": "catalog"})["labs"]
+    period = record_days("30")
+    choices = dict(lab=request.args.get("lab") if request.args.get("lab") in [l["id"] for l in labs] else "")
+    midnight = lambda day, later=0: int(
+        time.mktime((datetime.date.fromisoformat(day) + datetime.timedelta(days=later)).timetuple())
+    )
+    found = call(
+        dict(
+            action="telemetry",
+            alerts=dict(choices, start=midnight(period["start"]), end=midnight(period["end"], 1), page=request.args.get("page", 1, type=int)),
+        )
+    )
+    return record_list(
+        "alerts.html", period, choices, found, labs=labs, rows=activity_view.alerts(found["events"], labs)
     )
 
 
@@ -700,11 +793,6 @@ def storage_usage_api(lab_id):
         return jsonify(error=str(e)), 400
 
 
-@app.get("/monitor")
-def monitor_page():
-    return render_template("monitor.html")
-
-
 @app.get("/api/telemetry")
 def telemetry_api():
     try:
@@ -718,6 +806,16 @@ def telemetry_api():
                 }
             )
         )
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.get("/api/telemetry/trend")
+def telemetry_trend():
+    """How one account, or a whole lab, went over the period of the usage table."""
+    asked = {k: request.args.get(k) for k in ("lab", "user", "hours", "start", "end")}
+    try:
+        return jsonify(call({"action": "telemetry", "trend": asked}))
     except ValueError as e:
         return jsonify(error=str(e)), 400
 

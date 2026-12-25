@@ -9,5 +9,5 @@
 <table class="stack-phone"><thead><tr><th>계정</th><th>상태</th><th>CPU</th><th>메모리</th></tr></thead><tbody>{% for u in lab.users %}<tr data-usage-user="{{u.name}}"><td class="cell-title">{{u.name}}</td><td><span class="cell-label">상태</span><span data-usage-state>재는 중</span></td><td><span class="cell-label">CPU</span><span data-usage-value="cpu">재는 중</span></td><td><span class="cell-label">메모리</span><span data-usage-value="memory">재는 중</span></td></tr>{% endfor %}</tbody></table>
 </details>{% endif %}
 <p class="note">{{ '서버 전체와 견준 값이며 1분마다 잽니다. 컨테이너 하나를 함께 쓰므로 CPU와 메모리는 연구실 합계만 잴 수 있습니다.' if current.account_layout == "shared" else '서버 전체와 견준 값이며 1분마다 잽니다. 계정별 값은 그 계정의 컨테이너가 쓰는 양입니다.' }}</p>
-<p><a href="/monitor">사용 기록 보기</a></p>
+<p><a href="/records?lab={{lab.id|urlencode}}">지난 사용량 보기</a></p>
 </section>

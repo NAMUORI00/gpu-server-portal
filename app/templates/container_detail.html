@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/containers">컨테이너 관리</a><span class="crumb-sep" aria-hidden="true">/</span><span>{{lab.title}}</span>{% endblock %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/containers">컨테이너</a><span class="crumb-sep" aria-hidden="true">/</span><span>{{lab.title}}</span>{% endblock %}
 {% block content %}
 {% set lead = containers[0] if containers else None %}
 <section class="page-head">

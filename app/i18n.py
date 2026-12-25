@@ -1,4 +1,4 @@
-import json, pathlib
+import datetime, json, pathlib
 from html import escape
 from html.parser import HTMLParser
 from flask import request, session
@@ -32,6 +32,22 @@ def translate(text, lang):
 
     pattern = "|".join(re.escape(k) for k in sorted(d, key=len, reverse=True))
     return re.sub(pattern, lambda m: d[m.group()], text) if pattern else text
+
+
+def day_name(text, near=True):
+    """'2026-12-24' as '어제' or '12월 24일 (목)', 'Yesterday' or 'Thu, Dec 24'; without `near` only the date.
+
+    The year is written when it is not this one.
+    """
+    day, today, lang = datetime.date.fromisoformat(text), datetime.date.today(), language()
+    word = {0: "오늘", 1: "어제"}.get((today - day).days)
+    if near and word:
+        return translate(word, lang)
+    if lang == "ko":
+        name = "%d월 %d일" % (day.month, day.day) + (" (%s)" % "월화수목금토일"[day.weekday()] if near else "")
+        return ("%d년 " % day.year if day.year != today.year else "") + name
+    name = day.strftime("%a, %b " if near else "%b ") + str(day.day)
+    return name + (", %d" % day.year if day.year != today.year else "")
 
 
 class LocalizedHTML(HTMLParser):

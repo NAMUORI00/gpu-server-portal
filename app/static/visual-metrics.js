@@ -1,5 +1,6 @@
 /* One line chart for every trend: values on the left, times below. Pointing at it, pressing it or
-   moving with the arrow keys shows one value and its time. Times without a value are left empty. */
+   moving with the arrow keys shows one value and its time. Times without a value are left empty,
+   also at both ends when the chart is told its period (from, to). No point is ever left outside. */
 (() => {
   const ns = "http://www.w3.org/2000/svg";
   const t = (s) => (typeof tr === "function" ? tr(s) : s);
@@ -34,10 +35,10 @@
     tooltip.hidden = true;
   };
 
-  // The next 1, 2, 2.5 or 5 followed by zeros, so the scale has round numbers.
+  // The next round number whose half is still right with one decimal: 1, 2, 3 or 5 and zeros, or 0.2, 0.4 to 1.
   function ceiling(value) {
-    const power = 10 ** Math.floor(Math.log10(value));
-    return [1, 2, 2.5, 5, 10].map((m) => m * power).find((n) => n >= value);
+    const power = Math.max(0.1, 10 ** Math.floor(Math.log10(value)));
+    return (power < 1 ? [2, 4, 6, 8, 10] : [1, 2, 3, 5, 10]).map((m) => m * power).find((n) => n >= value);
   }
   function clock(ts, span) {
     const day = { month: "numeric", day: "numeric" },
@@ -45,7 +46,7 @@
     return new Date(ts * 1000).toLocaleString(locale(), span <= 4 * 3600 ? time : span <= 3 * 86400 ? { ...day, ...time } : day);
   }
 
-  function chart(container, points, { label, format, max = null }) {
+  function chart(container, points, { label, format, max = null, from = Infinity, to = 0 }) {
     const box = html("div", "chart"),
       known = points.filter((p) => Number.isFinite(p.value));
     container.append(box);
@@ -53,9 +54,10 @@
       box.append(html("p", "note", t("이 기간에는 잰 값이 없습니다.")));
       return box;
     }
+    from = Math.min(from, points[0].ts);
+    to = Math.max(to, points[points.length - 1].ts);
     const top = max || ceiling(Math.max(...known.map((p) => p.value)) || 1),
-      from = points[0].ts,
-      span = Math.max(1, points[points.length - 1].ts - from),
+      span = Math.max(1, to - from),
       steps = points.slice(1).map((p, i) => p.ts - points[i].ts).sort((a, b) => a - b),
       gap = 3 * (steps[steps.length >> 1] || span),
       x = (ts) => (400 * (ts - from)) / span,

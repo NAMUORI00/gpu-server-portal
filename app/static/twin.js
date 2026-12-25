@@ -20,7 +20,8 @@
     hoveredLabId = null,
     assigningGpu = null, // a free GPU waiting for a lab to be chosen
     stagedGpu = null, // { gpu, labId }: chosen, not applied yet
-    cpuPct = null, // the same measured value as in 사용 기록
+    cpuPct = null, // the same measured value as in 기록 > 사용량
+    unmounted = [], // labs whose disk is not connected, from the same measurement
     late = false,
     busy = false,
     timer = null,
@@ -185,7 +186,7 @@
   function useGpu(gpu, info) {
     if (info.owner) openLab(info.owner.id, "resources");
     else if (info.services.length) location.assign("/containers/docker/" + encodeURIComponent(info.services[0].id));
-    else if (info.unknown) location.assign("/monitor");
+    else if (info.unknown) location.assign("/records#gpu-attribution");
     else toggleAssign(gpu);
   }
   const useLab = (lab) => (assigningGpu !== null ? stageGpu(assigningGpu, lab) : openLab(lab.id));
@@ -194,7 +195,8 @@
   function issues() {
     const list = [],
       unknown = gpus().filter((g) => g.unresolved_work || gpuInfo(g).unknown).map((g) => g.index);
-    if (unknown.length) list.push([gpuText(unknown) + ": " + t("어느 연구실의 작업인지 알 수 없습니다."), "/monitor"]);
+    if (unknown.length) list.push([gpuText(unknown) + ": " + t("어느 연구실의 작업인지 알 수 없습니다."), "/records#gpu-attribution"]);
+    for (const g of gpus()) if (g.temp >= 85) list.push(["GPU " + g.index + ": " + t("온도가 높습니다.") + " " + g.temp + " °C", "/records#server-state"]);
     for (const lab of data.labs) {
       const off = offAccounts(lab),
         pct = pctOf(lab.used_gb, lab.storage_gb);
@@ -203,12 +205,13 @@
           lab.title + ": " + (off.length === lab.users.length ? "" : off.map((u) => u.name).join(", ") + " ") + t("컨테이너가 꺼져 있어 접속할 수 없습니다."),
           "/containers/" + encodeURIComponent(lab.id),
         ]);
-      if (pct >= 85)
+      if (unmounted.includes(lab.id)) list.push([lab.title + ": " + t("디스크 연결이 끊겼습니다."), labPath(lab, "storage")]);
+      else if (pct >= 85)
         list.push([lab.title + ": " + t("디스크가 거의 찼습니다.") + " " + U.diskPair(lab.used_gb, lab.storage_gb) + " (" + U.percent(pct) + ")", labPath(lab, "storage")]);
     }
     const memory = pctOf(data.memory_used_gib, data.memory_total_gib);
-    if (memory >= 85) list.push([t("서버 메모리가 거의 찼습니다.") + " " + U.memoryPair(data.memory_used_gib, data.memory_total_gib), "/monitor"]);
-    if (cpuPct >= 85) list.push([t("CPU가 매우 바쁩니다. 작업이 느려질 수 있습니다.") + " " + U.percent(cpuPct), "/monitor"]);
+    if (memory >= 85) list.push([t("서버 메모리가 거의 찼습니다.") + " " + U.memoryPair(data.memory_used_gib, data.memory_total_gib), "/records?hours=2&metric=memory"]);
+    if (cpuPct >= 85) list.push([t("CPU가 매우 바쁩니다. 작업이 느려질 수 있습니다.") + " " + U.percent(cpuPct), "/records?hours=2&metric=cpu"]);
     return list;
   }
   function renderSummary() {
@@ -388,7 +391,7 @@
                   return a;
                 })
               : info.unknown
-                ? [link("어느 연구실의 작업인지 알 수 없음", "/monitor", "link-button")]
+                ? [link("어느 연구실의 작업인지 알 수 없음", "/records#gpu-attribution", "link-button")]
                 : [button(t(assigningGpu === gpu.index ? "배정할 연구실을 고르세요" : "연구실에 배정"), () => toggleAssign(gpu), "btn-sm")];
         cell(row, "", raw("span", "GPU " + gpu.index));
         cell(row, "쓰는 곳", keyed(who[0], "gpu-" + gpu.index), ...who.slice(1));
@@ -568,7 +571,7 @@
           ["개인 폴더", t("계정마다 따로 있습니다."), " ", raw("code", "/home/<ID>")],
           ["저장 경로", raw("code", lab.storage_path || "-")],
         ]),
-        box("p", "form-actions", link("폴더별 용량", labPath(lab, "files"), "button btn-sm"), link("컨테이너 관리", "/containers/" + encodeURIComponent(lab.id), "button btn-sm"))),
+        box("p", "form-actions", link("폴더별 용량", labPath(lab, "files"), "button btn-sm"), link("컨테이너 보기", "/containers/" + encodeURIComponent(lab.id), "button btn-sm"))),
     ];
   }
 
@@ -770,7 +773,7 @@
           ...(jobs.length
             ? jobs.map((j) => raw("p", j.time + " · " + t(j.state) + " · " + t(j.message), j.state === "failed" ? "is-bad" : ""))
             : [el("p", "작업 기록이 없습니다.")])),
-        box("p", "form-actions", link("개발환경 바꾸기", "/containers/" + encodeURIComponent(lab.id) + "/images", "button btn-sm"), link("컨테이너 관리", "/containers/" + encodeURIComponent(lab.id), "button btn-sm"))),
+        box("p", "form-actions", link("개발환경 바꾸기", "/containers/" + encodeURIComponent(lab.id) + "/images", "button btn-sm"), link("컨테이너 보기", "/containers/" + encodeURIComponent(lab.id), "button btn-sm"))),
     ];
   }
 
@@ -858,13 +861,15 @@
       if (!document.hidden) timer = setTimeout(sync, retry);
     }
   }
-  // CPU comes from the minute-by-minute record, so this page and 사용 기록 show the same number.
-  async function readCpu() {
+  // CPU and the state of the disks come from the minute-by-minute record, so this page and 기록 say the same.
+  async function readMeasured() {
     try {
       const res = data.labs.length && !document.hidden && (await fetch("/api/lab-usage/" + encodeURIComponent(data.labs[0].id), { cache: "no-store" }));
       if (res && res.ok) {
         const now = await res.json();
-        cpuPct = now.ts && Date.now() / 1000 - now.ts < 180 ? now.cpu_util : null;
+        const fresh = now.ts && Date.now() / 1000 - now.ts < 180;
+        cpuPct = fresh ? now.cpu_util : null;
+        unmounted = (fresh && now.unmounted) || [];
         renderStage();
       }
     } catch (_) {
@@ -907,7 +912,7 @@
     clearTimeout(timer);
     if (!document.hidden) {
       sync();
-      readCpu();
+      readMeasured();
     }
   });
 
@@ -916,8 +921,8 @@
     renderStage();
     renderPanel();
     syncUrlState();
-    readCpu();
-    setInterval(readCpu, 60000);
+    readMeasured();
+    setInterval(readMeasured, 60000);
     timer = setTimeout(sync, 5000);
   });
 })();

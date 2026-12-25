@@ -1,9 +1,11 @@
+import datetime
 import importlib.util
 import json
 import os
 import sys
 import pathlib
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -33,6 +35,7 @@ class NavigationTests(unittest.TestCase):
             fingerprint='fingerprint', users=[dict(name=n, container='shared-box', hostname='shared-box', id='abc123', started='time', image='image:test') for n in ['alice', 'bob']])],
             available=[], maintenance=[], jobs=[], storage_limit=100)
         self.calls = []
+        self.found = dict(events=[], total=0, page=1, pages=1)
         self.stub = patch.object(self.web, 'call', side_effect=self.call)
         self.stub.start()
         self.addCleanup(self.stub.stop)
@@ -50,6 +53,8 @@ class NavigationTests(unittest.TestCase):
         if action == 'files': raise ValueError('test only')
         if action == 'provision_plans': return dict(storage_max_gb=100, plans=[], jobs=[])
         if action == 'provision_sources': return dict(bases=[], registered=[])
+        if action == 'records' or request.get('alerts'): return self.found
+        if request.get('trend'): return dict(step=900, points=[])
         if action in {'register', 'container_rename', 'provision_submit'}: return {'message': 'test only'}
         raise AssertionError('Unexpected action: ' + action)
 
@@ -101,6 +106,101 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(self.client.post('/labs/add/new', data={'plan':'alpha'}).status_code, 403)
         self.assertEqual(len(self.calls), before)
 
+    def test_old_record_addresses_still_open_with_what_was_asked_for(self):
+        for old, new in [('/monitor', '/records'), ('/monitor?hours=24&x=a%26b', '/records?hours=24&x=a%26b'), ('/activity', '/records/work'), ('/activity?days=30', '/records/work?days=30')]:
+            answer = self.client.get(old)
+            self.assertEqual((answer.status_code, answer.headers['Location']), (302, new))
+        answer = self.client.get('/monitor', environ_overrides={'QUERY_STRING': 'x=\xff'})
+        self.assertEqual(answer.status_code, 302)
+
+    def test_records_are_one_place_with_three_parts_that_only_read(self):
+        for route in ['/records', '/records/work', '/records/alerts', '/records/work?kind=signin&days=90', '/records/alerts?lab=alpha']:
+            html = self.client.get(route).get_data(as_text=True)
+            self.assertIn('<a href="/records" class="active"', html, route)
+            self.assertIn('<a href="%s" class="active" aria-current="page">' % route.split('?')[0], html, route)
+            self.assertEqual([part for part in ['/records', '/records/work', '/records/alerts'] if '<a href="%s"' % part not in html], [], route)
+        self.assertLessEqual({c['action'] for c in self.calls}, {'linux_session', 'catalog', 'records', 'telemetry'})
+
+    def asked(self, address):
+        html = self.client.get(address).get_data(as_text=True)
+        return html, {k: v for k, v in (self.calls[-1].get('alerts') or self.calls[-1]).items() if k != 'action'}
+
+    def test_records_are_searched_as_chosen(self):
+        html, asked = self.asked('/records/work?days=30&lab=alpha&kind=limits&result=failed&who=%20alice%20&page=2')
+        start, end = (datetime.date.fromisoformat(asked.pop(k)) for k in ('start', 'end'))
+        self.assertEqual((end - start).days, 29)
+        self.assertEqual(asked, dict(lab='alpha', kind='limits', result='failed', who='alice', page=2))
+        for chosen in ['value="30" selected', 'value="alpha" selected', 'value="limits" selected', 'value="failed" selected', 'value="alice"']:
+            self.assertIn(chosen, html)
+        # Whatever is not on offer counts as not chosen.
+        html, asked = self.asked('/records/work?days=5&lab=gone&kind=rubbish&result=no&page=x&who=' + 'a' * 500)
+        start, end = (datetime.date.fromisoformat(asked.pop(k)) for k in ('start', 'end'))
+        self.assertEqual((end - start).days, 6)
+        self.assertEqual(asked, dict(lab='', kind='', result='', who='a' * 128, page=1))
+        html, asked = self.asked('/records/alerts?days=custom&start=2026-03-01&end=2026-03-02&lab=alpha')
+        self.assertEqual([time.strftime('%Y-%m-%d %H:%M', time.localtime(asked[k])) for k in ('start', 'end')], ['2026-03-01 00:00', '2026-03-03 00:00'])
+        self.assertEqual((asked['lab'], asked['page']), ('alpha', 1))
+
+    def test_dates_that_make_no_sense_give_the_usual_period_and_say_so(self):
+        note, today = '날짜를 다시 확인해 주세요.', datetime.date.today()
+        html, asked = self.asked('/records/work?days=custom&start=2026-03-01&end=2999-01-01')
+        self.assertEqual((asked['start'], asked['end']), ('2026-03-01', today.isoformat()))
+        self.assertNotIn(note, html)
+        for dates in ['start=2026-03-09&end=2026-03-01', 'start=&end=', 'start=2026-02-30&end=2026-03-01', 'start=0001-01-01&end=2026-03-01', 'end=2026-03-01', 'start=2999-01-01&end=2999-01-02']:
+            with self.subTest(dates=dates):
+                html, asked = self.asked('/records/work?days=custom&' + dates)
+                self.assertEqual((asked['start'], asked['end']), ((today - datetime.timedelta(days=6)).isoformat(), today.isoformat()))
+                self.assertIn(note, html)
+
+    def test_lines_of_admin_actions(self):
+        line = lambda action, state, **more: dict(dict(time='2026-03-02 09:01:02', action=action, lab='alpha', user=None, actor='review', state=state, job=None), **more)
+        self.found = dict(total=120, page=2, pages=3, events=[
+            line('resources', 'done'), line('account_delete', 'denied', user='alice'), line('unheard_of', 'done', actor=None),
+            line('backup', 'running', job=dict(id='job-1', message='saving', path=None)), line('gpu_reconfigure', 'failed', job=dict(id='job-2', message='why', path=None))])
+        html = self.client.get('/records/work?days=30&lab=alpha&who=al%26').get_data(as_text=True)
+        rows = html.split('<tbody>')[1].split('</tbody>')[0].split('</tr>')
+        self.assertIn('CPU와 메모리 한도 변경', rows[0])
+        self.assertNotIn('class="state', rows[0])
+        self.assertIn('<span class="state is-bad">권한 거부</span>', rows[1])
+        self.assertIn('alice', rows[1])
+        self.assertIn('알 수 없음', rows[2])
+        self.assertIn('<code>unheard_of</code>', rows[2])
+        # Work that goes on is followed on the page; what went wrong is open from the start.
+        self.assertIn('open data-job="job-1"', rows[3])
+        self.assertIn('<details class="fold" open>', rows[4])
+        self.assertIn('why', rows[4])
+        # The pages before and after keep what was chosen.
+        for page in (1, 3):
+            self.assertIn('href="/records/work?days=30&amp;lab=alpha&amp;who=al%26&amp;page=' + str(page) + '"', html)
+        # The steps of adding a lab are written in English on the server.
+        self.found = dict(total=1, page=1, pages=1, events=[line('provision_submit', 'interrupted', job=dict(id='job-3', message='Allocating persistent storage', path=None))])
+        html = self.client.get('/records/work').get_data(as_text=True)
+        self.assertIn('영구 저장공간 할당 중', html)
+        self.assertNotIn('Allocating', html)
+
+    def test_a_server_alert_leads_to_the_usage_of_its_day(self):
+        self.found = dict(total=1, page=1, pages=1, events=[dict(ts=int(time.mktime((2026, 3, 2, 9, 1, 0, 0, 0, -1))), kind='mount_missing', lab='alpha', subjects=['alpha'])])
+        html = self.client.get('/records/alerts').get_data(as_text=True)
+        self.assertIn('<span class="state is-bad">디스크 연결이 끊김</span>', html)
+        self.assertIn('href="/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=alpha"', html)
+
+    def test_trend_asks_only_for_what_it_knows(self):
+        self.assertEqual(self.client.get('/api/telemetry/trend?lab=alpha&user=alice&hours=24&action=stop').status_code, 200)
+        self.assertEqual(self.calls[-1], dict(action='telemetry', trend=dict(lab='alpha', user='alice', hours='24', start=None, end=None)))
+        with patch.object(self.web, 'call', side_effect=lambda r: self.call(r) if r['action'] == 'linux_session' else (_ for _ in ()).throw(ValueError('wrong period'))):
+            self.assertEqual(self.client.get('/api/telemetry/trend?lab=alpha&hours=7').status_code, 400)
+
+    def test_days_are_named_the_way_people_say_them(self):
+        from flask import session
+        name, today = self.web.i18n.day_name, datetime.date.today()
+        for lang, words, plain in [('ko', ['오늘', '어제', '2020년 12월 24일 (목)'], '2020년 12월 24일'), ('en', ['Today', 'Yesterday', 'Thu, Dec 24, 2020'], 'Dec 24, 2020')]:
+            with self.web.app.test_request_context('/'):
+                session['language'] = lang
+                days = [today, today - datetime.timedelta(days=1), datetime.date(2020, 12, 24)]
+                self.assertEqual([name(day.isoformat()) for day in days], words)
+                self.assertEqual(name('2020-12-24', False), plain)
+                self.assertNotIn(name(today.isoformat(), False), words)
+
     def test_unknown_lab_and_section_not_found(self):
         for route in ['/containers/unknown','/containers/alpha/delete']:
             self.assertEqual(self.client.get(route).status_code, 404)
@@ -144,4 +244,4 @@ class NavigationTests(unittest.TestCase):
         html=self.client.get('/labs/add').get_data(as_text=True)
         self.assertIn('Add laboratory', html)
         self.assertIn('Connect existing environment', html)
-        self.assertIn('Container management', html)
+        for name in ['Overview', 'Lab', 'Container', 'Records', 'Access sheet']: self.assertIn('<span>%s</span>' % name, html)

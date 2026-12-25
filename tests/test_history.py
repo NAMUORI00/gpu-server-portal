@@ -100,12 +100,28 @@ class HistoryTests(unittest.TestCase):
             payload = json.loads(c.execute("SELECT payload FROM rollups").fetchone()[0])
             self.assertEqual(payload["point"]["cpu_util"], 20)
             self.assertEqual(payload["point"]["peak"]["cpu_util"], 30)
+            self.assertEqual(history_store.alerts(c, 0, 900)["total"], 1)
+
+    def test_alerts_tell_one_event_once_and_can_be_narrowed_and_paged(self):
+        with telemetry.database() as c:
+            rows = [(60, name, "stopped", "box") for name in ("alice", "bob", "carol")]
+            rows += [(60, "Own Lab", "storage_high", "own"), (120, "alice", "started", "box"), (999, "x", "stopped", "box")]
+            c.executemany("INSERT INTO events VALUES(?,?,?,?)", rows)
+            found = history_store.alerts(c, 0, 999)
             self.assertEqual(
-                len(
-                    history_store.query(c, 0, 900, telemetry.network_summary)["events"]
-                ),
-                1,
+                [(e["ts"], e["kind"], e["lab"], sorted(e["subjects"])) for e in found["events"]],
+                [
+                    (120, "started", "box", ["alice"]),
+                    (60, "stopped", "box", ["alice", "bob", "carol"]),
+                    (60, "storage_high", "own", ["Own Lab"]),
+                ],
             )
+            self.assertEqual((found["total"], found["page"], found["pages"]), (3, 1, 1))
+            self.assertEqual(history_store.alerts(c, 0, 999, "own")["total"], 1)
+            self.assertEqual(history_store.alerts(c, 0, 60)["events"], [])
+            with patch.object(history_store, "PAGE", 2):
+                last = history_store.alerts(c, 0, 999, page=9)
+            self.assertEqual((last["page"], last["pages"], [e["lab"] for e in last["events"]]), (2, 2, ["own"]))
 
     def test_settings_validation_and_empty_date(self):
         self.assertEqual(telemetry.retention(), dict(raw_days=7, archive_days=90))

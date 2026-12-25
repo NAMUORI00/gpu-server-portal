@@ -228,6 +228,55 @@ class UsageSummaryTests(unittest.TestCase):
         row = rows(started=900, recorded=0)
         self.assertEqual((row["seconds"], row["memory_avg"], row["cpu_avg"]), (0, 0, 0))
 
+    def test_trend_steps_add_up_to_the_table_and_never_split_a_shared_container(self):
+        def at(ts):
+            box = account(ts, lab="s", user="alice", cpu=ts % 7 * 100, rx=ts * 100, read=ts * 10, memory=10 * 2**30)
+            members = []
+            for name, gpu_mib in (("alice", ts % 5 * 100), ("bob", 300)):
+                m = account(ts, lab="s", user=name, gpu_mib=gpu_mib, memory=2**30)
+                m.update(scope="shared_container", container="s-alice", cpu=None, io=None, network=None)
+                members.append(m)
+            solo = account(ts, rx=ts * 8, cpu=ts % 11 * 10, gpu_mib=ts % 4 * 50)
+            return sample(ts, members + [solo], shared=dict(s=box), disks=[dict(lab="s", used=ts, capacity=10**12)])
+
+        samples = [at(ts) for ts in range(0, 3601, 60)]
+        pieces = [(a["ts"], b["ts"], usage_log.summarize([a, b])) for a, b in zip(samples, samples[1:])]
+        table = usage_log.report(usage_log.summarize(samples), 0, 3600)
+        mean = lambda points, name: sum(p[name] for p in points) / len(points)
+        for lab, user in (("s", "alice"), ("s", "bob"), ("s", None), ("lab", "u"), ("lab", None)):
+            with self.subTest(lab=lab, user=user):
+                points = usage_log.trend(pieces, lab, user, 600)
+                self.assertEqual([p["ts"] for p in points], [600, 1200, 1800, 2400, 3000, 3600])
+                row = (
+                    next(l for l in table["labs"] if l["lab"] == lab) if user is None else find(table, lab, user)
+                )
+                self.assertAlmostEqual(mean(points, "gpu"), row["gpu_avg"])
+                self.assertAlmostEqual(mean(points, "memory"), row["memory_avg"])
+                if (lab, user) in (("s", "alice"), ("s", "bob")):
+                    self.assertEqual({p[k] for p in points for k in ("cpu", "network", "io")}, {None})
+                    continue
+                self.assertAlmostEqual(mean(points, "cpu"), row["cpu_avg"])
+                self.assertAlmostEqual(mean(points, "network") * 3600, row["rx"] + row["tx"])
+                self.assertAlmostEqual(mean(points, "io") * 3600, row["read"] + row["write"])
+        self.assertEqual([p["storage"] for p in usage_log.trend(pieces, "s", None, 1800)], [1800, 3600])
+        self.assertEqual(usage_log.trend(pieces, "s", "nobody", 600), [])
+
+    def test_trend_leaves_out_what_was_not_measured(self):
+        # Collecting stopped for ten hours while the container went on moving data.
+        times = [0, 60, 120, 36120, 36180, 36240]
+        samples = [sample(ts, [account(ts, cpu=100, rx=ts * 80, memory=2**30)]) for ts in times]
+        piece = lambda start, end, part: (start, end, usage_log.summarize(part))
+        points = usage_log.trend([piece(0, 120, samples[:3]), piece(36000, 36900, samples[2:])], "lab", "u", 900)
+        self.assertEqual([p["ts"] for p in points], [120, 36900])
+        for p in points:
+            self.assertAlmostEqual(p["cpu"], 100)
+            self.assertAlmostEqual(p["memory"], 2**30)
+            self.assertAlmostEqual(p["network"], 100)
+        # Stopped is a measured zero.
+        off = [sample(ts, [account(ts, running=False)]) for ts in (0, 60, 120)]
+        point = usage_log.trend([piece(0, 900, off)], "lab", "u", 900)[0]
+        self.assertEqual([point[k] for k in ("gpu", "memory", "cpu", "network", "io")], [0] * 5)
+
 
 class UsageStorageTests(unittest.TestCase):
     def setUp(self):
@@ -275,6 +324,27 @@ class UsageStorageTests(unittest.TestCase):
             got = find(result["usage"], "lab", "u")
             self.assertTrue(result["archive"])
             self.assertEqual(got["rx"], whole["rx"])
+
+    def test_trend_uses_stored_quarters_and_adds_the_ones_not_stored_yet(self):
+        now = 40 * 86400
+        with telemetry.database() as c, patch.object(history_store.time, "time", return_value=now):
+            for ts in range(now - 86400, now, 60):
+                self.insert(c, ts)
+            for _ in range(30):
+                history_store.maintain(c, now - 1800, telemetry.network_summary, usage_log)
+            self.assertEqual(c.execute("SELECT count(*) FROM usage_rollups").fetchone()[0], 94)
+            # What is stored is enough: the minutes behind it may be gone.
+            c.execute("DELETE FROM samples WHERE ts<?", (now - 3600,))
+            day = history_store.trend(c, now - 86400, now + 1, "lab", "u", usage_log)
+            self.assertEqual((day["step"], len(day["points"])), (900, 96))
+            self.assertEqual({round(p["cpu"]) for p in day["points"]}, {100})
+            self.assertEqual({round(p["network"]) for p in day["points"][1:]}, {125})
+            hour = history_store.trend(c, now - 3600, now + 1, "lab", None, usage_log)
+            self.assertEqual((hour["step"], len(hour["points"])), (60, 59))
+            month = history_store.trend(c, now - 31 * 86400, now, "lab", None, usage_log)
+            self.assertLessEqual(len(month["points"]), 125)
+            self.assertEqual(month["step"] % 900, 0)
+            self.assertEqual(history_store.trend(c, 0, 86400, "lab", None, usage_log)["points"], [])
 
     def test_server_traffic_includes_shared_containers(self):
         def at(ts):

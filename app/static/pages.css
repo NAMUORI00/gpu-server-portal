@@ -333,14 +333,38 @@ button.usage-row > strong {
   border-top: 1px solid var(--border);
 }
 
-/* ---------- 사용 기록 ---------- */
+/* ---------- 기록 ---------- */
+.record-filter {
+  margin-bottom: 16px;
+}
+.record-filter > div {
+  flex: 0 1 176px;
+}
+/* The two dates come with "날짜 선택" only. */
+.record-filter:not(:has(option[value="custom"]:checked)) > .record-date {
+  display: none;
+}
 .trend-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px 40px;
 }
+/* Charts beside each other stand on one line, however long the words above them are. */
+.trend {
+  display: flex;
+  flex-direction: column;
+}
 .trend h3 {
   margin: 0;
+}
+.trend > .note {
+  margin: 0 0 12px;
+}
+.trend > .chart {
+  margin-top: auto;
+}
+.trend-grid + .note {
+  margin-top: 16px;
 }
 .chart {
   display: grid;
@@ -408,15 +432,57 @@ button.usage-row > strong {
 #monitor-detail {
   width: min(760px, calc(100vw - 32px));
 }
+/* How a job ended opens under its name. The mark stands behind it, so that all names line up. */
+.record-table .fold > summary {
+  width: fit-content;
+}
+.record-table .fold > summary::before {
+  order: 1;
+}
+.record-table .fold > p {
+  margin-bottom: 4px;
+}
+.record-table td {
+  vertical-align: baseline;
+}
+.record-table + * {
+  margin-top: 16px;
+}
 @media (min-width: 801px) {
-  .usage-table td:nth-child(2) {
-    width: 48%;
+  .usage-table,
+  .record-table {
+    table-layout: fixed;
   }
-  .usage-table .with-bar {
-    max-width: 480px;
+  .usage-table th:nth-child(1) {
+    width: 18%;
   }
-  .usage-table tr:not(.group-row) > :first-child {
-    padding-left: 24px;
+  .usage-table th:nth-child(2) {
+    width: 26%;
+  }
+  .usage-table th:nth-child(3) {
+    width: 34%;
+  }
+  /* The same place for the bars as in the table above it. */
+  .usage-table.is-labs th:nth-child(1) {
+    width: 28%;
+  }
+  .usage-table.is-labs th:nth-child(2) {
+    width: 16%;
+  }
+  .usage-table.is-labs th:nth-child(3) {
+    width: auto;
+  }
+  .record-table th:nth-child(1) {
+    width: 18%;
+  }
+  .record-table th:nth-child(3) {
+    width: 30%;
+  }
+  .record-table th:nth-child(5) {
+    width: 12%;
+  }
+  .record-table .fold > summary {
+    min-height: 0;
   }
 }
 
@@ -461,6 +527,46 @@ button.usage-row > strong {
   }
   .trend-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* Two choices beside each other. */
+  .record-filter > div {
+    flex: 1 1 40%;
+  }
+  .row-link {
+    padding-top: 4px;
+  }
+  .row-link:hover > * {
+    background: none;
+  }
+  /* A bar is as wide as the screen, so that all of them can be compared. */
+  .usage-table tr {
+    align-items: center;
+  }
+  .usage-table .cell-title {
+    flex: 0 1 auto;
+  }
+  .usage-table td:nth-child(3) {
+    flex: 1 1 100%;
+  }
+  /* A number without its heading says nothing. The window of the line names it. */
+  .stack-phone.is-brief.usage-table td:nth-child(4) {
+    display: none;
+  }
+  /* How it ended stands beside what was done, the rest below them. */
+  .record-table tr {
+    align-items: baseline;
+  }
+  .record-table .cell-title {
+    flex: 1 1 60%;
+    order: -3;
+  }
+  .record-table td:last-child {
+    order: -2;
+  }
+  .record-table tr::before {
+    content: "";
+    flex-basis: 100%;
+    order: -1;
   }
   .auth {
     margin: 16px auto;

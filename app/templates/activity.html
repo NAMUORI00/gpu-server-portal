@@ -1,35 +1,42 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>작업 기록</span>{% endblock %}
+{% import '_parts.html' as parts %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/records">기록</a><span class="crumb-sep" aria-hidden="true">/</span><span>관리 작업</span>{% endblock %}
 {% block content %}
-<section class="page-head"><div><h1>작업 기록</h1><p>누가 언제 무엇을 바꿨고 어떻게 끝났는지 최근 것부터 보여 줍니다.</p></div></section>
-{% if jobs %}
-<section class="panel" aria-labelledby="jobs-title">
-  <h2 id="jobs-title">오래 걸리는 작업</h2>
-  <div class="job-list">{% for j in jobs %}<p{% if j.state == 'failed' %} class="is-bad"{% endif %}>{{j.time}} · {{ (data.labs|selectattr('id','equalto',j.lab)|map(attribute='title')|list|first) or j.lab }} · {{ {'running':'진행 중','queued':'대기 중','complete':'완료','failed':'실패'}.get(j.state, '확인 필요') }} · {{j.message}}</p>{% endfor %}</div>
-</section>
-{% endif %}
-{% macro target(e) %}{{e.lab}}{% if e.user != '전체' %}, {{e.user}}{% endif %}{% endmacro %}
-{% macro actor(e) %}{{ '알 수 없음' if e.actor == 'N/A' else e.actor }}{% endmacro %}
+{% macro choice(name, label, all, options, chosen) %}<div><label for="record-{{name}}">{{label}}</label><select id="record-{{name}}" name="{{name}}"><option value="">{{all}}</option>{% for key, text in options %}<option value="{{key}}"{{ ' selected' if key == chosen else '' }}>{{text}}</option>{% endfor %}</select></div>{% endmacro %}
+{% include 'records_tabs.html' %}
+<form method="get" class="form-row record-filter">
+  {{parts.record_period(period)}}
+  {{parts.record_lab(labs, choices.lab)}}
+  {{choice('kind', '작업 종류', '모든 작업', kinds.items(), choices.kind)}}
+  {{choice('result', '결과', '모든 결과', results.items(), choices.result)}}
+  <div><label for="record-who">계정</label><input id="record-who" type="search" name="who" value="{{choices.who}}" maxlength="128" placeholder="계정 이름으로 찾기"></div>
+  <button>찾기</button>
+</form>
+{% if period.wrong %}<p class="notice is-bad" role="status">날짜를 다시 확인해 주세요. 우선 최근 기록을 보여 줍니다.</p>{% endif %}
 <section class="panel" aria-labelledby="records-title">
-  <h2 id="records-title">최근 관리 기록</h2>
-  <table class="stack-phone is-brief">
+  {{parts.record_head('관리 작업', period, found)}}
+  {% if rows %}
+  <table class="stack-phone is-brief record-table">
     <thead><tr><th>시각</th><th>관리자</th><th>대상</th><th>한 일</th><th>결과</th></tr></thead>
     <tbody>
-    {% for e in records if not e.read %}
+    {% for r in rows %}
       <tr>
-        <td><span class="cell-label">시각</span><time>{{e.time}}</time></td>
-        <td><span class="cell-label">관리자</span><span>{{actor(e)}}</span></td>
-        <td class="cell-wrap"><span class="cell-label">대상</span><span>{{target(e)}}</span></td>
-        <td class="cell-title">{{e.label}}{% if e.label == '관리 작업' %} <code>{{e.code}}</code>{% endif %}</td>
-        <td><span class="cell-label">결과</span><span{% if e.state != 'ok' %} class="state {{ 'is-bad' if e.state in ['denied','failed'] else 'is-warn' }}"{% endif %}>{{e.label_result}}</span></td>
+        <td><span class="cell-label">시각</span>{{parts.record_time(r.time)}}</td>
+        <td><span class="cell-label">관리자</span><span>{{r.actor or '알 수 없음'}}</span></td>
+        <td class="cell-wrap"><span class="cell-label">대상</span><span>{{r.lab}}</span>{% if r.user %}, <span>{{r.user}}</span>{% endif %}</td>
+        <td class="cell-title">{% if r.job %}<details class="fold"{{ ' open' if r.state in ['running','failed','interrupted'] else '' }}{% if r.state == 'running' %} data-job="{{r.job.id}}"{% endif %}>
+          <summary>{{r.label}}</summary>
+          <p class="note" data-job-message>{{r.job.message}}</p>
+          {% if r.job.path %}<p class="note"><span>저장한 곳</span> <code>{{r.job.path}}</code></p>{% endif %}
+          <p class="note"><span>작업 번호</span> <code>{{r.job.id}}</code></p>
+        </details>{% else %}{{r.label}}{% if r.label == '관리 작업' %} <code>{{r.code}}</code>{% endif %}{% endif %}</td>
+        <td><span class="cell-label">결과</span>{% if r.state == 'done' %}<span>{{r.label_result}}</span>{% else %}<span class="state {{ {'failed':'is-bad','interrupted':'is-bad','denied':'is-bad','running':'is-free','accepted':'is-idle'}.get(r.state, 'is-warn') }}">{{r.label_result}}</span>{% endif %}</td>
       </tr>
-    {% else %}<tr><td colspan="5">기록이 없습니다.</td></tr>{% endfor %}
+    {% endfor %}
     </tbody>
   </table>
+  {{parts.record_pages(found, newer, older)}}
+  {% else %}<p>고른 조건에 맞는 기록이 없습니다.</p>{% endif %}
+  <p class="note">바꾸기 전과 후의 값은 기록에 남지 않습니다. 로그인 기록은 작업 종류에서 따로 고를 수 있습니다.</p>
 </section>
-<details class="panel fold">
-  <summary>조회 기록</summary>
-  <p class="note">무엇도 바꾸지 않고 보기만 한 기록입니다.</p>
-  <div class="job-list">{% for e in records if e.read %}<p>{{e.time}} · {{actor(e)}} · {{target(e)}} · {{e.label}}</p>{% else %}<p>기록이 없습니다.</p>{% endfor %}</div>
-</details>
 {% endblock %}

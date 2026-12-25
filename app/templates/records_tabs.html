@@ -1,0 +1,10 @@
+{# The three records share one place, one question each. #}
+{% set records = [
+  ('/records', '사용량', '누가 얼마나 썼는지 많이 쓴 순서로 보여 줍니다.'),
+  ('/records/work', '관리 작업', '누가 언제 무엇을 바꿨는지 최근 것부터 보여 줍니다.'),
+  ('/records/alerts', '서버 알림', '컨테이너와 디스크에 무슨 일이 있었는지 최근 것부터 보여 줍니다.')] %}
+<section class="page-head"><div><h1>기록</h1>{% for path, name, question in records if path == request.path %}<p>{{question}}</p>{% endfor %}</div></section>
+<nav class="tabs" aria-label="기록 종류">
+  {% for path, name, question in records %}<a href="{{path}}"{{ ' class="active" aria-current="page"'|safe if path == request.path else '' }}>{{name}}</a>
+  {% endfor %}
+</nav>

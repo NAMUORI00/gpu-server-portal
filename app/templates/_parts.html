@@ -9,3 +9,23 @@
 {%- macro job_list(jobs, lab_id, kind='', empty='작업 기록이 없습니다.') -%}
 <div id="backup-jobs" class="job-list" data-lab="{{lab_id}}" data-kind="{{kind}}">{% for j in jobs if j.lab==lab_id and (not kind or j.kind==kind) %}<p{% if j.state == 'failed' %} class="is-bad"{% endif %}>{{j.time}} · {{ {'running':'진행 중','complete':'완료','queued':'대기 중','failed':'실패'}.get(j.state, j.state) }} · {{j.message}}{% if j.path %} <code>{{j.path}}</code>{% endif %}</p>{% else %}<p>{{empty}}</p>{% endfor %}</div>
 {%- endmacro -%}
+
+{# The period of a list of records. The two dates show only when they are asked for. #}
+{%- macro record_period(period) -%}
+<div><label for="record-days">기간</label><select id="record-days" name="days">{% for key, text in [('7','최근 7일'), ('30','최근 30일'), ('90','최근 90일'), ('custom','날짜 선택')] %}<option value="{{key}}"{{ ' selected' if key == period.days else '' }}>{{text}}</option>{% endfor %}</select></div>
+<div class="record-date"><label for="record-start">시작 날짜</label><input id="record-start" type="date" name="start" value="{{period.start}}" max="{{period.today}}"></div>
+<div class="record-date"><label for="record-end">종료 날짜</label><input id="record-end" type="date" name="end" value="{{period.end}}" max="{{period.today}}"></div>
+{%- endmacro -%}
+{%- macro record_lab(labs, chosen) -%}
+<div><label for="record-lab">연구실</label><select id="record-lab" name="lab"><option value="">모든 연구실</option>{% for l in labs %}<option value="{{l.id}}"{{ ' selected' if l.id == chosen else '' }}>{{l.title}}</option>{% endfor %}</select></div>
+{%- endmacro -%}
+
+{%- macro record_time(at) -%}<time datetime="{{at}}">{{at[:10]|day_name}} {{at[11:16]}}</time>{%- endmacro -%}
+
+{# What the list holds: its days and how many lines there are. #}
+{%- macro record_head(title, period, found) -%}
+<div class="panel-head"><h2 id="records-title">{{title}}</h2><span class="note"><span>{{period.start|day_name(false)}} ~ {{period.end|day_name(false)}}</span>, <span>찾은 기록</span> {{found.total}}</span></div>
+{%- endmacro -%}
+{%- macro record_pages(found, newer, older) -%}
+{% if found.pages > 1 %}<nav class="form-actions" aria-label="기록 넘기기">{% if newer %}<a class="button btn-sm" href="{{newer}}">더 최근 기록</a>{% endif %}<span>{{found.page}} / {{found.pages}}</span>{% if older %}<a class="button btn-sm" href="{{older}}">더 오래된 기록</a>{% endif %}</nav>{% endif %}
+{%- endmacro -%}

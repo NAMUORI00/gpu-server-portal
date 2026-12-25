@@ -345,3 +345,57 @@ def report(summary, since, until):
         subjects=rows,
         labs=sorted(labs.values(), key=lambda l: l["lab"]),
     )
+
+
+def trend(pieces, lab, user, step):
+    """One point per `step` seconds for one account, or for a whole lab without `user`.
+
+    `pieces` are (from, to, summary) of stretches that do not overlap. A step nobody measured
+    gives no point, and what cannot be told apart per account is empty, as in report().
+    """
+    steps = {}
+    for piece in pieces:
+        steps.setdefault(piece[0] // step, []).append(piece)
+    points = []
+    for _, group in sorted(steps.items()):
+        long = measured = 0
+        mine = []
+        for start, end, summary in group:
+            long += end - start
+            # Collecting may have paused for a part of it. No time at all means that nothing ran.
+            ran = max((e["seconds"] for e in summary["subjects"]), default=0)
+            measured += min(ran, end - start) or end - start
+            mine.append(
+                dict(
+                    summary,
+                    subjects=[e for e in summary["subjects"] if e["lab"] == lab and user in (None, e["user"])],
+                    labs=[e for e in summary["labs"] if e["lab"] == lab],
+                )
+            )
+        totals = report(merge(mine, 0), 0, measured)
+        row = next(iter(totals["labs" if user is None else "subjects"]), None)
+        if row is None:
+            continue
+        parts = [e for e in totals["subjects"] if e["scope"] != "shared_member" and e["seconds"]]
+
+        def rate(name, keys):
+            if any(row[k] is None for k in keys):
+                return None
+            if not parts:
+                return 0
+            # Counters also grow while nothing is collected. That must not show as a burst afterwards.
+            fastest = [e[name + "_peak"] for e in parts if e[name + "_peak"] is not None]
+            return min(sum(row[k] for k in keys) / long, sum(fastest)) if fastest else None
+
+        points.append(
+            dict(
+                ts=group[-1][1],
+                gpu=row["gpu_avg"],
+                memory=row["memory_avg"],
+                cpu=row["cpu_avg"],
+                network=rate("network", ("rx", "tx")),
+                io=rate("io", ("read", "write")),
+                storage=row["used_last" if user is None else "storage_last"],
+            )
+        )
+    return points
