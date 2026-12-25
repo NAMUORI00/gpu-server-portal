@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import sys
@@ -271,6 +272,53 @@ class TemplateAndAssetContractTests(unittest.TestCase):
                         emoji_re.search(text),
                         f"Emoji character found in {path.name}",
                     )
+
+    def test_amounts_read_the_same_on_the_server_and_in_the_browser(self):
+        # test_gpu_display.cjs checks static/units.js against the same list.
+        cases = json.loads((ROOT / "tests/amounts.json").read_text(encoding="utf-8"))
+        templates = jinja2.Environment(loader=jinja2.FileSystemLoader(str(ROOT / "app/templates")))
+        units = templates.get_template("_units.html").module
+        for name, rows in cases.items():
+            for *values, expected in rows:
+                with self.subTest(amount=name, values=values):
+                    self.assertEqual(str(getattr(units, name)(*values)).strip(), expected)
+
+    def test_templates_use_one_word_and_one_unit_for_the_same_thing(self):
+        code = re.compile(r"\{#.*?#\}|\{%.*?%\}|\{\{.*?\}\}", re.S)
+        banned = re.compile(r"\b(?:[GMK]iB|VRAM|RAM|N/A)\b|측정 불가")
+        for path in sorted((ROOT / "app/templates").glob("*.html")):
+            text = code.sub(" ", path.read_text(encoding="utf-8"))
+            with self.subTest(template=path.name):
+                self.assertIsNone(banned.search(text))
+
+    def test_styles_keep_five_text_sizes_two_corners_and_named_colours(self):
+        css = "".join(
+            re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+            for path in sorted((ROOT / "app/static").glob("*.css"))
+        )
+        self.assertEqual(
+            sorted(int(n) for n in re.findall(r"--fs-[a-z]+:\s*(\d+)px", css)), [13, 15, 18, 20, 24]
+        )
+        self.assertEqual(sorted(re.findall(r"--r-[a-z]+:\s*(\d+)px", css)), ["12", "8"])
+        rules = re.sub(r"--[\w-]+:[^;]*;", "", css)
+        for value in re.findall(r"font-size:\s*([^;]+);", rules):
+            self.assertRegex(value, r"^(var\(--fs-[a-z]+\)|inherit)$")
+        for value in re.findall(r"border(?:-[a-z]+)*-radius:\s*([^;]+);", rules):
+            self.assertRegex(value, r"^(var\(--r-(control|box)\)|0|inherit)$")
+        self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(|gradient\(", rules), [])
+        spaces = re.findall(r"(?:margin|padding|gap)[a-z-]*:\s*([^;]+);", rules)
+        for pixels in re.findall(r"\b(\d+)px", " ".join(spaces)):
+            self.assertTrue(pixels == "1" or int(pixels) % 4 == 0, f"{pixels}px is not a step of 4")
+
+    def test_id_fields_use_patterns_that_browsers_accept(self):
+        # A pattern attribute is compiled with the "v" flag: a bare hyphen inside brackets makes the browser ignore it.
+        found = []
+        for path in [*(ROOT / "app/templates").glob("*.html"), *(ROOT / "app/static").glob("*.js")]:
+            for pattern in re.findall(r'\bpattern(?:=|: )"([^"]+)"', path.read_text(encoding="utf-8")):
+                found.append(pattern)
+                with self.subTest(file=path.name, pattern=pattern):
+                    self.assertNotRegex(pattern, r"[^\\]-\]")
+        self.assertGreater(len(found), 5)
 
     def test_no_manual_consent_checkboxes_in_templates_or_js(self):
         cb_re = re.compile(

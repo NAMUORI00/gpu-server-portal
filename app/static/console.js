@@ -5,6 +5,51 @@ const tr = (text) =>
     ? text.replace(translationPattern, (m) => messages[m])
     : text;
 
+/* A sign-in lasts 30 minutes. Once it is over every answer is 401, so the numbers on the page
+   stop: cover the page, say from when the numbers are and lead back to this page. */
+(() => {
+  const dialog = document.getElementById("session-ended");
+  if (!dialog) return;
+  const clock = (value) => (typeof value === "string" ? value : window.OrviaUnits.clock(value));
+  let seen = Date.now(),
+    answered = Date.now(),
+    ended = false;
+  const ask = window.fetch.bind(window);
+
+  function signInEnded() {
+    if (ended) return;
+    ended = true;
+    dialog.querySelector("[data-session-login]").href =
+      "/login?next=" + encodeURIComponent(location.pathname + location.search);
+    const note = () => {
+      dialog.querySelector("[data-session-seen]").textContent = tr("보이는 숫자는 {time} 값이며 더 바뀌지 않습니다.").replace("{time}", clock(seen));
+    };
+    note();
+    window.orviaTrReady.finally(note);
+    document.querySelectorAll("dialog[open]").forEach((other) => other !== dialog && other.close());
+    if (!dialog.open) dialog.showModal();
+  }
+  dialog.addEventListener("cancel", (event) => event.preventDefault());
+  dialog.addEventListener("close", () => ended && dialog.showModal());
+
+  // A page that measures tells us the time of what it shows: "HH:MM:SS" or milliseconds.
+  window.orviaSeen = (time) => {
+    if (time && !ended) seen = time;
+  };
+  window.fetch = async (...args) => {
+    if (ended) return new Response(null, { status: 401 });
+    const response = await ask(...args);
+    if (response.status === 401) signInEnded();
+    else answered = Date.now();
+    return response;
+  };
+  // Pages that never ask again still have to notice. Asking does not make the sign-in last longer.
+  setInterval(() => {
+    if (!document.hidden && Date.now() - answered > 60000)
+      window.fetch("/api/document-defaults", { cache: "no-store" }).catch(() => {});
+  }, 20000);
+})();
+
 window.orviaTrReady = document.body.classList.contains("unauth")
   ? Promise.resolve({})
   : fetch("/api/translations")
@@ -79,17 +124,12 @@ window.orviaSyncLangLinks = () => {
   });
 };
 
-document
-  .querySelector("[data-refresh]")
-  ?.addEventListener("click", () => location.reload());
-
 const helpBanner = document.getElementById("help-banner");
 const helpToggle = document.querySelector("[data-help-toggle]");
 if (helpBanner && helpToggle) {
   const setHelp = (open) => {
     helpBanner.hidden = !open;
     helpToggle.setAttribute("aria-expanded", String(open));
-    document.getElementById("twin")?.classList.toggle("help-active", open);
   };
   helpToggle.addEventListener("click", () => setHelp(helpBanner.hidden));
   document
@@ -114,7 +154,6 @@ if (provider) {
   const syncPresetCards = () => {
     presetBtns.forEach((btn) => {
       const on = btn.dataset.imagePreset === provider.value;
-      btn.classList.toggle("active", on);
       btn.setAttribute("aria-pressed", String(on));
     });
   };
@@ -175,16 +214,17 @@ if (jobs) {
       const res = await fetch("/api/catalog");
       if (res.ok) {
         const d = await res.json();
-        const found = d.jobs.filter((j) => j.lab === jobs.dataset.lab);
+        const found = d.jobs.filter((j) => j.lab === jobs.dataset.lab && (!jobs.dataset.kind || j.kind === jobs.dataset.kind));
         if (found.length)
           jobs.replaceChildren(
             ...found.map((j) => {
               const p = document.createElement("p");
               p.textContent = j.time + " · " + tr(j.state) + " · " + tr(j.message);
+              if (j.state === "failed") p.className = "is-bad";
               if (j.path) {
                 const code = document.createElement("code");
                 code.textContent = j.path;
-                p.append(code);
+                p.append(" ", code);
               }
               return p;
             }),
@@ -201,46 +241,6 @@ if (jobs) {
   timer = setTimeout(refreshJobs, 5000);
 }
 
-const resourceUser = document.querySelector("[data-resource-user]");
-if (resourceUser) {
-  const cpu = document.querySelector("#cpu-value"),
-    ram = document.querySelector("#ram-value"),
-    scopeSelect = document.querySelector("[data-limit-scope]"),
-    userRow = document.querySelector("[data-limit-user-field]");
-  const preview = () => {
-    const isAll = scopeSelect?.value === "all";
-    const isShared = resourceUser.dataset.sharedLayout === "yes";
-    if (userRow) userRow.hidden = isAll || isShared;
-    const previewEl = document.querySelector("#resource-preview");
-    if (!previewEl || document.getElementById("resource-preview-title")) return;
-    const targetLabel = isShared
-      ? (resourceUser.dataset.labTitle || tr("연구실 전체")) + " " + tr("공용 환경")
-      : isAll
-        ? tr("연구실 전체")
-        : resourceUser.value;
-    previewEl.textContent =
-      targetLabel +
-      " → CPU " +
-      (Number(cpu.value) === 0 ? tr("제한 없음") : cpu.value + " " + tr("코어")) +
-      " / RAM " +
-      (Number(ram.value) === 0 ? tr("제한 없음") : ram.value + " GiB");
-  };
-  scopeSelect?.addEventListener("change", preview);
-  resourceUser.addEventListener("change", () => {
-    cpu.value = resourceUser.selectedOptions[0].dataset.cpu;
-    ram.value = resourceUser.selectedOptions[0].dataset.ram;
-    cpu.dispatchEvent(new Event("input", { bubbles: true }));
-    ram.dispatchEvent(new Event("input", { bubbles: true }));
-    preview();
-  });
-  cpu.addEventListener("input", preview);
-  ram.addEventListener("input", preview);
-  document
-    .querySelectorAll("[data-pair]")
-    .forEach((s) => s.addEventListener("input", preview));
-  preview();
-}
-
 (() => {
   const pop = document.getElementById("orvia-glossary-pop");
   const titleEl = document.getElementById("orvia-glossary-title");
@@ -248,12 +248,12 @@ if (resourceUser) {
   if (!pop || !titleEl || !bodyEl) return;
   const GLOSSARY = {
     gpu_load: {
-      title: "GPU 연산 부하 · GPU 메모리 (VRAM)",
-      body: "연산 부하(%)는 GPU가 AI 학습·계산을 얼마나 바쁘게 수행 중인지 뜻합니다. GPU 메모리(VRAM)는 모델과 학습 데이터를 올려두는 전용 공간이며 100%에 가까워지면 메모리 부족 오류가 발생할 수 있습니다.",
+      title: "사용률과 GPU 메모리",
+      body: "사용률은 GPU가 지금 얼마나 바쁘게 계산하는지를 뜻합니다. GPU 메모리는 모델과 학습 데이터를 올려 두는 공간이며, 가득 차면 새 작업이 메모리 부족으로 멈출 수 있습니다.",
     },
     shared_container: {
-      title: "공용 컨테이너와 개인 폴더 격리",
-      body: "같은 연구실 구성원이 Python·CUDA 같은 실행환경과 SSH 포트를 함께 사용합니다. 개인 작업 폴더(/home/<ID>)는 계정별로 격리되어 다른 구성원이 열람할 수 없습니다.",
+      title: "공용 컨테이너와 개인 폴더",
+      body: "같은 연구실 구성원이 실행 환경과 SSH 포트를 함께 씁니다. 개인 폴더(/home/<ID>)는 계정마다 따로 있어 다른 구성원이 볼 수 없습니다.",
     },
   };
   let activeBtn = null;
@@ -299,11 +299,7 @@ if (resourceUser) {
   const buttons = [...document.querySelectorAll("[data-set-theme]")];
   if (!buttons.length) return;
   const syncButtons = (theme) => {
-    buttons.forEach((btn) => {
-      const on = btn.dataset.setTheme === theme;
-      btn.classList.toggle("active", on);
-      btn.setAttribute("aria-pressed", String(on));
-    });
+    buttons.forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.setTheme === theme)));
   };
   const applyTheme = (theme, persist = true) => {
     const next = theme === "dark" ? "dark" : "light";

@@ -1,70 +1,11 @@
-<section id="usage-view" data-lab="{{lab.id}}" class="card card-pad">
-  <div class="usage-heading">
-    <h2>저장공간 분석</h2>
-    <span id="usage-time">집계 대기</span>
-  </div>
-  <p class="muted">
-    그래프에 마우스를 올리거나 터치하면 수치를 확인할 수 있습니다.
-  </p>
-  <div class="storage-overview">
-    <div class="storage-gauge">
-      <svg
-        id="usage-gauge"
-        viewBox="0 0 180 180"
-        role="img"
-        tabindex="0"
-        aria-label="저장공간 사용률"
-      ></svg
-      ><button type="button" id="usage-detail-open" class="secondary">
-        용량 상세
-      </button>
-    </div>
-    <div class="storage-distribution">
-      <h3>사용자별 점유율</h3>
-      <svg
-        id="usage-allocation"
-        viewBox="0 0 1000 100"
-        preserveAspectRatio="none"
-        role="img"
-        aria-label="사용자별 저장공간 점유율"
-      ></svg>
-      <div id="usage-accounts" class="usage-accounts"></div>
-      <p class="muted">사용자를 선택하면 하위 경로를 확인할 수 있습니다.</p>
-    </div>
-  </div>
-  <p id="usage-state" role="status">
-    집계 중에는 다른 화면을 이용할 수 있습니다.
-  </p>
-  <section id="usage-path-panel" hidden>
-    <div class="usage-heading">
-      <h3 id="usage-path">서버 저장 경로</h3>
-      <button type="button" id="usage-up" class="secondary">상위 폴더 ↑</button>
-    </div>
-    <code id="usage-host" class="host-storage-path">{{lab.storage_path}}</code>
-    <div id="usage-paths" class="usage-paths"></div>
-  </section>
-  <details>
-    <summary>집계 기준</summary>
-    <p class="muted">
-      파일 내용은 읽지 않습니다. 기본 15분 간격으로 갱신하며, 변경 중인
-      파일·관리 영역·파일시스템 정보로 전체 사용량과 차이가 날 수 있습니다. 숨김
-      캐시를 포함하며 심볼릭 링크는 따라가지 않습니다.
-    </p>
-  </details>
+{# Who takes how much of the lab's disk, folder by folder. Filled in by storage-usage.js. #}
+<section id="usage-view" data-lab="{{lab.id}}" class="panel">
+  <div class="panel-head"><h2>누가 얼마나 쓰는가</h2><small class="note" id="usage-time">재는 중</small></div>
+  <p class="with-bar"><span><strong id="usage-amount">재는 중</strong> <span id="usage-room"></span></span><progress class="bar" id="usage-bar" max="100" value="0" aria-label="연구실 디스크 사용량"></progress></p>
+  <p id="usage-state" role="status">재는 동안 다른 화면을 봐도 됩니다.</p>
+  <div class="panel-head" id="usage-path-head" hidden><h3><code id="usage-path"></code></h3><button type="button" id="usage-up" class="btn-sm">상위 폴더로</button></div>
+  <div id="usage-rows" class="usage-rows"></div>
+  <p class="note" id="usage-hint">계정을 누르면 그 안의 폴더를 볼 수 있습니다.</p>
+  <details class="fold"><summary>재는 방법</summary><p class="note">15분마다 폴더의 크기만 더하고 파일 내용은 읽지 않습니다. 재는 동안 바뀐 파일이나 관리용 파일 때문에 전체 사용량과 조금 다를 수 있습니다.</p></details>
 </section>
-<dialog id="usage-detail" class="insight-dialog">
-  <div class="usage-heading">
-    <h2>용량 상세</h2>
-    <button
-      type="button"
-      id="usage-detail-close"
-      class="secondary btn-icon"
-      aria-label="닫기"
-    >
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-    </button>
-  </div>
-  <dl id="usage-detail-values" class="detail-values"></dl>
-</dialog>
-<script defer src="/static/visual-metrics.js"></script>
 <script defer src="/static/storage-usage.js"></script>

@@ -1,0 +1,13 @@
+{# Who holds a GPU, counted the same way wherever a GPU is offered:
+   free means no lab, no container outside the labs and no work on it. #}
+{%- macro labs_of(g, labs) -%}
+{%- set ns = namespace(names=[]) -%}
+{%- for lab in labs if g.index in (lab.gpu_indices or [lab.gpu]) -%}{%- set ns.names = ns.names + [lab.title] -%}{%- endfor -%}
+{{ ns.names|join(', ') }}
+{%- endmacro -%}
+
+{%- macro outside_of(g) -%}{{ g.external_containers|default([])|map(attribute='name')|join(', ') }}{%- endmacro -%}
+
+{%- macro state(g, labs) -%}
+{%- if labs_of(g, labs) -%}lab{%- elif g.external_containers -%}outside{%- elif g.unresolved_work or g.util > 0 or g.used > 32 -%}busy{%- else -%}free{%- endif -%}
+{%- endmacro -%}

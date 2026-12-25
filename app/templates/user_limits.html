@@ -1,9 +1,12 @@
-<section class="card card-pad user-limit-comparison" data-cpu-total="{{data.cpu_count}}" data-ram-total="{{data.memory_total_gib}}">
-<div class="blueprint-heading"><h2>{{ "연구실 자원 할당" if current.account_layout=="shared" else "환경별 자원 할당" }}</h2><span class="badge">변경 미리보기</span></div>
-<p>막대는 서버 전체 대비 한도입니다. 실제 사용량이나 전용 예약량이 아닙니다.</p>
-<div class="user-limit-grid">{% for u in current.users|unique(attribute="container") %}<article class="user-limit-card" data-limit-user="{{u.name}}" data-cpu="{{u.cpu or 0}}" data-ram="{{u.ram or 0}}"><button type="button" class="secondary" data-select-limit-user="{{u.name}}">{{ "연구실 전체" if current.account_layout=="shared" else u.name }}</button><span class="limit-edit-state"></span>
-<div class="limit-pair-head"><span>변경 전</span><span>변경 후 예상</span></div>
-{% for kind,label in [('cpu','CPU'),('ram','시스템 메모리')] %}<div class="limit-metric"><strong>{{label}}</strong><div class="limit-pair">{% for side in ['before','after'] %}<div><span data-limit-value="{{kind}}-{{side}}"></span><div class="limit-bar" data-limit-bar="{{kind}}-{{side}}"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="limit-track-bg" x="0" y="0" width="100" height="10" rx="5"/><rect class="limit-track-fill" x="0" y="0" width="0" height="10" rx="5"/></svg></div></div>{% endfor %}</div></div>{% endfor %}
-</article>{% endfor %}</div>
-<div class="config-difference" role="status" aria-live="polite"><strong data-limit-impact></strong></div><p>{{ "이 한도는 연구실 전체가 함께 사용합니다. 개인별 전용 할당이 아닙니다." if current.account_layout=="shared" else "선택한 환경의 한도를 조절합니다." }}</p><button type="button" class="secondary" data-reset-user-limits>현재 할당으로 되돌리기</button>
+<section class="panel user-limit-comparison" data-cpu-total="{{data.cpu_count}}" data-ram-total="{{data.memory_total_gib}}">
+<h2>바뀌는 한도</h2>
+{% for u in current.users|unique(attribute="container") %}<article class="limit-card" data-limit-user="{{u.name}}" data-cpu="{{u.cpu or 0}}" data-ram="{{u.ram or 0}}">
+<div class="panel-head">{% if current.account_layout == "shared" %}<strong>연구실 전체</strong>{% else %}<button type="button" class="btn-sm" data-select-limit-user="{{u.name}}" aria-pressed="false">{{u.name}}</button><span class="note limit-edit-state"></span>{% endif %}</div>
+<table class="compare"><thead><tr><th></th><th>지금</th><th>바꾼 뒤</th></tr></thead><tbody>
+{% for kind,label in [('cpu','CPU'),('ram','메모리')] %}<tr><th>{{label}}</th>{% for side in ['before','after'] %}<td><span data-limit-value="{{kind}}-{{side}}"></span><progress class="bar" max="100" value="0" data-limit-bar="{{kind}}-{{side}}" aria-label="{{label}}"></progress></td>{% endfor %}</tr>{% endfor %}
+</tbody></table>
+</article>{% endfor %}
+<p role="status" aria-live="polite"><strong data-limit-impact></strong></p>
+<p class="note"><span data-limit-bar-note>막대는 서버 전체와 견준 한도이며, 지금 쓰는 양이 아닙니다.</span> {% if current.account_layout == "shared" %}<span>이 한도는 연구실 전체가 함께 쓰고, 한 사람의 몫이 아닙니다.</span>{% endif %}</p>
+<button type="button" class="btn-sm" data-reset-user-limits>지금 한도로 되돌리기</button>
 </section>

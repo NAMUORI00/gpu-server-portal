@@ -1,35 +1,31 @@
 {% extends 'base.html' %}
+{% import '_units.html' as units %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>현황</span>{% endblock %}
-{% block topbar_tools %}<button type="button" class="secondary help-toggle-btn" data-help-toggle aria-expanded="false"><span>?</span><span>화면 도움말</span></button>{% endblock %}
+{% block topbar_tools %}<button type="button" class="btn-sm" data-help-toggle aria-expanded="false" aria-controls="help-banner">화면 도움말</button>{% endblock %}
 {% block help_banner %}
 <div id="help-banner" class="help-banner" hidden>
-  <p><strong>빠른 안내:</strong> <span>1) 맨 위 지금 상태에서 확인할 일을 먼저 보세요. 2) 연결도에서 비어 있는 GPU를 누른 뒤 연결할 연구실을 누르면 배정됩니다. 3) 연구실 상자를 누르면 계정·자원 관리 패널이 열립니다.</span></p>
-  <button type="button" class="secondary btn-sm" data-help-close>닫기</button>
+  <ol>
+    <li>맨 위에서 지금 확인할 일이 있는지 먼저 봅니다.</li>
+    <li>비어 있는 GPU를 누르고 연구실을 누르면 그 연구실에 배정할 수 있습니다.</li>
+    <li>연구실을 누르면 계정, 자원, 백업을 다루는 창이 옆에 열립니다.</li>
+  </ol>
+  <button type="button" class="btn-sm" data-help-close>닫기</button>
 </div>
 {% endblock %}
 {% block content %}
 <section class="page-head">
   <div>
-    <div class="vm-title-row">
-      <h1>현황</h1>
-      <span class="vm-status-pill is-running"><i class="vm-dot" aria-hidden="true"></i><span id="twin-sync">실시간 동기화</span> <small id="twin-time">{{data.updated}}</small></span>
-    </div>
-    <p class="vm-sub-meta plain-meta"><span>{{ data.gpus[0].name if data.gpus else 'GPU Server' }}</span> · <span>{{data.cpu_count}} 스레드</span> · <span>{{data.memory_total_gib}} GiB RAM</span></p>
+    <h1>현황</h1>
+    <p class="meta-line"><span>{{ data.gpus[0].name if data.gpus else 'GPU 서버' }}</span><span>GPU {{data.gpus|length}}</span><span>CPU {{data.cpu_count}} <span>스레드</span></span><span><span>메모리</span> {{units.memory(data.memory_total_gib)}}</span></p>
   </div>
-  <div class="twin-head-actions">
-    <a class="button btn-sm" href="/labs/add" id="twin-open-create">+ 연구실 추가</a>
-  </div>
+  <div class="page-actions"><a class="button primary" href="/labs/add">연구실 추가</a></div>
 </section>
 
-<section class="cloud-panel status-summary is-ok" id="status-summary" aria-labelledby="status-headline">
-  <div class="status-summary-head">
-    <span class="status-summary-mark" aria-hidden="true"></span>
-    <div>
-      <h2 id="status-headline">상태 확인 중</h2>
-      <p id="status-subline">잠시만 기다려 주세요.</p>
-    </div>
-  </div>
-  <ul id="status-items" class="status-items" aria-label="확인할 일"></ul>
+<section class="panel" id="status-summary" aria-labelledby="status-headline">
+  <h2 id="status-headline" role="status">상태를 확인하고 있습니다</h2>
+  <p id="status-subline"></p>
+  <ul id="status-items" class="issue-list" aria-label="확인할 일" hidden></ul>
+  <p class="note" id="twin-sync"></p>
 </section>
 
 <section class="twin-workspace" id="twin"
@@ -38,86 +34,38 @@
   data-csrf="{{session.csrf}}"
   data-access-host="{{access_host}}"
   data-storage-max="{{provision_info.storage_max_gb or catalog.storage_limit or 1000}}">
-  <div class="cloud-console-stage" id="twin-map">
-    <div id="twin-pending-bar" class="pending-wire-bar" hidden>
+  <div id="twin-map">
+    <div class="panel-head">
+      <div><h2 id="topo-title">서버 연결도</h2><p class="note" id="topo-note">선은 GPU가 어느 연구실에 배정됐는지 보여 줍니다. 누르면 자세한 내용이 열립니다.</p></div>
+      <div class="switch" role="group" aria-label="보기 방식"><button type="button" data-home-view="map" aria-pressed="true">연결도</button><button type="button" data-home-view="list" aria-pressed="false">목록</button></div>
+    </div>
+    <div id="twin-pending-bar" class="notice" role="status" hidden>
       <span id="twin-pending-label"></span>
-      <button type="button" id="twin-pending-clear" class="pending-btn-muted">취소</button>
-      <button type="button" id="twin-pending-apply" class="pending-btn-teal" hidden>배정 화면 열기</button>
+      <button type="button" id="twin-pending-apply" class="btn-sm" hidden>배정 화면 열기</button>
+      <button type="button" id="twin-pending-clear" class="btn-sm">취소</button>
     </div>
 
-    <!-- Digital twin: the server, its GPUs and the labs they are wired to -->
-    <section class="cloud-panel topo-panel" aria-labelledby="topo-title">
-      <div class="cloud-panel-head">
-        <div class="topo-title-box">
-          <h2 id="topo-title">서버 연결도</h2>
-          <p class="cloud-panel-note">선은 GPU가 어느 연구실에 연결돼 있는지 보여 줍니다. 상자를 누르면 자세한 내용이 열립니다.</p>
-        </div>
-        <div class="view-switch" role="group" aria-label="보기 방식">
-          <button type="button" data-home-view="map" aria-pressed="true">연결도</button>
-          <button type="button" data-home-view="list" aria-pressed="false">목록</button>
-        </div>
-      </div>
-      <div class="topo-stage" id="topo-stage">
-        <svg class="topo-links" id="topo-links" aria-hidden="true"></svg>
-        <div class="topo-server" id="topo-server"></div>
-        <div class="topo-labs" id="topo-labs"></div>
-      </div>
-      <div class="topo-legend" aria-label="색 안내">
-        <span class="is-active"><i class="vm-dot"></i><span>사용 중</span></span>
-        <span class="is-idle"><i class="vm-dot"></i><span>쉬는 중</span></span>
-        <span class="is-free"><i class="vm-dot"></i><span>비어 있음</span></span>
-        <span class="is-warn"><i class="vm-dot"></i><span>확인 필요</span></span>
-      </div>
-    </section>
+    <div class="topo-stage" id="topo-stage" role="group" aria-labelledby="topo-title">
+      <svg class="topo-links" id="topo-links" aria-hidden="true"></svg>
+      <div class="topo-server" id="topo-server"></div>
+      <div class="topo-labs" id="topo-labs"></div>
+    </div>
 
-    <div class="cloud-console-grid" id="home-list-view" hidden>
-      <!-- GPU table (hardware order) -->
-      <section class="cloud-panel" aria-label="GPU 현황">
-        <div class="cloud-panel-head">
-          <div class="cloud-panel-title">
-            <h2>{{ data.gpus[0].name if data.gpus else 'GPU Server' }} ({{data.gpus|length}}-GPU)</h2>
-            <button type="button" class="glossary-btn" data-glossary-key="gpu_load" aria-label="GPU 연산과 메모리 용어 안내">?</button>
-          </div>
-          <a class="cloud-panel-link" href="/monitor">사용 기록 ›</a>
-        </div>
-        <div class="rack-table-head" aria-hidden="true">
-          <span>GPU</span>
-          <span>상태</span>
-          <span>사용률</span>
-          <span>GPU 메모리</span>
-          <span class="is-right">사용하는 곳</span>
-        </div>
-        <div id="twin-gpus" class="rack-table-body"></div>
+    <div id="home-list-view" hidden>
+      <section class="panel" aria-labelledby="gpu-list-title">
+        <div class="panel-head"><h3 id="gpu-list-title">GPU</h3><button type="button" class="link-button" data-glossary-key="gpu_load" aria-expanded="false">사용률과 GPU 메모리란?</button></div>
+        <table class="stack-phone"><thead><tr><th>GPU</th><th>쓰는 곳</th><th>상태</th><th>사용률</th><th>GPU 메모리</th></tr></thead><tbody id="twin-gpus"></tbody></table>
       </section>
-
-      <!-- Lab allocation table -->
-      <section class="cloud-panel" aria-label="연구실 자원 배정">
-        <div class="cloud-panel-head">
-          <div class="cloud-panel-title">
-            <h2>연구실</h2>
-            <button type="button" class="glossary-btn" data-glossary-key="shared_container" aria-label="공용 컨테이너 용어 안내">?</button>
-          </div>
-          <div class="map-tools">
-            <button id="twin-reset" type="button" class="secondary btn-sm" hidden>패널 접기</button>
-          </div>
-        </div>
-        <div class="alloc-table-head" aria-hidden="true">
-          <span>연구실</span>
-          <span class="is-center">계정</span>
-          <span>GPU</span>
-          <span>디스크</span>
-          <span>상태</span>
-          <span class="is-right">관리</span>
-        </div>
-        <div id="twin-laboratories" class="alloc-table-body"></div>
+      <section class="panel" aria-labelledby="lab-list-title">
+        <div class="panel-head"><h3 id="lab-list-title">연구실</h3><button type="button" class="link-button" data-glossary-key="shared_container" aria-expanded="false">공용 컨테이너란?</button></div>
+        <table class="stack-phone"><thead><tr><th>연구실</th><th>상태</th><th>GPU</th><th>디스크</th><th>계정</th><th></th></tr></thead><tbody id="twin-laboratories"></tbody></table>
       </section>
     </div>
   </div>
 
-  <aside class="twin-detail" id="twin-panel" aria-label="선택 상세" hidden></aside>
+  <aside class="panel twin-detail" id="twin-panel" aria-label="선택한 연구실" tabindex="-1" hidden></aside>
 </section>
 
-<noscript><a class="button" href="/labs">연구실 관리</a></noscript>
-<script defer src="/static/visual-metrics.js"></script>
+<noscript><a class="button" href="/labs">연구실</a></noscript>
 <script defer src="/static/twin.js"></script>
 {% endblock %}

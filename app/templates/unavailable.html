@@ -1,1 +1,9 @@
-{% extends 'base.html' %}{% block content %}<section class="card card-pad"><h1>관리 서비스 연결 확인</h1><p>상태를 불러오지 못했습니다. 연구 환경에 중지 명령은 전송되지 않았습니다.</p><a class="button" href="/">다시 조회</a></section>{% endblock %}
+{% extends 'base.html' %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>연결 확인</span>{% endblock %}
+{% block content %}
+<section class="panel narrow">
+  <h1>서버 상태를 읽지 못했습니다</h1>
+  <p>관리 프로그램이 답하지 않아 지금 값을 보여 줄 수 없습니다. 실행 중인 컨테이너와 작업에는 아무 명령도 보내지 않았습니다.</p>
+  <a class="button primary" href="/">다시 조회</a>
+</section>
+{% endblock %}

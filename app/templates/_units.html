@@ -1,0 +1,60 @@
+{# One way to write amounts, so the same value reads the same on every screen.
+   Disk is decimal (GB, then TB from 1,000 GB). Memory is binary and always GB.
+   static/units.js writes the same numbers in the browser; keep the two in step. #}
+{%- macro _amount(n) -%}
+{%- if n < 99.95 -%}{{ "{:,.1f}".format(((n * 10 + 0.5)|int) / 10)|replace('.0', '') }}{%- else -%}{{ "{:,}".format((n + 0.5)|int) }}{%- endif -%}
+{%- endmacro -%}
+{%- macro _tb(gb) -%}{{ "%.1f"|format(((gb / 100 + 0.5)|int) / 10) }}{%- endmacro -%}
+{%- macro _gb(n) -%}{%- if 0 < n < 0.05 -%}0.1 GB 미만{%- else -%}{{ _amount(n) }} GB{%- endif -%}{%- endmacro -%}
+
+{%- macro disk(gb) -%}
+{%- if gb is not number -%}재지 못함{%- elif gb >= 999.5 -%}{{ _tb(gb) }} TB{%- else -%}{{ _gb(gb) }}{%- endif -%}
+{%- endmacro -%}
+
+{%- macro memory(gb) -%}
+{%- if gb is not number -%}재지 못함{%- else -%}{{ _gb(gb) }}{%- endif -%}
+{%- endmacro -%}
+
+{# "1.9 / 5.0 TB": one unit for both numbers, unless the first would round to nothing. #}
+{%- macro disk_pair(used, total) -%}
+{%- if total is not number -%}{{ disk(used) }}
+{%- elif used is not number -%}재지 못함 / {{ disk(total) }}
+{%- elif total >= 999.5 -%}{% if used == 0 %}0{% elif used < 50 %}{{ disk(used) }}{% else %}{{ _tb(used) }}{% endif %} / {{ _tb(total) }} TB
+{%- else -%}{% if 0 < used < 0.05 %}{{ _gb(used) }}{% else %}{{ _amount(used) }}{% endif %} / {{ _amount(total) }} GB
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro memory_pair(used, total) -%}
+{%- if total is not number -%}{{ memory(used) }}
+{%- elif used is not number -%}재지 못함 / {{ memory(total) }}
+{%- else -%}{% if 0 < used < 0.05 %}{{ _gb(used) }}{% else %}{{ _amount(used) }}{% endif %} / {{ _amount(total) }} GB
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro cores(n) -%}
+{%- if n is not number -%}재지 못함{%- elif 0 < n < 0.05 -%}0.1 코어 미만{%- else -%}{{ _amount(n) }} 코어{%- endif -%}
+{%- endmacro -%}
+
+{%- macro percent(n) -%}
+{%- if n is not number -%}재지 못함
+{%- elif 0 < n < 0.05 -%}0.1% 미만
+{%- elif n < 9.95 -%}{{ "{:,.1f}".format(((n * 10 + 0.5)|int) / 10)|replace('.0', '') }}%
+{%- else -%}{{ (n + 0.5)|int }}%
+{%- endif -%}
+{%- endmacro -%}
+
+{# A single file, not a capacity: small amounts keep a small unit. #}
+{%- macro file_size(bytes) -%}
+{%- if bytes is not number -%}재지 못함{%- elif bytes < 1000 -%}{{bytes}} B{%- elif bytes < 1000000 -%}{{ _amount(bytes / 1000) }} KB{%- elif bytes < 1000000000 -%}{{ _amount(bytes / 1000000) }} MB{%- else -%}{{ disk(bytes / 1000000000) }}{%- endif -%}
+{%- endmacro -%}
+
+{# The one bar for every amount. Its colour changes only when the amount is tight (85% and up).
+   full=false: a busy GPU is no reason to worry and keeps the plain colour. #}
+{%- macro bar(pct, label, attrs='', full=true) -%}
+<progress class="bar{{ ' is-tight' if full and pct is number and pct >= 85 else '' }}" max="100" value="{{ '%.1f'|format([100, [0, pct if pct is number else 0]|max]|min) }}" aria-label="{{ label }}"{{ attrs|safe }}></progress>
+{%- endmacro -%}
+
+{# 여유 있음 below 60%, 보통 below 85%, 빠듯함 from there. #}
+{%- macro room(pct) -%}
+{%- if pct is number -%}<span class="room {{ 'is-tight' if pct >= 85 else 'is-mid' if pct >= 60 else 'is-free' }}">{{ '빠듯함' if pct >= 85 else '보통' if pct >= 60 else '여유 있음' }}</span>{%- endif -%}
+{%- endmacro -%}

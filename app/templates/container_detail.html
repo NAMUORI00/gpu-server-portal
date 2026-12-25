@@ -1,27 +1,22 @@
 {% extends 'base.html' %}
+{% import '_parts.html' as parts %}
 {% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/containers">컨테이너 관리</a><span class="crumb-sep" aria-hidden="true">/</span><span>{{lab.title}}</span>{% endblock %}
 {% block content %}
-<a class="back-link" href="/containers">‹ 컨테이너 관리</a>
+{% set lead = containers[0] if containers else None %}
 <section class="page-head">
   <div>
     <h1>{{lab.title}}</h1>
-    <div class="vm-status-bar">
-      {% set lead = containers[0] if containers else None %}
-      <span class="vm-status-pill {{ 'is-running' if lead and lead.status=='running' else '' }}"><i class="vm-dot" aria-hidden="true"></i>{{ '실행 중' if lead and lead.status=='running' else '중지' if lead and lead.status=='exited' else (lead.status if lead else '확인 필요') }}</span>
-      {% if lead %}<span class="vm-meta-item mono">{{lead.name}}</span><span class="vm-meta-sep" aria-hidden="true">·</span>{% endif %}
-      <span class="vm-meta-item">{{'공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너'}}</span>
-      <span class="vm-meta-sep" aria-hidden="true">·</span>
-      <span class="vm-meta-item"><span>연결 계정</span> {{lab.users|length}}</span>
-      <span class="vm-meta-sep" aria-hidden="true">·</span>
-      <span class="vm-meta-item">{{'편집 허용' if lab.writable else '조회 전용'}}</span>
-    </div>
+    <p class="meta-line">{% if lead %}{{parts.container_state(lead.status)}}{% else %}<span class="state is-warn">컨테이너가 없습니다</span>{% endif %}
+      <span>{{'공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너'}}</span>
+      <span><span>계정</span> {{lab.users|length}}</span>
+      {% if not lab.writable %}<span>보기만 가능</span>{% endif %}</p>
   </div>
-  <a class="button secondary btn-sm" href="/labs/{{lab.id}}">연구실 상세 ›</a>
+  <div class="page-actions"><a class="button" href="/labs/{{lab.id}}">연구실 보기</a></div>
 </section>
 
-<nav class="cockpit-subnav" aria-label="컨테이너 관리 메뉴">
-  <a href="/containers/{{lab.id}}" class="{{'active' if section=='maintenance' else ''}}">개요</a>
-  <a href="/containers/{{lab.id}}/images" class="{{'active' if section=='images' else ''}}">개발환경 · 이미지</a>
+<nav class="tabs" aria-label="컨테이너 관리 메뉴">
+  <a href="/containers/{{lab.id}}"{% if section=='maintenance' %} class="active" aria-current="page"{% endif %}>정보와 관리 작업</a>
+  <a href="/containers/{{lab.id}}/images"{% if section=='images' %} class="active" aria-current="page"{% endif %}>개발환경 바꾸기</a>
 </nav>
 {% if section=='maintenance' %}{% include 'lab_maintenance.html' %}{% else %}{% include 'container_images.html' %}{% endif %}
 {% endblock %}

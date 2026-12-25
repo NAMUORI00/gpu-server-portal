@@ -50,6 +50,25 @@ def call(data):
     return res["data"]
 
 
+def sign_in_url():
+    """Sign-in address that remembers the page a GET asked for."""
+    from i18n import return_path
+
+    page = return_path(request.full_path, request.host) if request.method == "GET" else "/"
+    return url_for("login", next=page) if page != "/" else url_for("login")
+
+
+def page_after_sign_in():
+    """The page asked for before signing in: on this site only, and only an address that is a page."""
+    from i18n import return_path
+
+    page = return_path(request.args.get("next", ""), request.host)
+    path = page.split("?")[0]
+    if path in ("/login", "/logout", "/language") or path.startswith(("/api/", "/static/")):
+        return "/"
+    return page
+
+
 @app.before_request
 def guard():
     if request.path == "/healthz":
@@ -66,7 +85,7 @@ def guard():
         except (OSError, ValueError):
             session.clear()
             if request.path.startswith("/api/"): abort(401)
-            return redirect(url_for("login"))
+            return redirect(sign_in_url())
     if (
         request.path not in ["/login", "/language"]
         and not request.path.startswith("/static/")
@@ -74,7 +93,7 @@ def guard():
     ):
         if request.path.startswith("/api/"):
             abort(401)
-        return redirect(url_for("login"))
+        return redirect(sign_in_url())
 
 
 @app.after_request
@@ -116,7 +135,7 @@ def login():
                 session["username"] = identity["username"]
                 session["csrf"] = secrets.token_urlsafe(32)
                 session.permanent = True
-                return redirect("/")
+                return redirect(page_after_sign_in())
             attempts[key] = failures + [now]
         flash("계정 또는 비밀번호를 확인하세요.", "error")
     return render_template("login.html")

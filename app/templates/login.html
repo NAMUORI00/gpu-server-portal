@@ -1,1 +1,15 @@
-{% extends 'base.html' %}{% block content %}<section class="auth card"><h1>연구 환경 관리</h1><p>서버 관리자 계정과 비밀번호로 로그인합니다. 호스트 Linux sudo 관리 권한이 필요합니다.</p><form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}"><label for="username">Linux 계정</label><input id="username" name="username" autocomplete="username" required><label for="password">비밀번호</label><input id="password" name="password" type="password" autocomplete="current-password" required><button>로그인</button></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>로그인</span>{% endblock %}
+{% block content %}
+<section class="panel narrow auth">
+  <h1>연구 환경 관리</h1>
+  <p>서버 관리자 계정과 비밀번호로 로그인합니다. 서버의 sudo 권한이 있는 Linux 계정이어야 합니다.</p>
+  {% if request.args.get('next') %}<p class="note">로그인하면 보려던 화면으로 이동합니다.</p>{% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <label for="username">Linux 계정</label><input id="username" name="username" autocomplete="username" required>
+    <label for="password">비밀번호</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="primary">로그인</button>
+  </form>
+</section>
+{% endblock %}

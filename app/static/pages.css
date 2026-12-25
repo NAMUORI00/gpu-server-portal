@@ -1,0 +1,468 @@
+/* What only one or two screens need. Everything shared is in style.css. */
+
+/* ---------- 현황: the map of the server, its GPUs and the labs ---------- */
+.twin-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.twin-workspace.is-split {
+  grid-template-columns: minmax(0, 1fr) 400px;
+}
+#twin-map {
+  container: map / inline-size;
+}
+.topo-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(296px, 400px) minmax(64px, 1fr) minmax(224px, 360px);
+  align-items: center;
+}
+.topo-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.topo-link {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.topo-link.is-draft {
+  stroke-dasharray: 8 4;
+}
+.topo-link.is-outside {
+  stroke-dasharray: 2 4;
+}
+.topo-end {
+  fill: var(--muted);
+}
+.topo-server {
+  position: relative;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  background: var(--surface-1);
+}
+.topo-server > h3,
+.topo-labs > h3 {
+  margin: 0;
+}
+.topo-stat {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+.topo-stat-head {
+  display: flex;
+  justify-content: space-between;
+}
+.topo-gpus {
+  display: grid;
+  gap: 4px;
+  margin-top: 20px;
+}
+.topo-gpu {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  font-weight: 400;
+  text-align: left;
+}
+.topo-gpu-who {
+  font-size: var(--fs-note);
+}
+.topo-gpu[aria-pressed="true"],
+.topo-node[aria-pressed="true"],
+.topo-gpu.is-lit,
+.topo-node.is-lit,
+.topo-node.can-assign {
+  border-color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.topo-labs {
+  position: relative;
+  grid-column: 3;
+  display: grid;
+  gap: 8px;
+}
+.topo-node {
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  background: var(--surface-1);
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+}
+.topo-node:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.topo-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+}
+.topo-assign {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.topo-links .is-dimmed {
+  opacity: 0.3;
+}
+.twin-detail {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.twin-detail:focus {
+  outline: 0;
+}
+@container map (max-width: 620px) {
+  .topo-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .topo-links {
+    display: none;
+  }
+  .topo-labs {
+    grid-column: 1;
+  }
+}
+
+/* ---------- 구성원: one line per account ---------- */
+.person-list {
+  margin-top: 12px;
+}
+.person {
+  border-top: 1px solid var(--border-subtle);
+}
+.person-summary {
+  min-height: 44px;
+}
+.person-summary > :last-child {
+  margin-left: auto;
+}
+.person-body {
+  padding: 4px 0 24px 20px;
+}
+.person-body > h3:first-child {
+  margin-top: 0;
+}
+.person-body > .tabs {
+  margin-top: 24px;
+}
+[data-ssh-guide-pane] {
+  margin-top: 12px;
+}
+.command {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.command code {
+  font-size: var(--fs-body);
+}
+
+/* ---------- 자원 조절 ---------- */
+.limit-field,
+.limit-card {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+.limit-card:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.limit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.limit-number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.limit-number input {
+  width: 104px;
+}
+.toggle,
+.toggle:hover {
+  position: relative;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.toggle::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 12px) 0;
+  border-radius: var(--r-box);
+  background: var(--input-border);
+}
+.toggle > i {
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-control);
+  background: var(--knob);
+  transition: left 0.12s;
+}
+.toggle[aria-checked="true"]::before {
+  background: var(--accent);
+}
+.toggle[aria-checked="true"] > i {
+  left: 24px;
+}
+
+/* ---------- 폴더별 용량, 파일, 로그 ---------- */
+.usage-row,
+.usage-row:hover {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(96px, 2fr) 160px;
+  align-items: center;
+  gap: 4px 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+button.usage-row > strong {
+  color: var(--accent-text);
+}
+.file-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.file-list {
+  padding: 0;
+  list-style: none;
+}
+.file-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  border-top: 1px solid var(--border-subtle);
+}
+.file-list a {
+  overflow-wrap: anywhere;
+}
+.file-text,
+.log-text {
+  max-height: 480px;
+  margin: 0 0 12px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  overflow: auto;
+}
+.file-text > div {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+}
+.file-text > div > span {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-note);
+}
+.file-text code,
+.log-text {
+  white-space: pre-wrap;
+}
+
+/* ---------- 연구실 추가 ---------- */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 0;
+  list-style: none;
+}
+.steps > li {
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--border);
+  color: var(--muted);
+}
+.steps > .is-done {
+  color: var(--text);
+}
+.steps > [aria-current="step"] {
+  border-color: var(--accent-text);
+  color: var(--ink);
+  font-weight: 700;
+}
+.wizard section > h2:not(:first-child) {
+  margin-top: 24px;
+}
+.wizard section > h2:first-child {
+  margin-top: 16px;
+}
+.wizard-summary {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- 사용 기록 ---------- */
+.trend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 40px;
+}
+.trend h3 {
+  margin: 0;
+}
+.chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--fs-note);
+  font-variant-numeric: tabular-nums;
+}
+.chart > .note {
+  grid-column: 1 / -1;
+}
+.chart > svg {
+  width: 100%;
+  height: 120px;
+  overflow: visible;
+}
+.chart-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: -8px 0;
+  line-height: 16px;
+  text-align: right;
+  white-space: nowrap;
+}
+.chart-x {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+}
+.chart-grid,
+.chart-line,
+.chart-guide {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.chart-grid {
+  stroke: var(--border);
+}
+.chart-area {
+  fill: var(--accent-soft);
+}
+.chart-line {
+  stroke: var(--accent-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-guide {
+  stroke: var(--muted);
+}
+.chart-value {
+  position: fixed;
+  z-index: 60;
+  max-width: calc(100vw - 16px);
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  background: var(--float-bg);
+  color: var(--float-fg);
+  font-size: var(--fs-note);
+  white-space: pre-line;
+  pointer-events: none;
+}
+#monitor-detail {
+  width: min(760px, calc(100vw - 32px));
+}
+@media (min-width: 801px) {
+  .usage-table td:nth-child(2) {
+    width: 48%;
+  }
+  .usage-table .with-bar {
+    max-width: 480px;
+  }
+  .usage-table tr:not(.group-row) > :first-child {
+    padding-left: 24px;
+  }
+}
+
+/* ---------- 로그인 ---------- */
+.auth {
+  margin: 48px auto;
+}
+.auth button {
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .twin-workspace.is-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .twin-detail {
+    position: static;
+    max-height: none;
+  }
+}
+@media (max-width: 800px) {
+  .topo-server {
+    padding: 16px;
+  }
+  .person-body {
+    padding-left: 0;
+  }
+  .usage-row,
+  .usage-row:hover {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .usage-row > .bar {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+  .file-list a,
+  .file-path a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .trend-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .auth {
+    margin: 16px auto;
+  }
+}
