@@ -505,6 +505,16 @@ def trend(req):
         return history_store.trend(c, since, until, req.get("lab"), req.get("user"), usage_log)
 
 
+def live(hours):
+    """What the start page draws before its own readings take over."""
+    hours = int(hours)
+    if hours not in (1, 6):
+        raise ValueError("Invalid history window")
+    now = int(time.time())
+    with database() as c:
+        return history_store.recent(c, now - hours * 3600 - INTERVAL, now + 1)
+
+
 def alerts(req):
     with database() as c:
         return history_store.alerts(c, int(req["start"]), int(req["end"]), req.get("lab"), int(req.get("page") or 1))
@@ -572,6 +582,4 @@ def latest_lab(lab):
     meta = dict(meta, unassigned=[r for r in meta.get('unassigned', []) if lab in r.get('labs', [])])
     return dict(ts=data["ts"], cpu_count=data.get("cpu_count"), cpu_util=data.get("cpu_util"), memory_total=data.get("memory_total"), shared=data.get("shared_totals", {}).get(lab),
         gpu_attribution=meta,
-        # The start page asks for one lab to learn this about all of them.
-        unmounted=[d["lab"] for d in data.get("disks", []) if d.get("mounted") is False],
         accounts=[{k:a.get(k) for k in ("user","running","cpu","memory","gpu_usage")} for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])

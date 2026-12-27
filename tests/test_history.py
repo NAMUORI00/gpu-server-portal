@@ -123,6 +123,45 @@ class HistoryTests(unittest.TestCase):
                 last = history_store.alerts(c, 0, 999, page=9)
             self.assertEqual((last["page"], last["pages"], [e["lab"] for e in last["events"]]), (2, 2, ["own"]))
 
+    def test_recent_minutes_are_one_list_per_line(self):
+        gib = 2**30
+        first = dict(
+            ts=60, cpu_util=12.34, memory_used=3 * gib, gpus=[dict(index=0, util=50, used=2048)],
+            disks=[dict(lab="own", mounted=False)],
+            # Two containers of one lab are added up. The members of a shared one say nothing about its total.
+            accounts=[dict(lab="own", cpu=150, memory_used=gib), dict(lab="own", cpu=None, memory_used=gib), dict(lab="box", cpu=None, memory_used=9 * gib)],
+            shared_totals=dict(box=dict(cpu=250, memory_used=2 * gib)),
+        )
+        # The next minute the lab has stopped, the CPU was not measured and a second GPU has come.
+        second = dict(
+            first, ts=120, cpu_util=None, gpus=first["gpus"] + [dict(index=1, util=0, used=0)],
+            accounts=[dict(lab="own", cpu=None, memory_used=None)], disks=[dict(lab="own", mounted=True), dict(lab="box", mounted=False), dict(lab="old")],
+        )
+        with telemetry.database() as c:
+            c.executemany("INSERT INTO samples VALUES(?,?)", [(d["ts"], json.dumps(d)) for d in (first, second, dict(first, ts=180))])
+            found = history_store.recent(c, 60, 180)
+        self.assertEqual(
+            found["lines"],
+            {
+                "ts": [60, 120],
+                "cpu": [12.3, None],
+                "memory": [3, 3],
+                "gpu-0": [50, 50], "held-0": [2, 2],
+                "gpu-1": [None, 0], "held-1": [None, 0],
+                "cpu-own": [1.5, None], "memory-own": [2, None],
+                "cpu-box": [2.5, 2.5], "memory-box": [2, 2],
+            },
+        )
+        # Which disks are gone is what the last minute says.
+        self.assertEqual(found["unmounted"], ["box"])
+
+    def test_only_one_and_six_hours_are_live(self):
+        with patch.object(history_store, "recent", side_effect=lambda c, since, until: until - since) as asked:
+            self.assertEqual([round(telemetry.live(hours) / 3600) for hours in ("1", 6)], [1, 6])
+        for wrong in ("2", "168", "", "one"):
+            with self.assertRaises(ValueError):
+                telemetry.live(wrong)
+
     def test_settings_validation_and_empty_date(self):
         self.assertEqual(telemetry.retention(), dict(raw_days=7, archive_days=90))
         with self.assertRaises(ValueError):

@@ -810,6 +810,15 @@ def telemetry_api():
         return jsonify(error=str(e)), 400
 
 
+@app.get("/api/telemetry/live")
+def telemetry_live():
+    """The minutes of the last hours for the moving lines of the start page."""
+    try:
+        return jsonify(call({"action": "telemetry", "live": request.args.get("hours", "1")}))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+
 @app.get("/api/telemetry/trend")
 def telemetry_trend():
     """How one account, or a whole lab, went over the period of the usage table."""

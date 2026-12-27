@@ -179,6 +179,7 @@ def snapshot():
         for l in pathlib.Path("/proc/meminfo").read_text().splitlines()
         if l.startswith(("MemTotal:", "MemAvailable:"))
     }
+    ticks = [int(n) for n in pathlib.Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
     data = dict(
         labs=labs,
         gpus=gpus,
@@ -188,6 +189,8 @@ def snapshot():
         memory_used_gib=round((mem["MemTotal"] - mem["MemAvailable"]) / 1048576, 1),
         memory_total_gib=round(mem["MemTotal"] / 1048576),
         cpu_count=os.cpu_count(),
+        # Counted since the start of the server. How busy it was is the difference of two answers.
+        cpu_ticks=dict(total=sum(ticks), idle=ticks[3] + ticks[4]),
         cpu_model=next(
             (
                 l.split(":", 1)[1].strip()
@@ -199,6 +202,7 @@ def snapshot():
         + " / "
         + str(os.cpu_count())
         + " threads",
+        ts=int(time.time()),
         updated=time.strftime("%H:%M:%S"),
         mode="Orvia",
     )
@@ -337,6 +341,8 @@ def process_request(req):
                 telemetry = __import__("telemetry")
                 if req.get("usage_lab"):
                     result = telemetry.latest_lab(req["usage_lab"])
+                elif req.get("live"):
+                    result = telemetry.live(req["live"])
                 elif req.get("trend"):
                     result = telemetry.trend(req["trend"])
                 elif req.get("alerts"):

@@ -46,6 +46,46 @@
     return new Date(ts * 1000).toLocaleString(locale(), span <= 4 * 3600 ? time : span <= 3 * 86400 ? { ...day, ...time } : day);
   }
 
+  // The drawing of a chart: its grid, one line with the area below it, and the pointer.
+  // draw() may be called again and again while the drawing stays where it is on the page.
+  function sheet(marks) {
+    const node = svg("svg", { viewBox: "0 0 400 100", preserveAspectRatio: "none" }),
+      area = svg("path", { class: "chart-area" }),
+      line = svg("path", { class: "chart-line" }),
+      guide = svg("line", { class: "chart-guide", y1: 0, y2: 100, visibility: "hidden" });
+    node.append(...marks.map((at) => svg("line", { class: "chart-grid", x1: 0, x2: 400, y1: at, y2: at })), area, line, guide);
+    let x;
+    return {
+      node,
+      // gap: seconds without a value after which the line is left empty. Gives back where the line ends.
+      // A line that began before `from` comes in from the left edge.
+      draw(points, { from, to, top, gap }) {
+        x = (ts) => ((400 * (ts - from)) / Math.max(1, to - from)).toFixed(1);
+        const at = (ts, value) => x(ts) + " " + (100 - 100 * Math.max(0, Math.min(1, value / top))).toFixed(1),
+          pieces = [];
+        let before = null;
+        for (const p of points) {
+          const measured = Number.isFinite(p.value);
+          if (measured && p.ts >= from) {
+            if (!before || p.ts - before.ts > gap) pieces.push([]);
+            else if (before.ts < from) pieces.push([at(from, before.value + ((p.value - before.value) * (from - before.ts)) / (p.ts - before.ts))]);
+            pieces[pieces.length - 1].push(at(p.ts, p.value));
+          }
+          before = measured ? p : null;
+        }
+        line.setAttribute("d", pieces.map((piece) => "M" + piece.join("L") + (piece.length > 1 ? "" : "h0")).join(""));
+        area.setAttribute("d", pieces.map((piece) => "M" + piece.join("L") + "V100H" + piece[0].split(" ")[0] + "Z").join(""));
+        return pieces.length ? pieces[pieces.length - 1].slice(-1)[0] : "";
+      },
+      point(ts) {
+        guide.setAttribute("visibility", ts === null ? "hidden" : "visible");
+        if (ts === null) return;
+        guide.setAttribute("x1", x(ts));
+        guide.setAttribute("x2", x(ts));
+      },
+    };
+  }
+
   function chart(container, points, { label, format, max = null, from = Infinity, to = 0 }) {
     const box = html("div", "chart"),
       known = points.filter((p) => Number.isFinite(p.value));
@@ -59,38 +99,13 @@
     const top = max || ceiling(Math.max(...known.map((p) => p.value)) || 1),
       span = Math.max(1, to - from),
       steps = points.slice(1).map((p, i) => p.ts - points[i].ts).sort((a, b) => a - b),
-      gap = 3 * (steps[steps.length >> 1] || span),
-      x = (ts) => (400 * (ts - from)) / span,
-      y = (value) => 100 - 100 * Math.max(0, Math.min(1, value / top));
-
-    const plot = svg("svg", {
-      viewBox: "0 0 400 100",
-      preserveAspectRatio: "none",
-      role: "img",
-      tabindex: "0",
-      "aria-label": label + ", " + t("마지막 값") + " " + format(known[known.length - 1].value),
-    });
+      drawing = sheet([0, 50, 100]),
+      plot = drawing.node;
+    plot.setAttribute("role", "img");
+    plot.setAttribute("tabindex", "0");
+    plot.setAttribute("aria-label", label + ", " + t("마지막 값") + " " + format(known[known.length - 1].value));
     plot.dataset.key = "chart-" + label;
-    for (const at of [0, 50, 100]) plot.append(svg("line", { class: "chart-grid", x1: 0, x2: 400, y1: at, y2: at }));
-    let line = [],
-      before = null;
-    const flush = () => {
-      if (!line.length) return;
-      const path = line.map((p) => p.join(",")).join(" ");
-      plot.append(
-        svg("polygon", { class: "chart-area", points: line[0][0] + ",100 " + path + " " + line[line.length - 1][0] + ",100" }),
-        svg("polyline", { class: "chart-line", points: line.length > 1 ? path : path + " " + path }),
-      );
-      line = [];
-    };
-    for (const p of points) {
-      if (!Number.isFinite(p.value) || (before != null && p.ts - before > gap)) flush();
-      if (Number.isFinite(p.value)) line.push([x(p.ts).toFixed(1), y(p.value).toFixed(1)]);
-      before = p.ts;
-    }
-    flush();
-    const guide = svg("line", { class: "chart-guide", y1: 0, y2: 100, visibility: "hidden" });
-    plot.append(guide);
+    drawing.draw(points, { from, to, top, gap: 3 * (steps[steps.length >> 1] || span) });
 
     const label3 = (ts) => html("span", "", clock(ts, span));
     box.append(
@@ -102,11 +117,8 @@
     let index = points.length - 1;
     const reveal = (i, event) => {
       index = Math.max(0, Math.min(points.length - 1, i));
-      const p = points[index],
-        at = x(p.ts);
-      guide.setAttribute("x1", at);
-      guide.setAttribute("x2", at);
-      guide.setAttribute("visibility", "visible");
+      const p = points[index];
+      drawing.point(p.ts);
       show(
         window.OrviaUnits.when(p.ts * 1000) + "\n" + (Number.isFinite(p.value) ? format(p.value) : t("재지 못함")),
         plot,
@@ -123,7 +135,7 @@
       return best;
     };
     const leave = () => {
-      guide.setAttribute("visibility", "hidden");
+      drawing.point(null);
       hide();
     };
     plot.onpointermove = plot.onclick = (event) => reveal(nearest(event), event);
@@ -139,7 +151,7 @@
     };
     return box;
   }
-  window.OrviaViz = { chart, hide };
+  window.OrviaViz = { chart, sheet, show, hide };
   window.addEventListener("scroll", hide, true);
   document.addEventListener("visibilitychange", hide);
 })();
