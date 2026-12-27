@@ -200,7 +200,7 @@ async function open({ address = '', english = false, history: past = [], change 
   vm.runInNewContext(read('static/visual-metrics.js'), canvas);
   const drawn = more => {
     const box = canvas.window.OrviaViz.chart(new Element(), [100, 200, 300].map(ts => ({ ts, value: ts })), { label: 'x', format: String, ...more });
-    return box.children[1].children.find(e => e.tagName === 'POLYLINE').points.split(' ').map(p => +p.split(',')[0]);
+    return box.children[1].children.find(e => e.class === 'chart-line').d.slice(1).split('L').map(p => +p.split(' ')[0]);
   };
   assert.deepEqual([drawn({}), drawn({ from: 200, to: 200 }), drawn({ from: 0, to: 400 }), drawn({ from: 100, to: 250 })], [[0, 200, 400], [0, 200, 400], [100, 200, 300], [0, 200, 400]]);
   console.log('Usage records: ranking, shared totals said once, not measured, one account and one lab over time, kept choices, dates, server trend, days before the records of accounts, changed containers, old and empty data, charts, English: passed');

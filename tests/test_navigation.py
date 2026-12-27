@@ -55,6 +55,7 @@ class NavigationTests(unittest.TestCase):
         if action == 'provision_sources': return dict(bases=[], registered=[])
         if action == 'records' or request.get('alerts'): return self.found
         if request.get('trend'): return dict(step=900, points=[])
+        if request.get('live'): return dict(lines={}, unmounted=[])
         if action in {'register', 'container_rename', 'provision_submit'}: return {'message': 'test only'}
         raise AssertionError('Unexpected action: ' + action)
 
@@ -189,6 +190,12 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(self.calls[-1], dict(action='telemetry', trend=dict(lab='alpha', user='alice', hours='24', start=None, end=None)))
         with patch.object(self.web, 'call', side_effect=lambda r: self.call(r) if r['action'] == 'linux_session' else (_ for _ in ()).throw(ValueError('wrong period'))):
             self.assertEqual(self.client.get('/api/telemetry/trend?lab=alpha&hours=7').status_code, 400)
+
+    def test_live_lines_ask_for_hours_only(self):
+        self.assertEqual(self.client.get('/api/telemetry/live?hours=6&lab=alpha').status_code, 200)
+        self.assertEqual(self.calls[-1], dict(action='telemetry', live='6'))
+        with patch.object(self.web, 'call', side_effect=lambda r: self.call(r) if r['action'] == 'linux_session' else (_ for _ in ()).throw(ValueError('wrong window'))):
+            self.assertEqual(self.client.get('/api/telemetry/live?hours=7').status_code, 400)
 
     def test_days_are_named_the_way_people_say_them(self):
         from flask import session

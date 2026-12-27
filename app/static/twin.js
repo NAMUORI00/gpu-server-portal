@@ -1,10 +1,11 @@
-/* 현황: one sentence about the whole server, a map (or two lists) of which GPU belongs to which lab,
-   and a side panel for the everyday jobs of one lab. */
+/* 현황: one sentence about the whole server and how busy it is, a map (or two lists) of which GPU belongs
+   to which lab, and a side panel for the everyday jobs of one lab. live.js draws the moving lines. */
 (() => {
   const root = document.getElementById("twin");
   if (!root) return;
   const U = window.OrviaUnits,
     P = window.OrviaParts,
+    Live = window.OrviaLive,
     $ = (id) => document.getElementById(id);
 
   let data = JSON.parse(root.dataset.state),
@@ -20,8 +21,6 @@
     hoveredLabId = null,
     assigningGpu = null, // a free GPU waiting for a lab to be chosen
     stagedGpu = null, // { gpu, labId }: chosen, not applied yet
-    cpuPct = null, // the same measured value as in 기록 > 사용량
-    unmounted = [], // labs whose disk is not connected, from the same measurement
     late = false,
     busy = false,
     timer = null,
@@ -205,20 +204,27 @@
           lab.title + ": " + (off.length === lab.users.length ? "" : off.map((u) => u.name).join(", ") + " ") + t("컨테이너가 꺼져 있어 접속할 수 없습니다."),
           "/containers/" + encodeURIComponent(lab.id),
         ]);
-      if (unmounted.includes(lab.id)) list.push([lab.title + ": " + t("디스크 연결이 끊겼습니다."), labPath(lab, "storage")]);
+      if (Live.state.unmounted.includes(lab.id)) list.push([lab.title + ": " + t("디스크 연결이 끊겼습니다."), labPath(lab, "storage")]);
       else if (pct >= 85)
         list.push([lab.title + ": " + t("디스크가 거의 찼습니다.") + " " + U.diskPair(lab.used_gb, lab.storage_gb) + " (" + U.percent(pct) + ")", labPath(lab, "storage")]);
     }
     const memory = pctOf(data.memory_used_gib, data.memory_total_gib);
     if (memory >= 85) list.push([t("서버 메모리가 거의 찼습니다.") + " " + U.memoryPair(data.memory_used_gib, data.memory_total_gib), "/records?hours=2&metric=memory"]);
-    if (cpuPct >= 85) list.push([t("CPU가 매우 바쁩니다. 작업이 느려질 수 있습니다.") + " " + U.percent(cpuPct), "/records?hours=2&metric=cpu"]);
+    const cpu = Live.steady("cpu");
+    if (cpu >= 85) list.push([t("CPU가 매우 바쁩니다. 작업이 느려질 수 있습니다.") + " " + U.percent(cpu), "/records?hours=2&metric=cpu"]);
     return list;
   }
   function renderSummary() {
     const found = issues(),
       free = gpus().filter(isFree).map((g) => g.index);
-    setText($("status-headline"), found.length ? fill("확인할 일이 {n}개 있습니다", { n: found.length }) : t("지금은 모두 정상입니다"));
-    setText($("status-subline"), free.length ? fill("비어 있는 GPU는 {n}장입니다.", { n: free.length }) + " (" + gpuText(free) + ")" : t("비어 있는 GPU가 없습니다."));
+    // Old values do not say that all is well now.
+    if (late && Live.silence() > 30) {
+      setText($("status-headline"), t("지금 상태를 알 수 없습니다"));
+      setText($("status-subline"), fill("아래는 {time}에 잰 값입니다.", { time: data.updated }));
+    } else {
+      setText($("status-headline"), found.length ? fill("확인할 일이 {n}개 있습니다", { n: found.length }) : t("지금은 모두 정상입니다"));
+      setText($("status-subline"), free.length ? fill("비어 있는 GPU는 {n}장입니다.", { n: free.length }) + " (" + gpuText(free) + ")" : t("비어 있는 GPU가 없습니다."));
+    }
     const back = P.place($("status-items"));
     $("status-items").hidden = !found.length;
     $("status-items").replaceChildren(
@@ -234,20 +240,58 @@
     if (!late) window.orviaSeen?.(data.updated);
   }
 
-  /* ---------- the map: server, its GPUs, and the labs they are wired to ---------- */
-  function renderTopology() {
+  /* ---------- the whole server: how busy it is now, and how it got there ---------- */
+  const SPANS = {
+    10: ["지난 10분", "10분 전", "지난 10분 사용률"],
+    60: ["지난 1시간", "1시간 전", "지난 1시간 사용률"],
+    360: ["지난 6시간", "6시간 전", "지난 6시간 사용률"],
+  };
+  const memoryPct = (gb) => pctOf(gb, data.memory_total_gib);
+  function renderServer() {
     const used = data.labs.reduce((n, l) => n + Number(l.used_gb || 0), 0),
       size = data.labs.reduce((n, l) => n + Number(l.storage_gb || 0), 0),
-      stats = [
-        ["CPU", cpuPct, U.coresPair(cpuPct == null ? null : (cpuPct * data.cpu_count) / 100, data.cpu_count)],
-        ["메모리", pctOf(data.memory_used_gib, data.memory_total_gib), U.memoryPair(data.memory_used_gib, data.memory_total_gib)],
-        ["연구실 디스크", pctOf(used, size), U.diskPair(used, size)],
-      ].map(([label, pct, amount]) =>
-        box("div", "topo-stat",
-          box("div", "topo-stat-head", el("strong", label), P.room(pct ?? NaN)),
-          P.bar(pct ?? 0, label),
-          raw("span", (pct == null ? "" : U.percent(pct) + ", ") + amount, "note")),
+      cpu = Live.value("cpu"),
+      memory = memoryPct(data.memory_used_gib),
+      disk = pctOf(used, size),
+      busy = gpus().filter(hasWork).length,
+      cell = (key, word, pct, amount) => {
+        const at = $("live-server").querySelector('[data-live="' + key + '"]');
+        at.querySelector("[data-word]").replaceChildren(word);
+        setText(at.querySelector("[data-figure]"), U.percent(pct));
+        setText(at.querySelector("[data-amount]"), amount);
+        return at.querySelector("[data-line]");
+      };
+    cell("gpu", raw("span", busy ? fill("{n}장 사용 중", { n: busy }) : t("모두 쉬는 중"), "note"), Live.value("gpu"), fill("{n}장 평균", { n: data.gpus.length }));
+    cell("cpu", P.room(cpu ?? NaN), cpu, U.coresPair(cpu == null ? null : (cpu * data.cpu_count) / 100, data.cpu_count));
+    cell("memory", P.room(memory ?? NaN), memory, U.memoryPair(data.memory_used_gib, data.memory_total_gib));
+    // Disks fill over weeks, so they get a bar and the lab that will run out first.
+    const fullest = data.labs.map((l) => [l.title, pctOf(l.used_gb, l.storage_gb)]).sort((a, b) => b[1] - a[1])[0];
+    cell("disk", P.room(disk ?? NaN), disk, U.diskPair(used, size)).replaceChildren(
+      P.bar(disk ?? 0, "연구실 디스크"),
+      ...(fullest ? [el("p", "가장 많이 찬 연구실", "note"), raw("p", fullest[0] + " " + U.percent(fullest[1]))] : []),
+    );
+    for (const [key, top] of [["gpu", 100], ["cpu", 100], ["memory", data.memory_total_gib]]) Live.line("server-" + key, key, { top });
+    $("live-failed").hidden = !Live.state.failed;
+    const [, from, use] = SPANS[Live.minutes];
+    document.querySelectorAll("[data-live-from]").forEach((n) => setText(n, t(from)));
+    setText($("twin-gpus-use"), t(use));
+    document.querySelectorAll("[data-live-span]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.liveSpan) === Live.minutes)));
+  }
+  // The three lines of the server stay in the page. Pointing at one tells all three at that moment.
+  function hangServerLines() {
+    for (const [key, label] of [["gpu", "GPU"], ["cpu", "CPU"], ["memory", "메모리"]]) {
+      const node = Live.line("server-" + key, key, { label: t(label) + ", " + t("시간에 따른 사용률") });
+      $("live-server").querySelector('[data-live="' + key + '"] .chart-y').after(node);
+      Live.follow(node, "server-" + key, (at) =>
+        ["GPU " + U.percent(at("gpu")), "CPU " + U.percent(at("cpu")), t("메모리") + " " + U.percent(memoryPct(at("memory")))].join("\n"),
       );
+    }
+  }
+  // What one GPU did at the moment the pointer is on.
+  const gpuThen = (gpu) => (at) => "GPU " + gpu.index + " " + U.percent(at("gpu-" + gpu.index)) + "\n" + t("GPU 메모리") + " " + U.memoryPair(at("held-" + gpu.index), gpu.total / 1024);
+
+  /* ---------- the map: server, its GPUs, and the labs they are wired to ---------- */
+  function renderTopology() {
     const slots = gpus().map((gpu) => {
       const info = gpuInfo(gpu),
         waiting = assigningGpu === gpu.index,
@@ -258,14 +302,26 @@
             : t(info.unknown ? "어느 연구실의 작업인지 알 수 없음" : waiting ? "배정할 연구실을 누르세요" : "눌러서 연구실에 배정"),
         slot = button(null, () => useGpu(gpu, info), "topo-gpu");
       slot.dataset.topoGpu = slot.dataset.key = "gpu-" + gpu.index;
-      slot.append(raw("strong", "GPU " + gpu.index), raw("span", who, "topo-gpu-who" + (info.free || info.unknown ? " note" : "")), P.state(info.kind, info.state));
+      slot.append(
+        raw("strong", "GPU " + gpu.index),
+        raw("span", who, "topo-gpu-who" + (info.free || info.unknown ? " note" : "")),
+        box("span", "topo-gpu-line", Live.line("map-gpu-" + gpu.index, "gpu-" + gpu.index, { color: info.owner ? labColor(info.owner.id) : "var(--muted)" })),
+        raw("span", U.percent(gpu.util), "topo-gpu-now"),
+        P.state(info.kind, info.state),
+      );
       slot.setAttribute("aria-label", "GPU " + gpu.index + ", " + who + ", " + t(info.state) + ", " + gpuFigures(gpu));
-      slot.title = gpuFigures(gpu);
+      Live.follow(slot, "map-gpu-" + gpu.index, gpuThen(gpu));
       if (info.free) slot.setAttribute("aria-pressed", String(waiting));
       hoverable(slot, info.owner?.id);
       return slot;
     });
-    $("topo-server").replaceChildren(el("h3", "GPU 서버"), ...stats, box("div", "topo-gpus", ...slots));
+    const [, from, use] = SPANS[Live.minutes];
+    $("topo-server").replaceChildren(
+      box("div", "topo-gpus",
+        box("div", "topo-gpus-head", el("h3", "GPU 서버"), el("span", use, "note")),
+        ...slots,
+        box("div", "topo-gpus-foot note", el("span", from), el("span", "지금"))),
+    );
 
     // Labs and outside containers, ordered by their first GPU so the wires do not cross.
     const services = new Map();
@@ -396,9 +452,9 @@
         cell(row, "", raw("span", "GPU " + gpu.index));
         cell(row, "쓰는 곳", keyed(who[0], "gpu-" + gpu.index), ...who.slice(1));
         cell(row, "상태", P.state(info.kind, info.state));
-        cell(row, "사용률", withBar(U.percent(gpu.util), gpu.util, "사용률", false));
+        cell(row, "사용률", box("span", "with-line", Live.line("list-gpu-" + gpu.index, "gpu-" + gpu.index), raw("span", U.percent(gpu.util))));
         cell(row, "GPU 메모리", withBar(memoryOf(gpu), pctOf(gpu.used, gpu.total), "GPU 메모리"));
-        return row;
+        return Live.follow(row, "list-gpu-" + gpu.index, gpuThen(gpu));
       }),
     );
     const labs = data.labs.map((lab) => {
@@ -450,15 +506,21 @@
     );
   }
   function renderStage() {
-    const back = P.place(root);
+    const back = P.place(root),
+      usage = $("twin-panel").querySelector(".live-rows"),
+      lab = labAt(activeLabId);
     root.classList.toggle("is-split", mode !== null);
-    renderSummary();
-    renderPending();
-    renderTopology();
-    renderLists();
-    applyHomeView();
-    highlight();
-    back();
+    Live.keep(() => {
+      if (usage && lab) usage.replaceWith(usageBlock(lab));
+      renderSummary();
+      renderServer();
+      renderPending();
+      renderTopology();
+      renderLists();
+      applyHomeView();
+      highlight();
+      back();
+    });
   }
 
   /* ---------- side panel ---------- */
@@ -552,12 +614,32 @@
     return [head, tabs, ...{ summary: summaryTab, accounts: accountsTab, resources: resourcesTab, backups: backupsTab }[activeTab](lab, catalogLab(lab.id), about, own)];
   }
 
+  // The same span and pointer as the lines of the whole server. The lines of the lab's CPU and memory reach
+  // up to their own highest value, which is written beside them: against the whole server they would lie flat.
+  function usageBlock(lab) {
+    const [span, from] = SPANS[Live.minutes],
+      row = (label, name, top, tell, ...now) => {
+        const key = "lab-" + name;
+        return Live.follow(box("div", "live-row", raw("span", label), Live.line(key, name, { top, label: label + ", " + t("시간에 따른 사용량") }), box("span", "", ...now)), key, tell);
+      };
+    return box("section", "block live-rows",
+      box("div", "panel-head", el("h3", span), link("지난 사용량 보기", "/records?lab=" + encodeURIComponent(lab.id))),
+      ...gpus().filter((g) => indices(lab).includes(g.index)).map((g) => row("GPU " + g.index, "gpu-" + g.index, 100, gpuThen(g), U.percent(g.util))),
+      ...[["CPU", "cpu-" + lab.id, U.cores], ["메모리", "memory-" + lab.id, U.memory]].map(([label, name, write]) => {
+        const peak = Live.peak(name);
+        return row(t(label), name, peak || 1, (at) => t(label) + " " + write(at(name)), write(Live.value(name)), ...(peak ? [raw("small", t("최고") + " " + write(peak), "note")] : []));
+      }),
+      box("div", "live-row note", el("span", from), el("span", "지금")),
+    );
+  }
+
   function summaryTab(lab, cat) {
     const users = cat?.users || [],
       same = (key) => new Set(users.map((u) => u[key] || 0)).size === 1,
       limit = (key, write) => (!users.length ? t("계정 없음") : !same(key) ? t("계정마다 다름") : users[0][key] ? write(users[0][key]) : t("제한 없음")),
       pct = pctOf(lab.used_gb, lab.storage_gb);
     return [
+      usageBlock(lab),
       block("몫과 쓰는 양",
         facts([
           ["GPU", gpuText(indices(lab))],
@@ -848,7 +930,9 @@
         [status, found] = await Promise.all([ask("/api/status"), ask("/api/catalog")]);
       if (!status.ok) throw Error();
       data = await status.json();
+      Live.take(data);
       if (found.ok) catalog = await found.json();
+      if (late) readRecords(); // the minutes that were missed
       retry = 5000;
       late = false;
     } catch (_) {
@@ -861,20 +945,11 @@
       if (!document.hidden) timer = setTimeout(sync, retry);
     }
   }
-  // CPU and the state of the disks come from the minute-by-minute record, so this page and 기록 say the same.
-  async function readMeasured() {
-    try {
-      const res = data.labs.length && !document.hidden && (await fetch("/api/lab-usage/" + encodeURIComponent(data.labs[0].id), { cache: "no-store" }));
-      if (res && res.ok) {
-        const now = await res.json();
-        const fresh = now.ts && Date.now() / 1000 - now.ts < 180;
-        cpuPct = fresh ? now.cpu_util : null;
-        unmounted = (fresh && now.unmounted) || [];
-        renderStage();
-      }
-    } catch (_) {
-      /* keep the last value; the page already says when new values stop */
-    }
+  // The minutes before now come from the same records as 기록, so both say the same.
+  async function readRecords() {
+    if (document.hidden) return;
+    await Live.load();
+    renderStage();
   }
 
   $("twin-pending-clear").addEventListener("click", () => {
@@ -907,22 +982,45 @@
       drawLinks();
     }),
   );
+  const SPAN_KEY = "orvia.homeSpan";
+  try {
+    if (SPANS[localStorage.getItem(SPAN_KEY)]) Live.minutes = Number(localStorage.getItem(SPAN_KEY));
+  } catch (_) {
+    /* storage may be blocked; keep one hour */
+  }
+  document.querySelectorAll("[data-live-span]").forEach((b) =>
+    b.addEventListener("click", () => {
+      Live.minutes = Number(b.dataset.liveSpan);
+      try {
+        localStorage.setItem(SPAN_KEY, b.dataset.liveSpan);
+      } catch (_) {
+        /* the choice just does not last */
+      }
+      renderStage();
+      readRecords();
+    }),
+  );
   new ResizeObserver(() => requestAnimationFrame(() => drawLinks())).observe($("topo-stage"));
   document.addEventListener("visibilitychange", () => {
     clearTimeout(timer);
     if (!document.hidden) {
+      // The records first: the CPU has no value of its own again until the second answer.
+      readRecords();
       sync();
-      readMeasured();
     }
   });
 
   initFromUrl();
-  (window.orviaTrReady || Promise.resolve()).finally(() => {
+  Live.take(data);
+  // The page opens with its lines already drawn, unless the records are slow to come.
+  const records = Live.load();
+  Promise.allSettled([window.orviaTrReady, Promise.race([records, new Promise((done) => setTimeout(done, 1000))])]).then(() => {
+    hangServerLines();
     renderStage();
     renderPanel();
     syncUrlState();
-    readMeasured();
-    setInterval(readMeasured, 60000);
+    records.then(renderStage);
+    setInterval(readRecords, 60000);
     timer = setTimeout(sync, 5000);
   });
 })();

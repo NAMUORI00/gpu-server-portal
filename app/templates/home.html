@@ -6,6 +6,7 @@
 <div id="help-banner" class="help-banner" hidden>
   <ol>
     <li>맨 위에서 지금 확인할 일이 있는지 먼저 봅니다.</li>
+    <li>선 그래프를 가리키면 그때의 값이 나오고, 다른 그래프에도 같은 때가 세로선으로 표시됩니다.</li>
     <li>비어 있는 GPU를 누르고 연구실을 누르면 그 연구실에 배정할 수 있습니다.</li>
     <li>연구실을 누르면 계정, 자원, 백업을 다루는 창이 옆에 열립니다.</li>
   </ol>
@@ -22,10 +23,24 @@
 </section>
 
 <section class="panel" id="status-summary" aria-labelledby="status-headline">
-  <h2 id="status-headline" role="status">상태를 확인하고 있습니다</h2>
-  <p id="status-subline"></p>
+  <div class="panel-head">
+    <div><h2 id="status-headline" role="status">상태를 확인하고 있습니다</h2><p id="status-subline"></p></div>
+    <div class="live-span">
+      <a href="/records?hours=24">지난 사용량 보기</a>
+      <div class="switch" role="group" aria-label="그래프 기간"><button type="button" data-live-span="10" aria-pressed="false">10분</button><button type="button" data-live-span="60" aria-pressed="true">1시간</button><button type="button" data-live-span="360" aria-pressed="false">6시간</button></div>
+      <p class="note" id="twin-sync"></p>
+    </div>
+  </div>
   <ul id="status-items" class="issue-list" aria-label="확인할 일" hidden></ul>
-  <p class="note" id="twin-sync"></p>
+  <div id="live-server" class="live-grid">
+    {% for key, title in [('gpu', 'GPU'), ('cpu', 'CPU'), ('memory', '메모리'), ('disk', '연구실 디스크')] %}<section class="live-cell" data-live="{{key}}">
+      <div class="live-head"><h3>{{title}}</h3><span data-word></span></div>
+      <p class="live-now"><strong data-figure></strong> <span class="note" data-amount></span></p>
+      {% if key == 'disk' %}<div class="live-rest" data-line></div>{% else %}<div class="chart is-live" data-line><div class="chart-y"><span>100%</span><span>0</span></div><div class="chart-x"><span data-live-from></span><span>지금</span></div></div>{% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  <p class="note" id="live-failed" hidden>지난 기록을 읽지 못했습니다. 지금부터 잰 값만 그립니다.</p>
 </section>
 
 <section class="twin-workspace" id="twin"
@@ -54,7 +69,7 @@
     <div id="home-list-view" hidden>
       <section class="panel" aria-labelledby="gpu-list-title">
         <div class="panel-head"><h3 id="gpu-list-title">GPU</h3><button type="button" class="link-button" data-glossary-key="gpu_load" aria-expanded="false">사용률과 GPU 메모리란?</button></div>
-        <table class="stack-phone"><thead><tr><th>GPU</th><th>쓰는 곳</th><th>상태</th><th>사용률</th><th>GPU 메모리</th></tr></thead><tbody id="twin-gpus"></tbody></table>
+        <table class="stack-phone"><thead><tr><th>GPU</th><th>쓰는 곳</th><th>상태</th><th id="twin-gpus-use"></th><th>GPU 메모리</th></tr></thead><tbody id="twin-gpus"></tbody></table>
       </section>
       <section class="panel" aria-labelledby="lab-list-title">
         <div class="panel-head"><h3 id="lab-list-title">연구실</h3><button type="button" class="link-button" data-glossary-key="shared_container" aria-expanded="false">공용 컨테이너란?</button></div>
@@ -67,5 +82,7 @@
 </section>
 
 <noscript><a class="button" href="/labs">연구실</a></noscript>
+<script defer src="/static/visual-metrics.js"></script>
+<script defer src="/static/live.js"></script>
 <script defer src="/static/twin.js"></script>
 {% endblock %}

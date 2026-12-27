@@ -326,6 +326,36 @@ def quarters(c, since, until, usage):
             yield ts, samples[-1]["ts"], usage.summarize(([prior] if prior else []) + samples)
 
 
+def recent(c, since, until):
+    """The minutes of the last hours as the start page draws them: one list per line, all as long as "ts".
+
+    Percent for the CPU and the GPUs, cores for a lab's CPU, GB of 1,024 MB for memory. None was not
+    measured. Samples are large, so only these figures are kept of each one while the next is read.
+    """
+    rows, last = [], {}
+    figure = lambda value, unit=1: None if value is None else round(value / unit, 1)
+    for (payload,) in c.execute("SELECT payload FROM samples WHERE ts>=? AND ts<? ORDER BY ts", (since, until)):
+        last = json.loads(payload)
+        row = dict(ts=last["ts"], cpu=figure(last.get("cpu_util")), memory=figure(last["memory_used"], 2**30))
+        for g in last["gpus"]:
+            row["gpu-%d" % g["index"]] = figure(g["util"])
+            row["held-%d" % g["index"]] = figure(g["used"], 1024)
+        shared = last.get("shared_totals") or {}
+        parts = {lab: [total] for lab, total in shared.items()}
+        for a in last["accounts"]:
+            if a["lab"] not in shared:
+                parts.setdefault(a["lab"], []).append(a)
+        for lab, containers in parts.items():
+            for name, key, unit in (("cpu", "cpu", 100), ("memory", "memory_used", 2**30)):
+                known = [a[key] for a in containers if a.get(key) is not None]
+                row[name + "-" + lab] = figure(sum(known), unit) if known else None
+        rows.append(row)
+    return dict(
+        lines={name: [row.get(name) for row in rows] for name in sorted({name for row in rows for name in row})},
+        unmounted=[d["lab"] for d in last.get("disks", []) if d.get("mounted") is False],
+    )
+
+
 def trend(c, since, until, lab, user, usage):
     """How the use of one account, or of a whole lab without `user`, went over a period.
 
