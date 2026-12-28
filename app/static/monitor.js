@@ -303,12 +303,13 @@
       const used = some(accounts[i].filter((r) => value(r) > 0), 5, l.lab + "/used", "외 {n}개 계정");
       lines.push(usageLine(item, l, highest), ...used.shown.map((r) => usageLine(item, r, highest)));
       if (used.more.length) lines.push(usageRest(item, ...used.more));
-      // Measured and nothing used is not the same as not measured. Every account is named once.
+      // Measured and nothing used is not the same as not measured, for the whole period or for most of it. Every account is named once.
+      const unknown = (r) => value(r) == null || (value(r) === 0 && item === ITEMS.network && r.network_missed > r.network_s);
       for (const [word, is] of [
-        ["사용 없음", (v) => v === 0],
-        ["재지 못함", (v) => v == null],
+        ["사용 없음", (r) => value(r) === 0 && !unknown(r)],
+        ["재지 못함", unknown],
       ]) {
-        const rest = some(accounts[i].filter((r) => is(value(r))), 10, l.lab + "/" + word, "외 {n}개");
+        const rest = some(accounts[i].filter(is), 10, l.lab + "/" + word, "외 {n}개");
         if (rest.shown.length) lines.push(usageRest(item, node("span", t(word) + ": "), own(rest.shown.map((r) => r.user).join(", ") + " "), ...rest.more));
       }
     });

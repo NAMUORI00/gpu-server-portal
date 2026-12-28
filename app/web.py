@@ -110,7 +110,7 @@ def tell(text, kind):
     with notices_lock:
         for ended in [token for token, rows in notices.items() if now - rows[-1][0] > 1800]:
             del notices[ended]
-        notices.setdefault(session.get("linux_token"), []).append((now, kind, text))
+        notices.setdefault(session.get("linux_token"), []).append((now, kind, text, ""))
 
 
 @app.template_global()
@@ -118,16 +118,20 @@ def told():
     """The notices of this page, each of them once.
 
     A page that had to wait for an action was asked for before it ended. It leaves the result to the page that comes
-    after the action. A page that could not be opened (refused) leaves a refusal to the one with the form.
+    after the action. A page that could not be opened (refused) leaves a refusal to the one with the form. That one has
+    the same address. What opens first can be the result of the action, in another tab.
     """
     if "told" not in g:
         token = session.get("linux_token")
         with notices_lock:
             rows = notices.pop(token, []) if token else []
-            stay = [row for row in rows if row[0] > g.asked or "unopened" in g and row[1] == "error"]
+            mine = [row for row in rows if row[0] <= g.asked and row[3] in ("", request.path)]
+            stay = [row for row in rows if row not in mine and (not row[3] or g.asked - row[0] < 600)]
+            if "unopened" in g:
+                stay += [(at, kind, text, request.path) for at, kind, text, _ in mine if kind == "error"]
             if stay:
-                notices[token] = stay
-        g.told = get_flashed_messages(with_categories=True) + [(kind, text) for at, kind, text in rows if at <= g.asked]
+                notices[token] = sorted(stay)
+        g.told = get_flashed_messages(with_categories=True) + [(kind, text) for _, kind, text, _ in mine]
     return g.told
 
 
@@ -1171,7 +1175,12 @@ def telemetry_usage_csv():
             }
         )
     except ValueError as e:
-        again = "/records?" + request.query_string.decode(errors="replace")
+        asked = request.args.to_dict()
+        if all(re.fullmatch("[0-9]{1,11}", asked.get(k, "")) for k in ("start", "end")):
+            # The file is asked for by seconds, the page by days.
+            day = lambda ts: datetime.datetime.fromtimestamp(ts).date().isoformat()
+            asked.update(start=day(int(asked["start"])), end=day(max(1, int(asked["end"])) - 1))
+        again = "/records?" + urlencode(asked)
         return render_template("message.html", picture="warn", title="CSV 파일을 만들지 못했습니다", text=str(e), again=again), 400
     lang = language()
     usage = data.get("usage") or {}

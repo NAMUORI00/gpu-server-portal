@@ -240,6 +240,10 @@ class UsageSummaryTests(unittest.TestCase):
         for samples in (shared, split):
             alice = find(usage_log.report(usage_log.summarize(samples), 0, samples[-1]["ts"]), "s", "alice")
             self.assertEqual((alice["network_missed"], alice["network_partly"]), (1800, True))
+        # Three quarters of an hour are told in a long period too, though they are a small part of it. A few minutes are not.
+        late = lambda missed: [self.shared(ts, ts, dict(alice=(missed * 1000, 0), bob=(missed * 1000, 0)) if ts >= missed else ()) for ts in range(0, 40000, 60)]
+        partly = lambda missed: find(usage_log.report(usage_log.summarize(late(missed)), 0, 40000), "s", "alice")["network_partly"]
+        self.assertEqual((partly(2700), partly(300)), (True, False))
         self.assertEqual((alice["scope"], alice["network_s"]), ("account", 600 + 1140))
 
     def test_an_account_that_was_off_says_nothing_about_the_others(self):

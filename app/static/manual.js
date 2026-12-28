@@ -69,12 +69,25 @@
   search?.addEventListener("keydown", (event) => event.key === "Enter" && event.preventDefault());
   form.addEventListener("change", (event) => event.target.name && event.target !== note && event.target.name !== "lab" && change());
   note.addEventListener("input", change);
+  // The server can refuse the file. Then another page stands here (console.js), and whoever comes back finds the note and
+  // the choice of accounts again.
+  form.addEventListener("submit", () => {
+    try {
+      sessionStorage.setItem("guide-sent", JSON.stringify({ lab: form.elements.lab.value, note: note.value, left: boxes.filter((box) => !box.checked).map((box) => box.value) }));
+    } catch (_) {}
+  });
 
   for (const name of ["all", "search", "length"]) if (part(name)) part(name).hidden = false;
+  let back = null;
   try {
     note.value ||= sessionStorage.getItem("guide-note") || "";
-    sessionStorage.removeItem("guide-note");
+    back = JSON.parse(sessionStorage.getItem("guide-refused"));
+    for (const name of ["guide-note", "guide-sent", "guide-refused"]) sessionStorage.removeItem(name);
   } catch (_) {}
-  if (note.value === note.defaultValue) show();
+  if (back?.lab === form.elements.lab.value) {
+    note.value ||= back.note;
+    for (const box of boxes) box.checked = !back.left.includes(box.value);
+    change();
+  } else if (note.value === note.defaultValue) show();
   else change();
 })();

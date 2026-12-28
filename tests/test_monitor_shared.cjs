@@ -213,6 +213,11 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   // The highest value of the container it had before is not that of the lab, which the server knows.
   assert.doesNotMatch(page.line('separate lab').text() + await page.look(page.line('separate lab')), /9 코어/);
 
+  // Nothing in the few minutes that were counted does not say that nothing was used in the week.
+  const few = usage.subjects.map(s => (s.user === 'short' ? { ...s, network_s: 300, network_missed: 604500 } : s));
+  page = await open({ address: '?metric=network', change: d => ({ ...d, usage: { ...usage, subjects: few } }) });
+  assert.match(page.rows().join('\n'), /^재지 못함: .*short/m);
+  assert.doesNotMatch(page.rows().join('\n'), /^사용 없음: .*short/m);
   // Accounts whose connections were counted for a part of the time only.
   const late = usage.subjects.map(s => (s.user === 'long' ? { ...s, network_s: 40000, network_partly: true } : s));
   page = await open({ address: '?metric=network', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });

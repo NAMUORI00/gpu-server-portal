@@ -181,7 +181,9 @@ document.addEventListener("keydown", (event) => {
    The server can refuse it. Then the window opens again with the reason and with what was typed, but never with a password. */
 (() => {
   const KEPT = "refused-form",
-    FIELDS = "input:not([type=hidden], [type=password], [type=radio], [type=checkbox]), select, textarea";
+    FIELDS = "input:not([type=hidden], [type=password], [type=radio], [type=checkbox]), select, textarea",
+    // The windows of all labs and containers have the same names. These two tell whose window it was.
+    whose = (form) => [form.elements.lab?.value, form.elements.user?.value].join("/");
   let sent = new WeakSet();
   window.addEventListener("pageshow", () => (sent = new WeakSet()));
   document.addEventListener("submit", (event) => {
@@ -192,16 +194,21 @@ document.addEventListener("keydown", (event) => {
     sent.add(form);
     const values = [...form.querySelectorAll(FIELDS)].filter((field) => field.name).map((field) => [field.name, field.value]);
     try {
-      sessionStorage.setItem(KEPT, JSON.stringify({ at: Date.now(), dialog: dialog.id, form: [...dialog.querySelectorAll("form")].indexOf(form), values }));
+      sessionStorage.setItem(KEPT, JSON.stringify({ at: Date.now(), dialog: dialog.id, form: [...dialog.querySelectorAll("form")].indexOf(form), whose: whose(form), values }));
     } catch (_) {
       /* Without it the window stays closed. */
     }
   });
   let kept = null;
   try {
+    // Whoever signs in next can be somebody else.
+    if (location.pathname === "/login") sessionStorage.clear();
+    // The guide has no window. When its file is refused, its page takes back itself what was sent (manual.js).
+    const guide = location.pathname === "/manual/pdf" && sessionStorage.getItem("guide-sent");
+    if (guide) sessionStorage.setItem("guide-refused", guide);
     kept = JSON.parse(sessionStorage.getItem(KEPT));
     // While another action runs no page opens (web.py, refused). What was typed waits for the one with the window, and
-    // that has this address: the page of another lab has windows of the same names.
+    // that has this address.
     if (kept && document.querySelector("main > .no-answer")) return sessionStorage.setItem(KEPT, JSON.stringify({ page: location.pathname, ...kept, at: Date.now() }));
     sessionStorage.removeItem(KEPT);
     if (kept?.page && kept.page !== location.pathname) kept = null;
@@ -211,11 +218,12 @@ document.addEventListener("keydown", (event) => {
   const reason = document.querySelector("main > .notice.is-bad"),
     dialog = kept && reason && Date.now() - kept.at < 600000 && document.getElementById(kept.dialog),
     form = dialog && dialog.querySelectorAll("form")[kept.form];
-  if (!form || "again" in dialog.dataset) return;
+  if (!form || "again" in dialog.dataset || whose(form) !== kept.whose) return;
   for (const [name, value] of kept.values) if (form.elements[name]) form.elements[name].value = value;
   const copy = reason.cloneNode(true);
   copy.setAttribute("role", "alert");
   form.before(copy);
+  form.closest("details")?.setAttribute("open", "");
   // As long as the window is open the reason stands in it and not on the page behind it.
   dialog.dataset.again = "";
   dialog.addEventListener("close", () => {
@@ -224,7 +232,15 @@ document.addEventListener("keydown", (event) => {
   }, { once: true });
   // The window of an account opens by its address (accounts.js).
   if (dialog.classList.contains("drawer")) {
-    dialog.addEventListener("opened", () => copy.scrollIntoView({ block: "center" }), { once: true });
+    const show = () => copy.scrollIntoView({ block: "center" }),
+      usage = dialog.querySelector("[data-account-usage]");
+    dialog.addEventListener("opened", show, { once: true });
+    // What the account uses is written above the form a moment later. Until somebody goes on, the reason stays in sight.
+    if (usage) {
+      const grown = new ResizeObserver(show);
+      grown.observe(usage);
+      for (const end of ["wheel", "pointerdown", "keydown", "close"]) dialog.addEventListener(end, () => grown.disconnect(), { once: true });
+    }
     history.replaceState(null, "", "#" + dialog.id);
   } else {
     dialog.showModal();
@@ -434,6 +450,8 @@ document.querySelectorAll('form[data-current] [name="container_name"]').forEach(
     name.form.reset();
     check();
   });
+  // A name that was refused stands there again.
+  check();
 });
 
 /* The list of past and running work that _parts.html writes as job_list, kept up to date. */

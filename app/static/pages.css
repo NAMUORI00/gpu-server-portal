@@ -2437,6 +2437,23 @@ main:has(> .sign-in, dialog[data-again]) > .notice {
 [data-again] > .notice + .facts {
   margin-top: 20px;
 }
+/* In a row it has a line of its own, below the name and the button. */
+.rows > .row > .notice {
+  color: var(--crit-fg);
+}
+@media (min-width: 801px) {
+  .rows > .row:has(> .notice) {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+  .rows > .row:has(> .notice) > div {
+    flex: 1 1 0;
+  }
+  .rows > .row > .notice {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
 dialog .notice + form {
   margin-top: 16px;
 }

@@ -239,6 +239,11 @@ class NavigationTests(unittest.TestCase):
             self.assertEqual((answer.status_code, answer.mimetype), (400, 'text/html'))
             self.assertIn('끝난 뒤 다시 시도하세요.', page)
             self.assertIn('href="/records?hours=24">다시 시도', page)
+            # The page knows days, the file seconds.
+            start, end = (int(datetime.datetime(2026, 12, day).timestamp()) for day in (26, 29))
+            page = self.client.get(f'/api/telemetry/usage.csv?start={start}&end={end}').get_data(as_text=True)
+            self.assertIn('href="/records?start=2026-12-26&amp;end=2026-12-28">다시 시도', page)
+            self.assertEqual(self.client.get('/api/telemetry/usage.csv?start=999999999999&end=x').status_code, 400)
         away = self.web.app.test_client().get('/api/telemetry/usage.csv?hours=24')
         self.assertEqual((away.status_code, away.headers['Location'].split('?')[0]), (302, '/login'))
 
@@ -258,7 +263,8 @@ class NavigationTests(unittest.TestCase):
                     self.assertEqual((answer.status_code, told(answer)), (503, 1))
                     self.assertIn('href="%s">다시 시도' % page, answer.get_data(as_text=True))
                     self.assertEqual(told(self.client.get(page)), 1)
-                self.assertEqual([told(self.client.get(page)) for again in range(2)], [1, 0])
+                # What opens first can be the result of the action it had to wait for, in another tab.
+                self.assertEqual([told(self.client.get(address)) for address in ('/containers', page, page)], [0, 1, 0])
 
     def test_the_answer_of_an_action_leaves_the_cookie_alone(self):
         """It can come minutes later: the sign-in or the language may be another one by then."""

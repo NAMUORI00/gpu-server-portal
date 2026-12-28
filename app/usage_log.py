@@ -419,7 +419,8 @@ def report(summary, since, until):
     }
     for r in rows:
         r["network_missed"] = missed.get((r["lab"], r["user"]), 0)
-        r["network_partly"] = r["network_missed"] > 0.1 * (r["seconds"] + pauses.get(r["lab"], 0))
+        # Half an hour can hold more than the rest of a week, so it is told in a long period as well.
+        r["network_partly"] = r["network_missed"] > min(1800, 0.1 * (r["seconds"] + pauses.get(r["lab"], 0)))
     labs = {e["lab"]: dict(e) for e in summary.get("labs", [])}
     for r in rows:
         labs.setdefault(r["lab"], dict(lab=r["lab"]))
