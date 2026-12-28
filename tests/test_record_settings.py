@@ -140,7 +140,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(told([870, 870], before=old), [(0, "storage_high:85%")])
         self.assertEqual(told([900, 870], before=dict(old, disks=[dict(old["disks"][0], used=910)])), [])
 
-    def test_another_limit_of_the_network_starts_the_count_anew(self):
+    def test_a_higher_limit_of_the_network_starts_the_count_anew(self):
         def told(rates, first, then, change):
             """After how many minutes something is told, when the limits (rate, minutes) change at one of them."""
             old, found = {}, []
@@ -157,6 +157,10 @@ class Settings(unittest.TestCase):
         # What was told under the old limit does not keep the new one silent, even where one minute is enough.
         self.assertEqual(told([22] * 5 + [66] * 60, (10, 3), (50, 3), 5), [(2, "10x3"), (7, "")])
         self.assertEqual(told([66] * 60, (10, 3), (25, 1), 5), [(2, "10x3"), (5, "25x1")])
+        # Minutes above the same limit or a higher one count on, and one long transfer is told once.
+        self.assertEqual(told([66] * 60, (50, 10), (50, 5), 6), [(6, "50x5")])
+        self.assertEqual(told([66] * 60, (50, 3), (10, 5), 9), [(2, "")])
+        self.assertEqual(told([22] * 60, (50, 3), (10, 5), 9), [(13, "10x5")])
 
     def test_minutes_in_a_row_are_minutes_whatever_the_interval(self):
         def noted(every, minutes, rate):

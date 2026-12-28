@@ -425,9 +425,8 @@ def limits_of(data):
 
 
 def heavy_so_far(old, new):
-    """What the sample before says about heavy use. Minutes above another limit do not count for this one."""
-    same = all(limits_of(old)[name] == limits_of(new)[name] for name in ("network", "network_minutes"))
-    return (old.get("network_heavy") or {}) if same else {}
+    """What the sample before says about heavy use. Minutes above a lower limit say nothing about a higher one."""
+    return {} if limits_of(new)["network"] > limits_of(old)["network"] else old.get("network_heavy") or {}
 
 
 def heavy_network(old, new):
