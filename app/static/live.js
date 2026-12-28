@@ -129,10 +129,10 @@ window.OrviaLive = (() => {
     if (ts === null) V.hide();
     else V.show((minutes === 10 ? U.clock : U.when)(ts * 1000) + (minutes > 60 ? ", " + say("5분 평균") : "") + "\n" + tell((name) => valueAt(name, ts)), host, place);
   }
+  const leave = () => drawing || moment === null || pointAt(null);
   // host takes the pointer and the keys: the drawing itself, or the button or row around it.
   function follow(host, key, tell) {
     const { name, sheet } = lines.get(key),
-      leave = () => drawing || moment === null || pointAt(null),
       atPointer = (event) => {
         const area = sheet.node.getBoundingClientRect(),
           all = points(name);
@@ -146,8 +146,8 @@ window.OrviaLive = (() => {
       };
     host.addEventListener("pointermove", atPointer);
     host.addEventListener("pointerleave", leave);
-    // A finger does not hover. On a button it does what the button says.
-    if (host.tagName !== "BUTTON") host.addEventListener("click", atPointer);
+    // A finger does not hover. Where pressing leads somewhere, it does only that.
+    if (!host.matches("a, button, .row-link")) host.addEventListener("click", atPointer);
     host.addEventListener("focusin", (event) => {
       if (!drawing && event.target === sheet.node && points(name).length) atPoint(last(points(name)));
     });
@@ -161,6 +161,8 @@ window.OrviaLive = (() => {
         event.preventDefault();
         atPoint(all[Math.max(0, Math.min(all.length - 1, next))]);
       } else if (event.key === "Escape" && moment !== null) {
+        // Only the words go, not the window the line stands in.
+        event.preventDefault();
         event.stopPropagation();
         pointAt(null);
       }
@@ -174,6 +176,7 @@ window.OrviaLive = (() => {
     load,
     line,
     follow,
+    leave, // takes the words away, such as before a window covers the line
     value,
     steady,
     peak,

@@ -1,817 +1,2282 @@
 /* What only one or two screens need. Everything shared is in style.css. */
 
-/* ---------- 현황: how busy the whole server is, now and in the last hour ---------- */
-#status-summary {
-  container: status / inline-size;
-}
-.live-span {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  justify-items: end;
-  gap: 4px 12px;
-}
-.live-span > p {
-  grid-column: 1 / -1;
-}
-.live-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px 32px;
-  margin-top: 20px;
-}
-.live-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.live-head > h3,
-.live-now {
-  margin: 0;
-}
-.live-now > strong {
-  color: var(--ink);
-  font-size: var(--fs-figure);
-}
-.live-now,
-.with-line,
-.topo-gpu-now {
-  font-variant-numeric: tabular-nums;
-}
-.chart.is-live {
-  gap: 4px 8px;
-  margin-top: 12px;
-}
-.chart.is-live > svg {
-  height: 56px;
-}
-.live-rest {
-  display: grid;
-  gap: 4px;
-  margin-top: 12px;
-}
-.live-rest > p {
-  margin: 4px 0 0;
-}
-.live-rest > p + p {
-  margin: 0;
-}
-.live-grid + .note {
-  margin: 16px 0 0;
-}
-/* One line of a lab: what it is, how it went, what it is now. */
-.live-rows {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
-}
-.live-rows > * {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-.live-row {
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: center;
-  font-variant-numeric: tabular-nums;
-}
-.live-row > svg {
-  width: 100%;
-  height: 32px;
-}
-.live-row > svg + span {
-  display: grid;
-  text-align: right;
-}
-.live-row.note > span {
-  grid-column: 2;
-  grid-row: 1;
-}
-.live-row.note > span + span {
-  justify-self: end;
-}
-@container status (max-width: 760px) {
-  .live-span {
-    grid-template-columns: auto 1fr;
-    justify-items: start;
+/* ---------- 연구실과 컨테이너 목록 ---------- */
+@media (min-width: 801px) {
+  .container-table {
+    table-layout: fixed;
   }
-  .live-span > a {
-    order: 1;
+  .container-table th:nth-child(1) {
+    width: 24%;
   }
-  .live-span > p {
-    order: 2;
+  .container-table th:nth-child(2) {
+    width: 25%;
   }
-  .live-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px 16px;
+  .container-table th:nth-child(3) {
+    width: 12%;
+  }
+  .container-table th:nth-child(4) {
+    width: 9%;
+  }
+  .container-table th:nth-child(5) {
+    width: 7%;
+  }
+  .container-table .cell-cut {
+    padding-left: 32px;
+  }
+  .container-table th:nth-child(6) {
+    padding-left: 32px;
+  }
+  .container-table .cell-go {
+    width: 48px;
+  }
+}
+@media (min-width: 801px) and (max-width: 1080px) {
+  /* The image stands on the page of the container. */
+  .container-table :is(th, td):nth-child(6) {
+    display: none;
+  }
+  .container-table th:nth-child(1) {
+    width: 34%;
+  }
+  .container-table th:nth-child(3) {
+    width: 18%;
+  }
+  .container-table th:nth-child(4) {
+    width: 10%;
+  }
+}
+/* An image without a name left is only a number: quiet, and not in the short rows of a phone. */
+.container-table .is-id > code {
+  color: var(--muted);
+}
+@media (max-width: 800px) {
+  .container-table .is-id {
+    display: none;
   }
 }
 
-/* ---------- 현황: the map of the server, its GPUs and the labs ---------- */
-.twin-workspace {
+/* ---------- 현황: what needs doing, how busy the server is, the window of one lab ---------- */
+.overview-head > h1 {
+  flex-basis: 0;
+}
+/* The room is kept until the first values stand there. */
+.overview-head > .meta-line {
+  min-height: 20px;
+}
+#server-state:empty {
+  display: none;
+}
+#notices {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 24px;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 24px;
 }
-.twin-workspace.is-split {
-  grid-template-columns: minmax(0, 1fr) 400px;
+#notices > .notice {
+  width: 100%;
+  margin: 0;
 }
-#twin-map {
-  container: map / inline-size;
+#notices > .notice > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  text-wrap: balance;
 }
-.topo-stage {
-  position: relative;
+#server-use .amount {
+  margin-bottom: 4px;
+}
+/* Lines without numbers at their sides: the pointer tells the values. */
+.live-line {
+  display: flex;
+  align-items: flex-end;
+  height: 40px;
+}
+.live-line > svg,
+.live-rows svg,
+.map-gpu > svg:not(.icon),
+.map-list .with-line > svg {
+  display: block;
+  width: 100%;
+  height: 24px;
+  overflow: visible;
+}
+.live-line > svg {
+  height: 100%;
+}
+/* In the rows the line alone is enough. Without records it is too short to be seen, there the dot stands for it. */
+.live-line .chart-grid:first-child,
+.live-rows .chart-grid:first-child,
+#twin .chart-grid,
+#live-failed[hidden] ~ #twin .chart-end {
+  display: none;
+}
+#live-failed {
+  margin: -20px 0 32px;
+}
+.lab-window > .section-head,
+.lab-window > .section {
+  margin-bottom: 24px;
+}
+/* What it is, how it went, what it is now: in the same columns on every row. */
+.live-rows,
+.live-rows > div {
   display: grid;
-  grid-template-columns: minmax(480px, 560px) minmax(64px, 1fr) minmax(224px, 344px);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px 16px;
+}
+.live-rows > div {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
+  font-size: var(--fs-note);
+  font-variant-numeric: tabular-nums;
 }
-.topo-links {
-  position: absolute;
-  inset: 0;
+.live-rows > div:has(> svg) {
+  min-height: 40px;
+}
+.live-rows svg {
+  height: 32px;
+}
+.live-rows .num {
+  color: var(--ink);
+}
+.live-rows small {
+  display: block;
+  font-size: var(--fs-label);
+}
+.live-axis {
+  display: flex;
+  grid-column: 2;
+  justify-content: space-between;
+  margin-top: -4px;
+  font-size: var(--fs-label);
+}
+#assign-new {
+  margin-right: auto;
+  font-size: var(--fs-note);
+}
+
+/* ---------- 현황: which GPU belongs to which lab, as a map or as a list ---------- */
+#twin {
+  container: twin / inline-size;
+}
+#twin[data-view="map"] > .table-box,
+#twin[data-view="list"] > .gpu-map {
+  display: none;
+}
+.gpu-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(56px, 10cqi, 136px) clamp(240px, 33cqi, 360px);
+}
+.map-gpus {
+  align-self: start;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  overflow: hidden;
+}
+/* Picture, number, who has it, the line, how busy now: in the same columns on every row.
+   A long name gets its room first, then the line. 100% fits, so nothing moves when a value changes. */
+.map-head,
+.map-gpu {
+  display: grid;
+  grid-template-columns: 16px 44px minmax(0, clamp(224px, 24cqi, 320px)) minmax(120px, 1fr) 40px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 16px;
+}
+.map-head {
+  min-height: 36px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.map-head > :first-child {
+  grid-column: 1 / 3;
+}
+.map-head > :last-child {
+  grid-column: 4 / -1;
+}
+.map-gpu {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-note);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.map-gpu + .map-gpu {
+  border-top: 1px solid var(--border-subtle);
+}
+.map-gpu > .icon {
+  margin: 0;
+  color: var(--muted);
+}
+.map-gpu:hover,
+.map-gpu.is-lit,
+.map-side:hover,
+.map-side.is-lit {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.map-gpu:focus-visible {
+  outline-offset: -2px;
+}
+.map-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-name .part {
+  display: inline;
+}
+/* What pressing a free GPU does. */
+.map-assign {
+  margin-left: 12px;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.map-gpu:not(:hover, :focus-visible) .map-assign {
+  display: none;
+}
+#map-wires {
+  position: relative;
   width: 100%;
   height: 100%;
   overflow: visible;
   pointer-events: none;
 }
-.topo-link {
+.map-wire {
   fill: none;
-  stroke: var(--muted);
-  stroke-width: 2;
+  stroke: var(--line);
+  stroke-width: 1.5;
 }
-.topo-link.is-draft {
-  stroke-dasharray: 8 4;
+.map-end {
+  fill: var(--line);
 }
-.topo-link.is-outside {
+#map-wires > .is-outside {
+  --line: var(--idle-mark);
+}
+.is-outside > .map-wire {
   stroke-dasharray: 2 4;
 }
-.topo-end {
-  fill: var(--muted);
+.has-lit > #map-wires > :not(.is-lit) {
+  opacity: 0.25;
 }
-.topo-server {
-  position: relative;
-  padding: 20px;
+.map-sides {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.map-side {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 0 12px;
+  width: 100%;
+  padding: 8px 16px;
   border: 1px solid var(--border);
   border-radius: var(--r-box);
-  background: var(--surface-1);
-}
-.topo-gpus h3,
-.topo-labs > h3 {
-  margin: 0;
-}
-/* Number, who has it, the line of the last hour, how busy now, state: in the same columns on every row.
-   100% fits into its column, so nothing moves when a value changes. */
-.topo-gpus {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 160px minmax(44px, auto) auto;
-  gap: 4px 12px;
-}
-.topo-gpus > * {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-}
-.topo-gpus-head,
-.topo-gpus-foot {
-  padding: 0 12px;
-}
-.topo-gpus-head {
-  align-items: baseline;
-  margin-bottom: 4px;
-}
-.topo-gpus-head > h3 {
-  grid-column: 1 / 3;
-}
-.topo-gpus-head > .note {
-  grid-column: 3 / -1;
-}
-.topo-gpus-foot > span {
-  grid-column: 3;
-  grid-row: 1;
-}
-.topo-gpus-foot > span + span {
-  justify-self: end;
-}
-.topo-gpu {
-  padding: 4px 8px 4px 12px;
+  color: var(--text);
+  font-size: var(--fs-note);
   font-weight: 400;
+  line-height: 20px;
   text-align: left;
 }
-.topo-gpu > .state {
-  justify-self: end;
+.map-side > .icon {
+  margin: 1px 0 0;
+  color: var(--muted);
 }
-.topo-gpu-line > svg,
-.with-line > svg {
-  display: block;
-  width: 100%;
-  height: 24px;
+.map-side > .note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  grid-column: 2;
+  font-size: var(--fs-label);
+  white-space: nowrap;
 }
-.live-row > svg,
-.topo-gpu-line > svg,
-.with-line > svg {
-  overflow: visible;
+.map-mark {
+  justify-self: center;
+  width: 10px;
+  height: 10px;
+  background: var(--line);
 }
-.topo-gpu-now {
-  text-align: right;
-}
-.with-line {
+.map-list .with-line {
   display: grid;
-  grid-template-columns: minmax(96px, 1fr) 48px;
+  grid-template-columns: minmax(64px, 1fr) 40px;
   align-items: center;
   gap: 12px;
 }
-.topo-gpu-who {
-  font-size: var(--fs-note);
+#no-labs {
+  margin-bottom: 12px;
 }
-#twin-gpus .cell-title {
-  white-space: nowrap;
+.map-list :is(.with-icon, .note, .link-button) {
+  vertical-align: middle;
 }
-.topo-gpu[aria-pressed="true"],
-.topo-node[aria-pressed="true"],
-.topo-gpu.is-lit,
-.topo-node.is-lit,
-.topo-node.can-assign {
-  border-color: var(--accent-text);
-  background: var(--accent-soft);
-}
-.topo-labs {
-  position: relative;
-  grid-column: 3;
-  display: grid;
-  gap: 8px;
-}
-.topo-node {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  justify-items: start;
-  gap: 4px 12px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-control);
-  background: var(--surface-1);
-  color: var(--text);
+/* The whole line does what the name in it does, so a name needs no colour of its own. */
+.map-list .link-button {
+  color: inherit;
   font-weight: 400;
-  text-align: left;
 }
-.topo-node:hover {
-  background: var(--surface-2);
-  text-decoration: none;
-}
-.topo-swatch {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  margin-right: 8px;
-}
-.topo-node > .note,
-.topo-node > .topo-assign {
-  grid-column: 1 / -1;
-}
-.topo-node > .state {
-  grid-row: 1;
-  grid-column: 2;
-}
-.topo-assign {
+.map-list .note + .link-button {
+  margin-left: 16px;
   color: var(--accent-text);
-  font-weight: 600;
+  font-weight: 500;
 }
-.topo-links .is-dimmed {
-  opacity: 0.3;
+.map-list {
+  table-layout: fixed;
 }
-.twin-detail {
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-}
-.twin-detail:focus {
-  outline: 0;
-}
-/* A wide screen is often a screen on the wall: the lines get the room. */
-@container map (min-width: 1300px) {
-  .topo-stage {
-    grid-template-columns: 720px minmax(64px, 1fr) 344px;
-  }
-  .topo-gpus {
-    grid-template-columns: auto minmax(0, 1fr) 280px minmax(44px, auto) auto;
-  }
-}
-@container map (min-width: 621px) and (max-width: 960px) {
-  .topo-node > .state {
-    grid-row: auto;
-    grid-column: 1 / -1;
-  }
-}
-@container map (min-width: 741px) and (max-width: 900px) {
-  .topo-stage {
-    grid-template-columns: minmax(464px, 560px) minmax(48px, 1fr) minmax(224px, 344px);
-  }
-  .topo-gpus {
-    grid-template-columns: auto minmax(0, 1fr) 96px minmax(44px, auto) auto;
-  }
-}
-/* Beside the side window there is no room for the lines; the window has those of its lab. */
-@container map (min-width: 621px) and (max-width: 740px) {
-  .topo-stage {
-    grid-template-columns: minmax(296px, 400px) minmax(64px, 1fr) minmax(224px, 344px);
-  }
-  .topo-gpus {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .topo-gpus-head > .note,
-  .topo-gpus-foot,
-  .topo-gpu-line,
-  .topo-gpu-now {
-    display: none;
-  }
-}
-@container map (max-width: 620px) {
-  #home-list-view .with-bar {
-    min-width: 96px;
-  }
-  .with-line {
-    grid-template-columns: minmax(56px, 1fr) 44px;
-    gap: 8px;
-  }
-  .topo-gpus {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .topo-gpus-head > .note {
-    justify-self: end;
-  }
-  .topo-gpus-foot > span {
-    grid-column: 1 / 3;
-  }
-  .topo-gpu {
-    padding-bottom: 8px;
-  }
-  .topo-gpu > strong {
-    grid-column: 1;
-  }
-  .topo-gpu > .state {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .topo-gpu-line {
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-  .topo-gpu-now {
-    grid-column: 3;
-    grid-row: 2;
-  }
-  .topo-stage {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-  }
-  .topo-links {
-    display: none;
-  }
-  .topo-labs {
-    grid-column: 1;
-  }
-}
-
-/* ---------- 구성원: one line per account ---------- */
-.person-list {
-  margin-top: 12px;
-}
-.person {
-  border-top: 1px solid var(--border-subtle);
-}
-.person-summary {
-  min-height: 44px;
-}
-.person-summary > :last-child {
-  margin-left: auto;
-}
-.person-body {
-  padding: 4px 0 24px 20px;
-}
-.person-body > h3:first-child {
-  margin-top: 0;
-}
-.person-body > .tabs {
-  margin-top: 24px;
-}
-[data-ssh-guide-pane] {
-  margin-top: 12px;
-}
-.command {
-  margin: 0;
-  white-space: pre-wrap;
-}
-.command code {
-  font-size: var(--fs-body);
-}
-
-/* ---------- 자원 조절 ---------- */
-.limit-field,
-.limit-card {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-subtle);
-}
-.limit-card:first-of-type {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.limit-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-.limit-number {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  white-space: nowrap;
-}
-.limit-number input {
+.map-list th:nth-child(1) {
   width: 104px;
 }
-.toggle,
-.toggle:hover {
-  position: relative;
-  width: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
+.map-list th:nth-child(3) {
+  width: 22%;
 }
-.toggle::before {
-  content: "";
-  position: absolute;
-  inset: calc(50% - 12px) 0;
-  border-radius: var(--r-box);
-  background: var(--input-border);
+.map-list th:nth-child(4) {
+  width: 24%;
 }
-.toggle > i {
-  position: absolute;
-  top: calc(50% - 8px);
-  left: 4px;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--r-control);
-  background: var(--knob);
-  transition: left 0.12s;
+.map-list th:nth-child(5) {
+  width: 112px;
 }
-.toggle[aria-checked="true"]::before {
-  background: var(--accent);
+/* Room between two numbers that have nothing to do with each other. */
+.map-list :is(th, td):nth-child(4) {
+  padding-left: 32px;
 }
-.toggle[aria-checked="true"] > i {
-  left: 24px;
+/* Too narrow for the wires: the list alone, and in it two lines per GPU.
+   Its number, whose it is, how busy; its temperature, its memory, the line. */
+@container twin (max-width: 720px) {
+  #twin[data-view] > .gpu-map,
+  #twin > .section-head > .switch {
+    display: none;
+  }
+  #twin[data-view] > .table-box {
+    display: block;
+  }
+  .map-list > thead {
+    display: none;
+  }
+  .map-list,
+  .map-list > tbody {
+    display: block;
+  }
+  .map-list > tbody > tr {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr) 40px 40px;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 12px 16px;
+  }
+  .map-list tr + tr {
+    border-top: 1px solid var(--border);
+  }
+  .table-box > .map-list td {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .map-list > tbody > tr:hover {
+    background: var(--surface-2);
+  }
+  .map-list td:nth-child(2) {
+    grid-column: 2 / 4;
+  }
+  .map-list td:nth-child(3),
+  .map-list .with-line {
+    display: contents;
+  }
+  .map-list .with-line > .num {
+    grid-area: 1 / 4;
+  }
+  .map-list .with-line > svg {
+    grid-area: 2 / 3 / auto / span 2;
+    height: 20px;
+  }
+  .map-list td:nth-child(n + 4) {
+    grid-row: 2;
+    color: var(--muted);
+  }
+  .table-box > .map-list td:last-child {
+    grid-column: 1;
+    padding-left: 24px;
+    text-align: left;
+  }
+  .map-list .bar {
+    display: none;
+  }
+  .map-list .link-button {
+    max-width: 100%;
+    white-space: nowrap;
+  }
+  .map-list .link-button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .map-list .part {
+    display: inline;
+  }
+}
+@media (max-width: 800px) {
+  #notices > .notice,
+  #no-labs {
+    padding-block: 4px;
+  }
+  #notices > .notice > a {
+    justify-content: flex-end;
+    min-width: 44px;
+  }
+  #assign-new {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  #twin[data-view] > .gpu-map,
+  #twin > .section-head > .switch {
+    display: none;
+  }
+  #twin[data-view] > .table-box {
+    display: block;
+  }
+  .live-line,
+  .live-rows svg {
+    height: 44px;
+  }
+  /* It can be hit with a finger and still takes one line. */
+  .map-list .link-button {
+    margin-block: -12px;
+  }
 }
 
-/* ---------- 폴더별 용량, 파일, 로그 ---------- */
-.usage-row,
-.usage-row:hover {
-  display: grid;
-  grid-template-columns: minmax(96px, 1fr) minmax(96px, 2fr) 160px;
-  align-items: center;
-  gap: 4px 16px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 0;
-  border: 0;
-  border-top: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: none;
-  color: var(--text);
+/* ---------- 연구실: 개요와 계정 ---------- */
+/* Each amount leads to the tab that changes it, and its whole cell can be pressed. */
+.lab-use {
+  overflow: hidden;
+}
+.lab-use > section {
+  position: relative;
+}
+.lab-use > section:hover {
+  background: var(--surface-2);
+}
+.lab-use h3 > a {
+  color: inherit;
+}
+.lab-use h3 > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.lab-use h3 > .icon:last-child {
+  margin-left: auto;
+}
+/* A word in the place of a figure: it needs no "/ 224 코어" behind it. The line keeps its height, so nothing moves when the figure comes. */
+.lab-use .amount > strong.is-none {
+  color: var(--muted);
+  font-size: var(--fs-note);
   font-weight: 400;
-  text-align: left;
-  font-variant-numeric: tabular-nums;
+  line-height: 28px;
 }
-button.usage-row > strong {
-  color: var(--accent-text);
+.lab-use .is-none:not([data-usage-now="gpu"]) + span {
+  display: none;
 }
-.file-path {
+.section-head [data-usage-time] {
+  margin-left: 4px;
+}
+/* From the accounts to GPU and disk, on the four columns of the amounts above. Under a step stands what it is like. */
+.lab-path {
+  margin: 0;
+}
+.lab-path > li {
+  align-content: start;
+}
+.lab-path dl {
+  margin: 0;
+}
+.lab-path dd {
+  margin-top: 4px;
+}
+@media (min-width: 801px) {
+  .lab-path {
+    gap: 0;
+  }
+  .lab-path > li {
+    padding-right: 40px;
+  }
+  .lab-path dl {
+    margin-top: 12px;
+  }
+  .lab-path > .is-pair {
+    grid-template: repeat(3, auto) auto / repeat(2, minmax(0, max-content));
+    grid-auto-flow: column;
+    column-gap: 40px;
+  }
+  .lab-path > .is-pair > dl {
+    grid-area: 4 / 1 / auto / -1;
+  }
+}
+/* On a phone a step is one line: its picture, its name, what it is like. */
+@media (max-width: 800px) {
+  .lab-path > li {
+    grid-template: auto 1fr / 20px minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .lab-path > li > .icon,
+  .lab-path > li > dl {
+    grid-row: 1 / span 2;
+  }
+  .lab-path > li > span {
+    grid-area: 1 / 2;
+  }
+  .lab-path > li > strong {
+    grid-area: 2 / 2;
+  }
+  .lab-path > .is-pair {
+    grid-template-rows: none;
+    row-gap: 4px;
+  }
+  .lab-path > .is-pair > .icon ~ .icon {
+    grid-row: 3 / span 2;
+    margin-top: 12px;
+  }
+  .lab-path > .is-pair > .icon ~ .icon ~ span {
+    grid-row: 3;
+    margin-top: 12px;
+  }
+  .lab-path > .is-pair > .icon ~ .icon ~ strong {
+    grid-row: 4;
+  }
+  .lab-path > .is-pair > dl {
+    grid-area: 3 / 3 / span 2;
+    margin-top: 12px;
+  }
+}
+
+/* The number found stands beside what was searched for. */
+.account-tools > .account-count {
+  margin-right: auto;
+}
+/* Only an ID, a name and a student ID may take a second line. */
+.account-table td {
+  text-wrap: balance;
+}
+.account-table td:nth-child(n + 4) {
+  white-space: nowrap;
+}
+/* The GPU in front of its amount. What was not measured is as quiet in every column. */
+[data-gpu-row] > .note + span {
+  margin-left: 8px;
+}
+.account-table .is-none {
+  color: var(--muted);
+}
+:is([data-account-gpu], [data-gpu-unassigned]) .meta-line {
+  color: inherit;
+}
+@media (max-width: 800px) {
+  /* The search has a line of its own, the rest stands under it. */
+  .account-tools > .tool-group {
+    display: contents;
+  }
+  .account-tools .search-field {
+    flex: 1 0 100%;
+  }
+  .account-tools select {
+    width: auto;
+  }
+  .account-table :is(td:empty, .account-port) {
+    display: none;
+  }
+  .account-table .on-phone + .state {
+    margin-left: 4px;
+  }
+  /* The figures of a GPU need the whole line. */
+  :is([data-account-gpu], [data-gpu-unassigned]) .facts > div {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+/* The window of an account. Its parts stand apart by space alone, so their names begin alike, the closed one too. */
+.account-window:focus-visible {
+  outline: 0;
+}
+.account-window > .facts {
+  margin-bottom: 32px;
+}
+.account-window > .fold > summary {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.account-window h3 + .note {
+  margin-top: 4px;
+}
+.account-window form > .form-grid:first-of-type > :first-child > label {
+  margin-top: 0;
+}
+@media (min-width: 481px) {
+  .account-window form > .form-grid:first-of-type > * > label {
+    margin-top: 0;
+  }
+}
+.account-window :is(h3 + .note, .row p) {
+  text-wrap: balance;
+}
+.account-window .fold > :is(h4, ol) {
+  margin-top: 8px;
+  font-size: var(--fs-note);
+}
+.account-window .fold > ol {
+  padding-left: 20px;
+}
+
+/* ---------- 연구실: GPU, CPU와 메모리, 디스크, 백업 ---------- */
+/* What people must know before they start, close under the title. */
+.section-head:has(> .section-lead) {
+  row-gap: 0;
+}
+.section-head:has(> .section-lead) > h2 {
+  line-height: 32px;
+}
+.section-lead {
+  flex: 1 0 100%;
+  text-wrap: balance;
+}
+/* In the short form of the disk the bar stands under the fields anyway. */
+.lab-change[data-grow-form] .apply-bar {
+  position: static;
+}
+/* What was just changed or gets the focus stays above it. */
+:is(.gpu-choice, .limit-row) :is(input, select, button) {
+  scroll-margin-bottom: 96px;
+}
+/* What will change, one value beside the other. */
+.lab-change .apply-bar > p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 4px 24px;
 }
-.file-list {
-  padding: 0;
-  list-style: none;
+.lab-change [aria-invalid="true"] {
+  border-color: var(--crit-fg);
 }
-.file-list > li {
+/* A thin bar with its number behind it. Under each other the numbers stand on one line. */
+.bar-num {
+  display: grid;
+  grid-template-columns: 96px 40px;
+  align-items: center;
+  justify-content: end;
+  gap: 12px;
+  white-space: nowrap;
+}
+.folder-table .bar-num {
+  grid-template-columns: 200px 72px;
+}
+
+/* The GPUs of the server. The box in front of one gives it to the lab. */
+.gpu-choice label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 40px;
-  border-top: 1px solid var(--border-subtle);
+  gap: 12px;
+  margin: 0;
+  white-space: nowrap;
 }
-.file-list a {
-  overflow-wrap: anywhere;
+.gpu-choice th:first-child {
+  padding-left: 44px;
 }
-.file-text,
-.log-text {
+.gpu-choice tr:has(:enabled),
+.gpu-choice :enabled,
+.gpu-choice label:has(:enabled) {
+  cursor: pointer;
+}
+.gpu-choice tr:has(:checked) > * {
+  background: var(--accent-soft);
+}
+@media (min-width: 801px) {
+  .gpu-choice tr:has(:enabled):not(:has(:checked)):hover > * {
+    background: var(--surface-2);
+  }
+}
+.gpu-choice tr:has(:disabled) > *,
+.gpu-choice label:has(:disabled) {
+  color: var(--muted);
+}
+
+/* A limit: its name and what is in use, the switch, then how much. */
+.rows > .limit-row {
+  display: grid;
+  grid-template-columns: minmax(176px, 2fr) 36px minmax(0, 3fr) 136px;
+  gap: 4px 24px;
+  min-height: 72px;
+}
+.limit-row > label {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.limit-row > select {
+  grid-column: 2 / -1;
+  max-width: 280px;
+}
+
+/* How full the disk is. */
+.lab-disk {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.lab-disk > .bar {
+  grid-column: 1 / -1;
+}
+
+/* Folders, files and logs. */
+.folder-path {
+  min-height: 32px;
+  margin-bottom: 8px;
+  font-family: var(--mono);
+}
+.folder-path :is(a, button, code) {
+  color: inherit;
+  font: inherit;
+}
+.folder-path :is(a, button):hover {
+  color: var(--accent-text);
+}
+.folder-path [aria-current] {
+  color: var(--ink);
+}
+.folder-path > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.folder-path .icon {
+  margin: 0;
+}
+.file-table .with-icon {
+  vertical-align: top;
+}
+.backup-table [data-job-message] {
+  text-wrap: pretty;
+}
+.file-text {
   max-height: 480px;
   margin: 0 0 12px;
   padding: 12px 0 0;
   border-top: 1px solid var(--border);
   overflow: auto;
 }
+.table-box > .file-text {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 0;
+}
 .file-text > div {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 16px;
 }
 .file-text > div > span {
   color: var(--muted);
   font-family: var(--mono);
   font-size: var(--fs-note);
+  text-align: right;
 }
-.file-text code,
-.log-text {
+.file-text code {
   white-space: pre-wrap;
 }
 
-/* ---------- 연구실 추가 ---------- */
-.steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  padding: 0;
-  list-style: none;
+@media (min-width: 801px) {
+  .backup-table .part {
+    white-space: nowrap;
+  }
+  .backup-table [data-job-message] {
+    min-width: 424px;
+  }
+  .folder-table .nowrap {
+    width: 112px;
+  }
 }
-.steps > li {
-  padding-bottom: 4px;
-  border-bottom: 2px solid var(--border);
+
+@media (max-width: 800px) {
+  :is(.gpu-choice, .limit-row) :is(input, select, button) {
+    scroll-margin-bottom: 176px;
+  }
+  /* A GPU in two lines: its name and who has it, then its figures. */
+  .table-box > .gpu-choice tr {
+    display: grid;
+    grid-template-columns: 124px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
+    padding: 0 16px 12px;
+  }
+  .table-box > .gpu-choice tr > * {
+    padding: 0;
+  }
+  .gpu-choice tr:has(:checked) {
+    background: var(--accent-soft);
+  }
+  .gpu-choice label {
+    min-height: 44px;
+  }
+  .table-box > .gpu-choice .gpu-who {
+    grid-column: 2 / -1;
+    padding-block: 8px;
+  }
+  .gpu-choice .bar-num {
+    grid-template-columns: 44px 40px;
+    gap: 8px;
+    margin-left: 28px;
+  }
+  .rows > .limit-row {
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .limit-row > .toggle {
+    grid-area: 1 / 3;
+  }
+  .limit-row > [data-limit-off] {
+    grid-area: 1 / 2;
+  }
+  .limit-row > input[type="range"] {
+    grid-area: 2 / 1;
+  }
+  .limit-row > .with-unit {
+    grid-area: 2 / 2 / auto / -1;
+    width: 112px;
+  }
+  .limit-row > :is(label, select) {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+  /* A folder: its name and its amounts, and the bar under them over the whole width. */
+  .table-box > .folder-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 72px minmax(72px, max-content) 16px;
+    align-items: center;
+    gap: 0 12px;
+    padding: 0 16px 12px;
+  }
+  .table-box > .folder-table tr > * {
+    padding: 0;
+    text-align: right;
+  }
+  .table-box > .folder-table tr > :first-child {
+    display: grid;
+    align-content: center;
+    min-height: 44px;
+    text-align: left;
+    text-wrap: balance;
+  }
+  .table-box > .folder-table tr > :first-child:not(:has(button)) {
+    padding-block: 8px;
+  }
+  .folder-table td:has(> .bar-num),
+  .folder-table .bar-num {
+    display: contents;
+  }
+  .folder-table .bar {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .folder-table .cell-go {
+    display: block;
+    width: auto;
+  }
+  .file-table .cell-title {
+    padding-block: 0;
+  }
+  :is(.file-table, .folder-table) .cell-title > :is(a, button) {
+    padding-block: 8px;
+  }
+  .table-box > .file-text {
+    padding-left: 8px;
+  }
+  .file-text > div {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .backup-table td:empty {
+    display: none;
+  }
+  .folder-path :is(a, button),
+  .section-head .meta-line > a {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ---------- 컨테이너 ---------- */
+.container-page.is-narrow {
+  max-width: 720px;
+}
+/* The one line under a title. */
+.container-page .lead {
+  flex: 1 0 100%;
+}
+/* The name of an image and a path go on in the next line after a "/" or a ":". */
+.container-page code {
+  overflow-wrap: normal;
+}
+.container-page .part {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.container-page .cell-title code {
+  font-weight: 400;
+}
+/* The marks of the states are not equally wide. Here the words behind them stand under each other. */
+.container-page .state {
+  display: inline-grid;
+  grid-template-columns: 12px auto;
+}
+.container-page .state::before {
+  justify-self: center;
+}
+/* In the first line of a message that takes two. */
+.container-page .job-list .state {
+  align-self: start;
+}
+.container-page > .columns {
+  margin-bottom: 32px;
+}
+
+/* What can be done with a container: its picture, its name and under it what it means for the people who work. */
+.task-list button {
+  gap: 16px;
+  padding: 12px 12px 12px 16px;
+}
+.task-list button > span {
+  flex: 1;
+  text-wrap: balance;
+}
+.task-list b {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+/* The menu of a row reaches out of the frame of its table. */
+.table-box.has-menus {
+  overflow: visible;
+}
+.has-menus th:first-child {
+  border-top-left-radius: var(--r-box);
+}
+.has-menus th:last-child {
+  border-top-right-radius: var(--r-box);
+}
+.has-menus .menu-list {
+  min-width: 176px;
+}
+.table-box .cell-menu {
+  width: 48px;
+  padding: 0 8px;
+}
+/* What was done: when, what, how it ended. */
+.work-table th:nth-child(1) {
+  width: 176px;
+}
+.work-table th:nth-child(3) {
+  width: 192px;
+}
+.work-table p {
+  margin: 0;
+}
+/* One container for everybody or one for each account, as it is and as it will be. */
+.layout-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 16px;
+  margin: 20px 0;
+}
+.layout-change > figure {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-note);
+  font-weight: 500;
+  text-align: center;
+}
+/* Beside the boxes of both pictures. */
+.layout-change > .icon {
+  margin-top: 12px;
   color: var(--muted);
 }
-.steps > .is-done {
+.container-dialog .hint + .choice {
+  margin-top: 12px;
+}
+
+/* The software of the containers. The bar stays in sight once there is something to apply. */
+.environment-form > :is(fieldset, .environment-version) {
+  margin-bottom: 24px;
+}
+.environment-form > .section-head {
+  margin-bottom: 20px;
+}
+.environment-form .pick-list {
+  margin: 0;
+}
+.environment-version > label {
+  margin: 0 0 8px;
+}
+.environment-version > select {
+  max-width: 360px;
+  scroll-margin-bottom: 144px;
+}
+.environment-version > .hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* A container outside the labs. */
+#docker-time > .state {
+  margin-right: 12px;
+}
+#docker-live .amount > strong::first-letter {
+  text-transform: uppercase;
+}
+.strip.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.two-ways {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: var(--fs-note);
+}
+.two-ways > dd {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.gpu-programs th {
+  width: 30%;
+}
+.gpu-programs th:first-child {
+  width: 40%;
+}
+.gpu-programs .is-part > * {
+  border-top: 0;
+}
+.gpu-programs .is-part > .cell-title {
+  padding-left: 40px;
   color: var(--text);
+  font-weight: 400;
 }
-.steps > [aria-current="step"] {
-  border-color: var(--accent-text);
-  color: var(--ink);
-  font-weight: 700;
+.copy-value {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: 4px;
 }
-.wizard section > h2:not(:first-child) {
-  margin-top: 24px;
+.copy-value > button {
+  margin-block: -8px;
 }
-.wizard section > h2:first-child {
-  margin-top: 16px;
+.log-frame > pre {
+  max-height: 480px;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  white-space: pre-wrap;
 }
-.wizard-summary {
-  margin-top: 24px;
-  border-top: 1px solid var(--border);
+
+@media (max-width: 1080px) {
+  /* Beside the menu there is no room for two columns of paths. */
+  .container-page .facts.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  /* The button of the page comes after the line about it. */
+  .page-head:has(+ .container-page) > .page-actions {
+    order: 2;
+    margin-top: 8px;
+  }
+  /* A link among words is as easy to hit as a button. */
+  .page-head:has(~ .container-page) > .meta-line > a,
+  .container-page .facts a {
+    display: inline-block;
+    margin: -12px -20px;
+    padding: 12px 20px;
+  }
+  .layout-change > .icon {
+    margin-top: 8px;
+  }
+  .has-menus tr {
+    position: relative;
+  }
+  .table-box.has-menus tr > .cell-menu {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: auto;
+    padding: 0;
+  }
+  /* A program in one line under its GPU: its name, then the memory it holds. */
+  .table-box > .gpu-programs .is-part {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 16px;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .table-box > .gpu-programs .is-part > * {
+    display: block;
+    padding: 0;
+  }
+  .gpu-programs .is-part :is(.is-blank, .cell-label) {
+    display: none;
+  }
+  .gpu-programs .is-part > :last-child {
+    flex: none;
+  }
+  .strip.is-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .strip.is-three > * + * {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+  .copy-value > button,
+  .environment-version > .hint > button {
+    margin-block: -12px;
+  }
 }
 
 /* ---------- 기록 ---------- */
-.record-filter {
-  margin-bottom: 16px;
-}
-.record-filter > div {
-  flex: 0 1 176px;
-}
 /* The two dates come with "날짜 선택" only. */
-.record-filter:not(:has(option[value="custom"]:checked)) > .record-date {
+.record-filter:not(:has(option[value="custom"]:checked)) .record-date {
   display: none;
+}
+/* The boxes keep their width whatever is chosen. The long name of a lab is cut here. */
+.record-filter select {
+  width: 144px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.record-filter :is([name="days"], [name="result"], #monitor-window, #usage-item) {
+  width: 124px;
+}
+.record-date {
+  width: 136px;
+}
+.record-reset {
+  padding: 0 4px;
+  font-size: var(--fs-note);
+}
+/* A button in a line of a table stands on the same height as the words beside it. */
+:is(.usage-table, .record-table) :is(.cell-title, .usage-rest > td) > .link-button {
+  line-height: inherit;
+  vertical-align: baseline;
+}
+/* Like a link in a line that can be pressed, its button needs no colour of its own. */
+:is(.usage-table, .record-table) .cell-title > .link-button {
+  color: inherit;
+  font-weight: inherit;
+}
+/* How much was used: a lab, then its accounts, set in and without lines between them. */
+.usage-table .is-lab > .cell-title {
+  font-weight: 600;
+}
+.usage-table tr:not(.is-lab) > td {
+  border-top: 0;
+}
+.usage-table tr:not(.is-lab) > .cell-title {
+  color: var(--text);
+  font-weight: 400;
+}
+.usage-table .icon.is-up {
+  transform: rotate(180deg);
+}
+.usage-rest [translate="no"] + .link-button {
+  margin-left: 4px;
+}
+#records-view > #usage-table {
+  margin-bottom: 40px;
+}
+#records-view > #usage-table > .table-box {
+  margin-bottom: 12px;
+}
+/* The old values step back while those of another period are on their way. */
+#records-view[aria-busy="true"] {
+  opacity: 0.5;
 }
 .trend-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 40px;
+  gap: 32px 40px;
 }
-/* Charts beside each other stand on one line, however long the words above them are. */
 .trend {
-  display: flex;
-  flex-direction: column;
+  min-width: 0;
 }
-.trend h3 {
+.trend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.trend-head > * {
   margin: 0;
 }
-.trend > .note {
-  margin: 0 0 12px;
+/* The window of one line: every item with its figures above its chart. */
+#detail-body > * {
+  margin: 0 0 32px;
 }
-.trend > .chart {
-  margin-top: auto;
+#detail-body > :last-child {
+  margin-bottom: 0;
 }
-.trend-grid + .note {
-  margin-top: 16px;
+#detail-body .trend > .facts {
+  margin: 8px 0 16px;
 }
-.chart {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
+#retention-form > .notice {
+  margin: 16px 0 0;
+}
+#gpu-attribution {
+  align-items: flex-start;
+}
+#gpu-attribution ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* Who did what, and what the server noted. */
+.record-when,
+.record-table .record-done {
   color: var(--muted);
-  font-size: var(--fs-note);
-  font-variant-numeric: tabular-nums;
 }
-.chart > .note {
-  grid-column: 1 / -1;
-}
-.chart > svg {
-  width: 100%;
-  height: 120px;
-  overflow: visible;
-}
-.chart-y {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  margin: -8px 0;
-  line-height: 16px;
-  text-align: right;
+.record-when,
+.device-table .cell-title {
   white-space: nowrap;
 }
-.chart-x {
-  grid-column: 2;
+.record-message {
+  display: block;
+  white-space: normal;
+}
+.table-box:has(+ .record-foot) {
+  margin-bottom: 12px;
+}
+.record-foot,
+.record-foot > nav {
   display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.record-foot {
   justify-content: space-between;
+  min-height: 32px;
 }
-.chart-grid,
-.chart-line,
-.chart-end,
-.chart-guide {
-  fill: none;
-  vector-effect: non-scaling-stroke;
-}
-.chart-grid {
-  stroke: var(--border);
-}
-/* A line is blue unless it is given the colour of its lab on the map. */
-.chart-area {
-  fill: var(--line, var(--accent-text));
-  fill-opacity: 0.1;
-}
-.chart-line,
-.chart-end {
-  stroke: var(--line, var(--accent-text));
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.chart-end {
-  stroke-width: 8;
-}
-.chart-guide {
-  stroke: var(--muted);
-}
-.chart-value {
-  position: fixed;
-  z-index: 60;
-  max-width: calc(100vw - 16px);
-  padding: 8px 12px;
-  border-radius: var(--r-control);
-  background: var(--float-bg);
-  color: var(--float-fg);
-  font-size: var(--fs-note);
-  white-space: pre-line;
-  pointer-events: none;
-}
-#monitor-detail {
-  width: min(760px, calc(100vw - 32px));
-}
-/* How a job ended opens under its name. The mark stands behind it, so that all names line up. */
-.record-table .fold > summary {
-  width: fit-content;
-}
-.record-table .fold > summary::before {
-  order: 1;
-}
-.record-table .fold > p {
-  margin-bottom: 4px;
-}
-.record-table td {
-  vertical-align: baseline;
-}
-.record-table + * {
-  margin-top: 16px;
+.record-foot > p {
+  margin: 0;
 }
 @media (min-width: 801px) {
-  .usage-table,
-  .record-table {
-    table-layout: fixed;
+  /* What stands on the right stays there. Too many choices for one line break among their own. */
+  .record-filter {
+    flex-wrap: nowrap;
+    align-items: flex-start;
   }
-  .usage-table th:nth-child(1) {
-    width: 18%;
+  .record-filter > .button {
+    flex: none;
   }
-  .usage-table th:nth-child(2) {
-    width: 26%;
+  .record-filter > .search-row {
+    flex: 0 1 320px;
   }
-  .usage-table th:nth-child(3) {
-    width: 34%;
+  .record-filter > .tool-group:has(+ .search-row) {
+    flex: none;
+    max-width: calc(100% - 216px);
   }
-  /* The same place for the bars as in the table above it. */
-  .usage-table.is-labs th:nth-child(1) {
-    width: 28%;
-  }
-  .usage-table.is-labs th:nth-child(2) {
-    width: 16%;
-  }
-  .usage-table.is-labs th:nth-child(3) {
+  .record-filter .search-field {
     width: auto;
   }
-  .record-table th:nth-child(1) {
-    width: 18%;
+  .usage-table tr:not(.is-lab) > td {
+    height: 36px;
   }
-  .record-table th:nth-child(3) {
+  .usage-table tr:not(.is-lab) > td:first-child {
+    padding-left: 32px;
+  }
+  .usage-table th:first-child {
     width: 30%;
   }
-  .record-table th:nth-child(5) {
-    width: 12%;
+  .usage-bar {
+    width: 22%;
   }
-  .record-table .fold > summary {
-    min-height: 0;
+  .record-target {
+    width: 32%;
+  }
+  .record-table .cell-title {
+    white-space: nowrap;
+  }
+  .device-table :is(.device-amount, th.is-amount) {
+    padding-left: 32px;
   }
 }
-
-/* ---------- 로그인 ---------- */
-.auth {
-  margin: 48px auto;
-}
-.auth button {
-  width: 100%;
-}
-
-@media (max-width: 1220px) {
-  .twin-workspace.is-split {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 801px) and (max-width: 1080px) {
+  :is(.record-table, .device-table) :is(th, td) {
+    padding-inline: 8px;
   }
-  .twin-detail {
-    position: static;
-    max-height: none;
+  .device-lab {
+    min-width: 128px;
+  }
+  .device-table :is(.device-amount, th.is-amount) {
+    padding-left: 12px;
+  }
+  .record-table :is(.cell-title, .record-target) {
+    min-width: 144px;
+    text-wrap: balance;
+    white-space: normal;
+  }
+  /* No room for all of it: the search has a line of its own. */
+  .record-filter:has(> .search-row) {
+    flex-wrap: wrap;
+  }
+  .record-filter > .tool-group:has(+ .search-row) {
+    max-width: none;
+  }
+}
+@media (min-width: 1600px) {
+  .trend-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (max-width: 800px) {
-  .topo-server {
-    padding: 16px;
+  .record-tabs {
+    gap: 0 16px;
   }
-  .person-body {
-    padding-left: 0;
+  /* Two choices in a line. A button of the list stands beside the last one. */
+  .record-filter {
+    gap: 8px;
   }
-  .usage-row,
-  .usage-row:hover {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .record-filter > .tool-group {
+    display: contents;
   }
-  .usage-row > .bar {
-    grid-column: 1 / -1;
-    order: 1;
+  .record-filter :is(select, .record-date, .button) {
+    flex: 1 1 40%;
+    width: auto;
+    max-width: none;
   }
-  .live-row > svg {
-    height: 44px;
+  .record-filter:has(option[value="custom"]:checked) select:first-child,
+  .record-filter .record-reset {
+    flex-basis: 100%;
   }
-  .live-span a,
-  .live-rows a,
-  .file-list a,
-  .file-path a {
+  .record-reset {
     display: inline-flex;
     align-items: center;
-    min-width: 44px;
+    order: 1;
     min-height: 44px;
+    padding: 0;
+  }
+  .record-reset[hidden] {
+    display: none;
   }
   .trend-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* Two choices beside each other. */
-  .record-filter > div {
-    flex: 1 1 40%;
-  }
-  .row-link {
-    padding-top: 4px;
-  }
-  .row-link:hover > * {
-    background: none;
-  }
-  /* A bar is as wide as the screen, so that all of them can be compared. */
-  .usage-table tr {
+  /* What it is and its main figure on the first line, everything else has its place below. */
+  .table-box > :is(.usage-table, .record-table) tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
+    gap: 0 16px;
   }
-  .usage-table .cell-title {
-    flex: 0 1 auto;
+  /* What can be pressed is 44 px high and still leaves the lines close together. */
+  .table-box > :is(.usage-table, .device-table, .record-table) :is(.cell-title, .record-by, .usage-rest > td) > :is(a, button) {
+    margin-block: -12px;
   }
-  .usage-table td:nth-child(3) {
-    flex: 1 1 100%;
+  .table-box > :is(.usage-table, .device-table, .record-table) tr > :is(.num, .record-result, .record-by) {
+    text-align: right;
   }
-  /* A number without its heading says nothing. The window of the line names it. */
-  .stack-phone.is-brief.usage-table td:nth-child(4) {
+  :is(.usage-table .usage-more, .device-table .is-none) {
     display: none;
   }
-  /* How it ended stands beside what was done, the rest below them. */
-  .record-table tr {
-    align-items: baseline;
+  .table-box > .usage-table tr:not(.is-lab) {
+    padding-left: 32px;
+    border-top: 0;
   }
+  .usage-table .cell-title,
   .record-table .cell-title {
-    flex: 1 1 60%;
-    order: -3;
+    grid-area: 1 / 1;
   }
-  .record-table td:last-child {
-    order: -2;
+  .usage-bar,
+  .record-target {
+    grid-area: 2 / 1 / auto / -1;
   }
-  .record-table tr::before {
+  .usage-rest > td {
+    grid-column: 1 / -1;
+  }
+  .record-result {
+    grid-area: 1 / 2;
+  }
+  .record-when {
+    grid-area: 3 / 1;
+  }
+  .record-by {
+    grid-area: 3 / 2;
+  }
+  .record-by > a {
+    justify-content: flex-end;
+  }
+  /* Three lines: the GPU and its load, who has it and who uses it, its memory with heat and power. */
+  .table-box > .device-table tr {
+    display: flex;
+    align-items: flex-start;
+    gap: 0 12px;
+  }
+  .device-table tr::before,
+  .device-table tr::after {
     content: "";
-    flex-basis: 100%;
-    order: -1;
+    flex: 0 0 100%;
+    order: 1;
   }
-  .auth {
-    margin: 16px auto;
+  .device-table :is(.device-lab, .device-users) {
+    order: 2;
+  }
+  .device-table tr::after {
+    order: 3;
+  }
+  .device-table :is(.device-amount, .device-heat, .device-power) {
+    order: 4;
+  }
+  .device-table :is(.cell-title, .device-amount) {
+    flex: 1 1 0;
+  }
+  /* The bars of all lines end at the same place, also beside a temperature with its mark. */
+  .device-heat {
+    min-width: 56px;
+  }
+  .device-power {
+    min-width: 40px;
+  }
+}
+
+/* ---------- 이용 안내서 ---------- */
+/* As in a print window: the settings stay in sight beside the sheet. A sheet is 794 wide at most, and the head ends with it. */
+.guide,
+.page-head:has(+ .guide) {
+  max-width: 1146px;
+}
+.guide {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+}
+.guide-settings {
+  position: sticky;
+  top: 80px;
+  display: grid;
+  gap: 20px;
+}
+.guide-settings :is(label, legend) {
+  margin: 0 0 4px;
+}
+.guide-settings :is(fieldset, .choice, .search-field, .switch > label) {
+  margin: 0;
+}
+.guide-settings .switch {
+  display: flex;
+}
+.guide-settings .switch > label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+.guide-settings .switch > label:has(:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+.guide-settings .switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.guide-accounts {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-box);
+}
+.guide-all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.guide-accounts > .search-field {
+  display: block;
+  width: auto;
+  border-bottom: 1px solid var(--border);
+}
+.guide-accounts > .search-field > .icon {
+  left: 12px;
+}
+.guide-accounts > .search-field > .icon ~ input {
+  display: block;
+  min-height: 40px;
+  padding-left: 36px;
+  border: 0;
+  background: none;
+}
+.guide-accounts > .search-field > input:focus-visible {
+  outline-offset: -2px;
+}
+.guide-lines {
+  padding: 4px 12px;
+  overflow-y: auto;
+}
+/* Seven lines and a half: it shows that there are more, and stays as high while somebody searches. */
+.search-field + .guide-lines {
+  height: 248px;
+}
+.guide-lines > .choice > .note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.guide-lines > p {
+  margin: 8px 0;
+}
+.guide-note {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.guide-note > .hint {
+  margin: 0;
+}
+.guide-settings > p {
+  text-wrap: balance;
+}
+.guide-view {
+  min-width: 0;
+  container: guide / inline-size;
+}
+.guide-view > .hint {
+  margin: 0 0 4px;
+  line-height: 20px;
+}
+.guide-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.guide-sheet.is-old {
+  opacity: 0.4;
+}
+/* The sheet. In a narrow place it is one column to read; with more room it is the page that comes out of the printer. */
+.paper {
+  --row: 8px;
+  --gap: 24px;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 16px 16px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-note);
+  line-height: 20px;
+}
+.paper :is(p, ol, ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.paper code {
+  color: inherit;
+  font-size: inherit;
+  line-height: 1;
+}
+.paper > * + * {
+  margin-top: var(--gap);
+}
+.paper-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ink);
+  color: var(--muted);
+}
+.paper-head > h2 {
+  grid-column: 1 / -1;
+  font-size: var(--fs-title);
+}
+.paper > .paper-way {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--gap);
+}
+.paper-way > li {
+  position: relative;
+  padding-right: 12px;
+  color: var(--muted);
+}
+.paper-way > li:last-child {
+  padding-right: 0;
+}
+.paper-way > li > :is(.icon, b, span) {
+  display: block;
+}
+.paper-way > li > .icon {
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+.paper-way > li > b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.paper-way > li:not(:last-child)::before,
+.paper-way > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  left: 40px;
+  border: solid var(--idle-mark);
+  border-width: 1px 0 0;
+}
+.paper-way > li:not(:last-child)::after {
+  top: 11px;
+  left: auto;
+  width: 7px;
+  height: 7px;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.paper section > h3 {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--idle-mark);
+  font-size: var(--fs-note);
+}
+.paper section > h3 + * {
+  margin-top: 0;
+}
+.paper-rows > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  padding-block: var(--row);
+  border-bottom: 1px solid var(--border);
+}
+.paper-rows > li > :is(b, .icon, span) {
+  color: var(--muted);
+}
+.paper-rows > li > b {
+  font-weight: 600;
+}
+.paper-rows > li > .icon {
+  height: 20px;
+}
+.paper-rows > li > p {
+  grid-column: 2;
+}
+.paper-rows > li > p > span {
+  display: block;
+  text-wrap: balance;
+}
+.paper-accounts {
+  font-size: inherit;
+}
+.paper-accounts thead {
+  display: none;
+}
+.paper-accounts tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding-block: var(--row);
+  border-bottom: 1px solid var(--border);
+}
+.paper-accounts :is(th, td) {
+  height: auto;
+  padding: 0;
+  border: 0;
+  vertical-align: top;
+}
+.paper-accounts td:first-child {
+  font-weight: 600;
+}
+.paper-accounts td:has(code) {
+  flex-basis: 100%;
+}
+.paper-accounts td[data-label]::before {
+  content: attr(data-label) " ";
+  color: var(--muted);
+}
+.paper .paper-note {
+  padding-top: 4px;
+}
+.paper-note > span {
+  display: block;
+}
+.paper-note > :empty {
+  height: 8px;
+}
+.paper > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: auto;
+  padding-top: var(--gap);
+  color: var(--muted);
+}
+.paper > footer > :first-child {
+  margin-right: auto;
+}
+.paper > footer > b {
+  font-weight: 400;
+}
+/* The measures of manual_pdf.py: --pt is one point of a page that is 595 wide and leaves 57 free on both sides. */
+@container guide (min-width: 568px) {
+  .paper {
+    --pt: calc(100cqw / 481);
+    --row: calc((6.5 * var(--pt) - 1px) / 2);
+    --gap: calc(26 * var(--pt));
+    container-type: inline-size;
+    aspect-ratio: 210 / 297;
+    padding: 8.74% 9.58% 5.2%;
+    font-size: var(--fs-label);
+    zoom: 0.875;
+  }
+  .paper.is-close-1 {
+    --row: calc((4.5 * var(--pt) - 1px) / 2);
+    --gap: calc(23 * var(--pt));
+  }
+  .paper.is-close-2 {
+    --row: calc((3 * var(--pt) - 1px) / 2);
+    --gap: calc(20 * var(--pt));
+  }
+  .paper.is-close-3 {
+    --row: calc((1.5 * var(--pt) - 1px) / 2);
+    --gap: calc(16 * var(--pt));
+  }
+  .paper > * {
+    line-height: calc(13.5 * var(--pt));
+  }
+  .paper-head {
+    row-gap: calc(2.5 * var(--pt));
+    padding-bottom: calc(10 * var(--pt));
+  }
+  .paper-head > h2 {
+    line-height: calc(24 * var(--pt));
+  }
+  .paper-way > li > .icon {
+    width: calc(24 * var(--pt));
+    height: calc(24 * var(--pt));
+    margin-bottom: calc(4 * var(--pt));
+  }
+  .paper-way > li > span {
+    line-height: calc(12.5 * var(--pt));
+  }
+  .paper section > h3 {
+    padding-bottom: calc(4.5 * var(--pt) - 1px);
+    line-height: inherit;
+  }
+  .paper-rows > li {
+    grid-template-columns: calc(21 * var(--pt)) calc(91 * var(--pt)) minmax(0, 1fr);
+  }
+  .paper-rows > li > .icon {
+    height: calc(13.5 * var(--pt));
+  }
+  .paper-rows > li > p {
+    grid-column: 3;
+  }
+  .paper-rows > li > p > span {
+    text-wrap: pretty;
+  }
+  .paper-accounts thead {
+    display: table-header-group;
+  }
+  .paper-accounts tr {
+    display: table-row;
+  }
+  .paper-accounts :is(th, td) {
+    padding-block: var(--row);
+    border-bottom: 1px solid var(--border);
+  }
+  .paper-accounts :is(th, td):not(:last-child) {
+    padding-right: calc(14 * var(--pt));
+  }
+  .paper-accounts td[data-label]::before {
+    content: none;
+  }
+  .paper-accounts th {
+    padding-block: calc((3.5 * var(--pt) - 1px) / 2);
+    font-weight: 400;
+  }
+  .paper-accounts .is-id {
+    width: calc(112 * var(--pt));
+  }
+  .paper-accounts .is-display_name {
+    width: calc(156 * var(--pt));
+  }
+  .paper-accounts .is-port {
+    width: calc(58 * var(--pt));
+  }
+  .paper .paper-note {
+    line-height: calc(14.5 * var(--pt));
+  }
+  .paper-note > :empty {
+    height: calc(7 * var(--pt));
+  }
+  .paper > footer {
+    flex-wrap: nowrap;
+    padding-top: calc(12 * var(--pt));
+    white-space: nowrap;
+  }
+  .paper > footer > span + span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container guide (min-width: 720px) {
+  .paper {
+    zoom: 1;
+  }
+}
+@media (max-width: 1280px) {
+  .guide {
+    grid-template-columns: 288px minmax(0, 1fr);
+  }
+}
+@media (max-width: 1160px) {
+  .guide,
+  .page-head:has(+ .guide) {
+    max-width: 794px;
+  }
+  .guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-settings {
+    position: static;
+  }
+}
+/* Above the sheet the settings stand in two columns, which end where the sheet does. */
+@media (min-width: 801px) and (max-width: 1160px) {
+  .guide-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+    column-gap: 32px;
+  }
+  .guide-settings > fieldset:first-of-type {
+    grid-area: 2 / 1 / span 2;
+  }
+  .guide-settings > fieldset:last-of-type {
+    grid-area: 1 / 2;
+  }
+  .guide-settings > div:last-of-type {
+    grid-area: 2 / 2;
+  }
+  .guide-settings > :is(p, noscript) {
+    grid-area: 3 / 2;
+  }
+}
+@media (max-width: 800px) {
+  /* One button has room beside the name. */
+  .page-head:has(+ .guide) > h1 {
+    flex-basis: 0;
+  }
+  .guide-accounts > .search-field > .icon ~ input {
+    min-height: 44px;
+  }
+  .search-field + .guide-lines {
+    height: 340px;
+  }
+}
+
+/* ---------- 연구실 추가 ---------- */
+/* Two ways to a lab. Each is one link: what happens, its name, one line. */
+.lab-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 800px;
+}
+.lab-ways > a {
+  display: grid;
+  justify-items: start;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  color: var(--text);
+}
+.lab-ways > a:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  text-decoration: none;
+}
+/* The icons in the picture are drawn at twice their size; their lines stay as thin as the others. */
+.lab-ways .picture > use {
+  stroke-width: 0.75;
+}
+.lab-ways h2 {
+  margin: 20px 0 4px;
+}
+.lab-ways p {
+  margin: 0;
+}
+/* A field, its rule and what is missing. While it is wrong, the words under it say so. */
+.form-field {
+  min-width: 0;
+  margin: 0 0 20px;
+}
+.form-field > label {
+  margin-top: 0;
+}
+.form-field > .pick-list {
+  margin: 0;
+}
+.form-field > .hint.is-missing,
+.form-field > .hint:empty {
+  display: none;
+}
+.form-field [aria-invalid="true"] {
+  border-color: var(--crit-fg);
+}
+.form-field:has([aria-invalid="true"]) > .hint:not(.is-note) {
+  color: var(--crit-fg);
+}
+.form-field:has([aria-invalid="true"]) > .is-missing {
+  display: block;
+}
+/* A list that could not be loaded says why nothing is chosen. */
+.form-field:has(> [role="status"]:not(:empty)) > .is-missing {
+  display: none;
+}
+.hint > .link-button {
+  vertical-align: baseline;
+}
+.form-field:has([aria-invalid="true"]) > .pick-list {
+  border-color: var(--crit-fg);
+}
+
+/* The three steps on the left, what was chosen so far on the right. */
+.wizard {
+  display: grid;
+  grid-template-columns: minmax(0, 560px) minmax(232px, 280px);
+  align-items: start;
+  gap: 48px;
+  scroll-margin-top: 76px;
+}
+.fold-button > .wizard {
+  margin-top: 28px;
+}
+.wizard-steps {
+  display: flex;
+  gap: 12px;
+  margin: 4px 0 28px;
+  padding: 0;
+  list-style: none;
+}
+.wizard-steps > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--fs-note);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wizard-steps > li + li {
+  flex: 1 1 auto;
+}
+.wizard-steps > li + li::before {
+  content: "";
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  margin-right: 4px;
+  background: var(--border-strong);
+}
+.step-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-round);
+  font-size: var(--fs-label);
+  line-height: 1;
+}
+.step-mark > .icon {
+  display: none;
+  width: 12px;
+  height: 12px;
+}
+.wizard-steps > [aria-current="step"] {
+  color: var(--ink);
+}
+[aria-current="step"] > .step-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.is-done > .step-mark {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+.is-done > .step-mark > span {
+  display: none;
+}
+.is-done > .step-mark > .icon {
+  display: block;
+}
+.wizard-main > .form-actions {
+  justify-content: flex-end;
+  margin: 28px 0 0;
+}
+/* The GPUs as a table with one thing to choose: the words of the head stand in the rows only where there is no head. */
+.wizard-gpus {
+  overflow: hidden;
+}
+.wizard-gpus > :is(.pick, .pick-head) {
+  display: grid;
+  grid-template-columns: 16px 48px minmax(0, 1fr) 72px 96px;
+}
+.wizard-gpus > .pick-head > :first-child {
+  grid-column: 3;
+}
+.wizard-gpus > .pick-head {
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-label);
+  font-weight: 500;
+}
+.wizard-gpus > .pick-head > :nth-child(n + 2),
+.pick-use > span {
+  text-align: right;
+  white-space: nowrap;
+}
+.pick-use {
+  display: contents;
+  font-variant-numeric: tabular-nums;
+}
+.pick-use > span > span {
+  display: none;
+}
+@container picks (max-width: 440px) {
+  .wizard-gpus > .pick {
+    grid-template-columns: 16px 48px minmax(0, 1fr);
+  }
+  .wizard-gpus > .pick-head {
+    display: none;
+  }
+  .pick-use {
+    display: flex;
+    grid-column: 2 / -1;
+    gap: 16px;
+    color: var(--muted);
+    font-size: var(--fs-note);
+  }
+  .pick-use > span {
+    text-align: left;
+  }
+  .pick-use > span:first-child {
+    min-width: 100px;
+  }
+  .pick-use > span > span {
+    display: inline;
+  }
+}
+.wizard-summary {
+  position: sticky;
+  top: 76px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+.wizard-summary > .facts {
+  margin: 12px 0 0;
+}
+.wizard-summary > .facts > div {
+  display: block;
+  padding: 0 0 12px;
+}
+.wizard-summary dd {
+  min-height: 20px;
+  margin-left: 24px;
+}
+.wizard-summary dd > span,
+.wizard-summary .nowrap {
+  display: block;
+}
+.wizard-summary .nowrap {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A lab that waits: its name, what it will have, the folder that can still be named. */
+.lab-plan > .facts {
+  margin: 12px 0 20px;
+}
+/* A line, not a box in the box. */
+.lab-plan > .notice {
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.lab-plan .form-field {
+  margin: 0;
+}
+/* The work on a new lab: its name, what it is doing, its state. */
+.job-list.lab-work > li {
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr) 96px;
+  align-items: baseline;
+}
+.lab-work > li > :first-child {
+  font-weight: 500;
+}
+.lab-connect th:first-child {
+  width: 40%;
+}
+@media (max-width: 1000px) {
+  .wizard {
+    grid-template-columns: minmax(0, 560px);
+    gap: 32px;
+  }
+  .wizard-summary {
+    position: static;
+    padding: 24px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+  .wizard-summary > .facts > div {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    padding: 8px 0;
+  }
+  .wizard-summary dd {
+    min-height: 0;
+    margin: 0;
+  }
+}
+@media (max-width: 800px) {
+  .lab-ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The names under their numbers, the line between the numbers. */
+  .wizard-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin: 0 0 24px;
+  }
+  .wizard-steps > li {
+    position: relative;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--fs-label);
+  }
+  .wizard-steps > li + li::before {
+    position: absolute;
+    top: 10px;
+    right: calc(50% + 18px);
+    left: calc(-50% + 18px);
+    margin: 0;
+  }
+  .job-list.lab-work > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .job-list.lab-work > li > span:first-child {
+    grid-column: 1;
+  }
+  .job-list.lab-work > li > [data-message] {
+    order: 1;
+  }
+  .lab-work > li > [data-message]:empty {
+    display: none;
+  }
+  /* The image under the name, the button beside both. */
+  .lab-connect tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
+  }
+  .lab-connect td {
+    grid-column: 1;
+    text-align: left;
+  }
+  .lab-connect .cell-actions {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+
+/* ---------- 로그인 ---------- */
+/* One quiet frame, a little above the middle of the window. */
+main:has(> .sign-in, > .no-answer) {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: calc(100dvh - 52px);
+  padding-bottom: 144px;
+}
+/* The answer of the server stands beside the fields it is about, as a line and not as a box. */
+main:has(> .sign-in, > dialog[data-again]) > .notice {
+  display: none;
+}
+:is(.sign-in, [data-again]) > .notice {
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--crit-fg);
+}
+.sign-in {
+  width: min(360px, 100%);
+}
+[data-again] > .notice + .facts {
+  margin-top: 20px;
+}
+.sign-in > .note {
+  margin: 12px 0 0;
+}
+.sign-in button {
+  width: 100%;
+}
+.sign-in > .hint {
+  margin-top: 16px;
+}
+.no-answer h1 {
+  font-size: var(--fs-section);
+}
+.no-answer > .button {
+  margin-top: 12px;
+}
+@media (max-width: 800px) {
+  /* Beside the name of the console there is room for the pictures of the light switch only. */
+  .unauth .head-tools > .switch > * {
+    width: 44px;
+    padding: 0;
+  }
+  .unauth .head-tools > .switch > * > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

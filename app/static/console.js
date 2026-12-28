@@ -1,9 +1,10 @@
 let messages = {},
   translationPattern = null;
-const tr = (text) =>
-  typeof text === "string" && translationPattern
-    ? text.replace(translationPattern, (m) => messages[m])
-    : text;
+/* A text in the language of the reader: all of it as one, or the Korean words in it (see pieces() in i18n.py). */
+const tr = (text) => {
+  if (typeof text !== "string" || !translationPattern) return text;
+  return Object.hasOwn(messages, text) ? messages[text] : text.replace(translationPattern, (m) => messages[m]);
+};
 
 /* A sign-in lasts 30 minutes. Once it is over every answer is 401, so the numbers on the page
    stop: cover the page, say from when the numbers are and lead back to this page. */
@@ -57,7 +58,7 @@ window.orviaTrReady = document.body.classList.contains("unauth")
       .then((d) => {
         messages = d || {};
         const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const keys = Object.keys(messages);
+        const keys = Object.keys(messages).filter((key) => /[가-힣]/.test(key));
         if (!keys.length) return messages;
         translationPattern = new RegExp(
           keys
@@ -124,6 +125,51 @@ window.orviaSyncLangLinks = () => {
   });
 };
 
+/* A menu closes when something else is pressed or something in it is chosen, or with Escape. The keyboard goes back to its button. */
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll(".menu[open]")) if (!menu.contains(event.target)) menu.open = false;
+});
+document.querySelectorAll(".menu button.menu-item").forEach((item) =>
+  item.addEventListener("click", () => {
+    const menu = item.closest(".menu");
+    menu.querySelector("summary").focus();
+    menu.open = false;
+  }),
+);
+document.addEventListener("keydown", (event) => {
+  const menu = event.key === "Escape" && document.querySelector(".menu[open]");
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector("summary").focus();
+});
+
+/* data-open shows the window with that id, data-close closes the one it stands in. A press beside a window closes it too. */
+document.addEventListener("click", (event) => {
+  const opener = event.target.closest?.("[data-open]");
+  if (opener) return document.getElementById(opener.dataset.open)?.showModal();
+  if (event.target.closest?.("[data-close]")) return event.target.closest("dialog")?.close();
+  if (event.target instanceof HTMLDialogElement && event.target.id !== "session-ended") {
+    const box = event.target.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.target.close();
+  }
+});
+
+/* data-copy puts its text on the clipboard. */
+document.addEventListener("click", (event) => {
+  const source = event.target.closest?.("[data-copy]");
+  if (source) window.orviaCopy(source.dataset.copy, "복사했습니다.");
+});
+
+/* A list follows its choices at once: form data-auto. Two dates are waited for until both are there. */
+document.querySelectorAll("form[data-auto]").forEach((form) =>
+  form.addEventListener("change", (event) => {
+    if (!event.target.matches("select, input[type=date], input[type=checkbox]")) return;
+    const dated = form.elements.days?.value === "custom";
+    if (dated && !(form.elements.start?.value && form.elements.end?.value)) return;
+    form.requestSubmit();
+  }),
+);
+
 /* A line that leads somewhere can be pressed anywhere, not only on its name. Marking text presses nothing. */
 document.addEventListener("click", (event) => {
   const row = event.target.closest?.("tr.row-link");
@@ -152,19 +198,6 @@ document.querySelector('.record-filter[method="get"]')?.addEventListener("formda
   }, 5000);
 })();
 
-const helpBanner = document.getElementById("help-banner");
-const helpToggle = document.querySelector("[data-help-toggle]");
-if (helpBanner && helpToggle) {
-  const setHelp = (open) => {
-    helpBanner.hidden = !open;
-    helpToggle.setAttribute("aria-expanded", String(open));
-  };
-  helpToggle.addEventListener("click", () => setHelp(helpBanner.hidden));
-  document
-    .querySelector("[data-help-close]")
-    ?.addEventListener("click", () => setHelp(false));
-}
-
 document.querySelectorAll("[data-pair]").forEach((slider) => {
   const number = document.getElementById(slider.dataset.pair);
   if (!number) return;
@@ -172,91 +205,117 @@ document.querySelectorAll("[data-pair]").forEach((slider) => {
   number.addEventListener("input", () => (slider.value = number.value));
 });
 
-const provider = document.querySelector("#image-provider");
-if (provider) {
-  const tags = document.querySelector("#image-tag"),
-    status = document.querySelector("#catalog-status"),
-    presetBtns = [...document.querySelectorAll("[data-image-preset]")],
-    selectedSummary = document.querySelector("[data-selected-image-summary]");
-  let requestId = 0;
-  const syncPresetCards = () => {
-    presetBtns.forEach((btn) => {
-      const on = btn.dataset.imagePreset === provider.value;
-      btn.setAttribute("aria-pressed", String(on));
-    });
+/* The software of a lab's containers: the versions belong to the chosen base image, and the bar says what comes in place of what. */
+(() => {
+  const form = document.querySelector(".environment-form");
+  if (!form) return;
+  const { image_provider: base, image_tag: tag } = form.elements,
+    hint = document.getElementById("image-list"),
+    again = document.getElementById("image-again"),
+    line = form.querySelector(".apply-bar > p"),
+    [undo, apply] = form.querySelectorAll(".apply-bar > button"),
+    now = form.dataset.image,
+    lists = {};
+  const load = async (from) => {
+    const res = await fetch("/api/images/" + from),
+      found = res.ok ? await res.json() : { tags: [] };
+    if (!found.tags.length) throw new Error();
+    return found;
   };
-  const syncSelectedSummary = () => {
-    if (!selectedSummary) return;
-    const provLabel = provider.value === "pytorch" ? "NVIDIA PyTorch" : "NVIDIA CUDA";
-    selectedSummary.textContent = tags.value
-      ? provLabel + " · " + tags.value
-      : provLabel;
+  // "pytorch:26.08-py3 → pytorch:26.09-py3". Each name stays whole when the line is too short for both.
+  const name = (image, kind = "span", end = "") => {
+    const node = document.createElement(kind),
+      code = document.createElement("code");
+    node.className = "nowrap";
+    node.translate = false;
+    code.textContent = image.startsWith("sha256:") ? image.slice(7, 19) : image.split("/").pop();
+    node.append(code, end);
+    return node;
   };
-  const refresh = async () => {
-    syncPresetCards();
-    const id = ++requestId;
-    tags.replaceChildren();
-    tags.disabled = true;
-    status.textContent = tr("공식 목록 조회 중");
-    try {
-      const response = await fetch("/api/images/" + provider.value);
-      if (!response.ok) throw Error();
-      const d = await response.json();
-      if (id !== requestId) return;
-      for (const item of d.tags) {
-        const option = document.createElement("option");
-        option.value = item.tag;
-        option.textContent = item.tag;
-        tags.append(option);
-      }
-      tags.disabled = !d.tags.length;
-      status.textContent = d.error
-        ? tr(d.error)
-        : tr(d.stale ? "캐시된 목록" : "공식 목록") + " · " + d.tags.length;
-      syncSelectedSummary();
-    } catch (_) {
-      status.textContent = tr("공식 목록 조회 실패");
-    }
-  };
-  presetBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (provider.value !== btn.dataset.imagePreset) {
-        provider.value = btn.dataset.imagePreset;
-        refresh();
-      } else {
-        syncPresetCards();
-      }
-    });
-  });
-  tags.addEventListener("change", syncSelectedSummary);
-  provider.addEventListener("change", refresh);
-  refresh();
-}
 
+  function say() {
+    const chosen = tag.value && base.value + ":" + tag.value,
+      changed = [...form.querySelectorAll("input[type=radio]")].some((one) => one.checked !== one.defaultChecked),
+      resting = apply.disabled;
+    apply.disabled = !chosen;
+    undo.disabled = !chosen && !changed;
+    if (chosen) line.replaceChildren(...(now ? [name(now, "span", " →"), " "] : []), name(chosen, "strong"));
+    else line.replaceChildren(now && !changed ? name(now) : tr("버전을 선택하세요."));
+    // From here on the bar covers the lower edge of the window. The version must not lie behind it.
+    if (chosen && resting) tag.scrollIntoView({ block: "nearest" });
+  }
+  // The list of a base image is asked for once while the page is open, and again after it failed.
+  async function show() {
+    const from = base.value;
+    tag.disabled = true;
+    tag.replaceChildren(new Option(tr("버전 선택"), ""));
+    hint.textContent = tr("목록을 불러오는 중입니다.");
+    again.hidden = true;
+    say();
+    const found = await (lists[from] ||= load(from)).catch(() => (lists[from] = null));
+    if (from !== base.value) return;
+    again.hidden = Boolean(found);
+    hint.textContent = found ? tr("목록 기준 시각") + " " + window.OrviaUnits.when(found.time * 1000) : tr("공식 이미지 목록을 가져오지 못했습니다.");
+    if (!found) return;
+    // A CUDA image can be used when it stands on Ubuntu.
+    for (const { tag: version } of found.tags.filter((one) => from !== "cuda" || one.tag.includes("ubuntu")))
+      tag.add(new Option(now.endsWith(from + ":" + version) ? version + " (" + tr("사용 중") + ")" : version, version));
+    tag.disabled = false;
+  }
+  form.addEventListener("change", (event) => (event.target.name === "image_provider" ? show() : say()));
+  again.addEventListener("click", async () => {
+    await show();
+    (tag.disabled ? again : tag).focus();
+  });
+  undo.addEventListener("click", () => {
+    const other = base.value;
+    form.reset();
+    if (base.value === other) say();
+    else show();
+    // The button is off again: the keyboard goes on from the first choice.
+    form.querySelector("input[type=radio]:checked").focus({ preventScroll: true });
+  });
+  window.orviaTrReady.then(show);
+})();
+
+/* A new name for a container: its window opens with the present one, and goes on once it is another one. */
+document.querySelectorAll('form[data-current] [name="container_name"]').forEach((name) => {
+  const next = name.form.querySelector(".primary"),
+    check = () => (next.disabled = name.value === name.defaultValue);
+  name.addEventListener("input", check);
+  name.addEventListener("focus", () => name.select());
+  name.closest("dialog").addEventListener("close", () => {
+    name.form.reset();
+    check();
+  });
+});
+
+/* The list of past and running work that _parts.html writes as job_list, kept up to date. */
 const jobs = document.querySelector("#backup-jobs");
 if (jobs) {
   let timer;
+  const line = (job) => {
+    const item = document.createElement("li"),
+      time = document.createElement("time"),
+      text = document.createElement("span");
+    if (job.time) time.textContent = window.OrviaUnits.when(Date.parse(job.time.replace(" ", "T"))).replace(/, (?=\d\d:)/, " ");
+    text.textContent = tr(job.message);
+    if (job.path) {
+      const code = document.createElement("code");
+      code.textContent = job.path;
+      text.append(" ", code);
+    }
+    item.append(time, text, window.OrviaParts.jobState(job.state));
+    return item;
+  };
   async function refreshJobs() {
     if (document.hidden) return;
     try {
       const res = await fetch("/api/catalog");
       if (res.ok) {
         const d = await res.json();
-        const found = d.jobs.filter((j) => j.lab === jobs.dataset.lab && (!jobs.dataset.kind || j.kind === jobs.dataset.kind));
-        if (found.length)
-          jobs.replaceChildren(
-            ...found.map((j) => {
-              const p = document.createElement("p");
-              p.textContent = j.time + " · " + tr(j.state) + " · " + tr(j.message);
-              if (j.state === "failed") p.className = "is-bad";
-              if (j.path) {
-                const code = document.createElement("code");
-                code.textContent = j.path;
-                p.append(" ", code);
-              }
-              return p;
-            }),
-          );
+        const found = d.jobs.filter((j) => j.lab === jobs.dataset.lab && (!jobs.dataset.kind || (j.kind || "backup") === jobs.dataset.kind));
+        if (found.length) jobs.replaceChildren(...found.slice(0, Number(jobs.dataset.limit) || undefined).map(line));
       }
     } finally {
       timer = setTimeout(refreshJobs, 5000);
@@ -269,59 +328,11 @@ if (jobs) {
   timer = setTimeout(refreshJobs, 5000);
 }
 
-(() => {
-  const pop = document.getElementById("orvia-glossary-pop");
-  const titleEl = document.getElementById("orvia-glossary-title");
-  const bodyEl = document.getElementById("orvia-glossary-body");
-  if (!pop || !titleEl || !bodyEl) return;
-  const GLOSSARY = {
-    gpu_load: {
-      title: "사용률과 GPU 메모리",
-      body: "사용률은 GPU가 지금 얼마나 바쁘게 계산하는지를 뜻합니다. GPU 메모리는 모델과 학습 데이터를 올려 두는 공간이며, 가득 차면 새 작업이 메모리 부족으로 멈출 수 있습니다.",
-    },
-    shared_container: {
-      title: "공용 컨테이너와 개인 폴더",
-      body: "같은 연구실 구성원이 실행 환경과 SSH 포트를 함께 씁니다. 개인 폴더(/home/<ID>)는 계정마다 따로 있어 다른 구성원이 볼 수 없습니다.",
-    },
-  };
-  let activeBtn = null;
-  const closePop = () => {
-    pop.hidden = true;
-    activeBtn?.setAttribute("aria-expanded", "false");
-    activeBtn = null;
-  };
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest?.("[data-glossary-key]");
-    if (btn) {
-      e.stopPropagation();
-      const entry = GLOSSARY[btn.dataset.glossaryKey];
-      if (!entry) return;
-      if (activeBtn === btn && !pop.hidden) {
-        closePop();
-        return;
-      }
-      if (activeBtn) activeBtn.setAttribute("aria-expanded", "false");
-      activeBtn = btn;
-      btn.setAttribute("aria-expanded", "true");
-      titleEl.textContent = tr(entry.title);
-      bodyEl.textContent = tr(entry.body);
-      pop.hidden = false;
-      const r = btn.getBoundingClientRect();
-      const pw = pop.offsetWidth || 300;
-      const ph = pop.offsetHeight || 110;
-      const left = Math.min(window.innerWidth - pw - 12, Math.max(12, r.left - pw / 2 + r.width / 2));
-      const top = r.bottom + ph + 16 < window.innerHeight ? r.bottom + 8 : Math.max(12, r.top - ph - 8);
-      pop.style.left = left + "px";
-      pop.style.top = top + "px";
-      return;
-    }
-    if (!pop.hidden && !pop.contains(e.target)) closePop();
-  });
-  pop.querySelector("[data-glossary-close]")?.addEventListener("click", closePop);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !pop.hidden) closePop();
-  });
-})();
+/* On a phone a row of tabs can be longer than the window. It begins with the open one in sight. */
+for (const tabs of document.querySelectorAll(".tabs")) {
+  const open = tabs.querySelector(".active");
+  if (open) tabs.scrollLeft += open.getBoundingClientRect().left - tabs.getBoundingClientRect().left - (tabs.clientWidth - open.offsetWidth) / 2;
+}
 
 (() => {
   const buttons = [...document.querySelectorAll("[data-set-theme]")];

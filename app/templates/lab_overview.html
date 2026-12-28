@@ -1,0 +1,88 @@
+{# How the lab is doing, how its parts hang together, what was done last. lab-usage.js writes CPU and memory and keeps all four amounts up to date. #}
+{% import '_units.html' as units %}
+{% import '_gpu.html' as gpus %}
+{% import '_parts.html' as parts %}
+{% set base = '/labs/' ~ lab.id %}
+{% set boxes = current.users|unique(attribute='container')|list %}
+{% set own_gpus = lab_idxs|select('number')|list %}
+{# The most the lab can use: its limits when every container has one, otherwise the whole server. #}
+{% set cpu_limits = boxes|map(attribute='cpu')|select('number')|list %}
+{% set ram_limits = boxes|map(attribute='ram')|select('number')|list %}
+{% set cpu_limit = [cpu_limits|sum, data.cpu_count or 0]|select|min if cpu_limits and cpu_limits|length == boxes|length else 0 %}
+{% set ram_limit = [ram_limits|sum, data.memory_total_gib or 0]|select|min if ram_limits and ram_limits|length == boxes|length else 0 %}
+<section class="section" aria-labelledby="lab-use-title" data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if shared else 'no' }}"{% if cpu_limit %} data-limit-cpu="{{cpu_limit}}"{% endif %}{% if ram_limit %} data-limit-memory="{{ram_limit}}"{% endif %}>
+  <div class="section-head"><h2 id="lab-use-title">자원 사용량 <small data-usage-time>재는 중</small></h2><a href="/records?lab={{lab.id|urlencode}}">지난 사용량</a></div>
+  <div class="strip lab-use">
+    <section>
+      <h3>{{parts.icon('gpu')}}<a href="{{base}}/gpu">GPU</a>{{parts.icon('next')}}</h3>
+      {% if own_gpus %}
+      <p class="amount"><strong{% if not ns.count %} class="is-none"{% endif %} data-usage-now="gpu">{{ units.percent(util) if ns.count else '재지 못함' }}</strong><span>GPU {{own_gpus|join(', ')}}</span></p>
+      {{units.bar(util, 'GPU 사용률', ' data-usage-bar="gpu"', full=false)}}
+      {% else %}<p class="amount"><strong class="is-none">배정 없음</strong></p>{% endif %}
+    </section>
+    {% for key, name, picture, limit, server, amount in [('cpu', 'CPU', 'cpu', cpu_limit, data.cpu_count, units.cores), ('memory', '메모리', 'memory', ram_limit, data.memory_total_gib, units.memory)] %}
+    <section>
+      <h3>{{parts.icon(picture)}}<a href="{{base}}/limits">{{name}}</a>{{parts.icon('next')}}</h3>
+      <p class="amount"><strong class="is-none" data-usage-now="{{key}}">재는 중</strong>{% if limit or server is number %}<span title="{{ '한도' if limit else '서버 전체' }}">/ {{amount(limit or server)}}</span>{% endif %}</p>
+      {{units.bar(0, '연구실 CPU' if key == 'cpu' else '연구실 메모리', ' data-usage-bar="' ~ key ~ '"')}}
+    </section>
+    {% endfor %}
+    <section>
+      <h3>{{parts.icon('disk')}}<a href="{{base}}/storage">디스크</a>{{parts.icon('next')}}</h3>
+      {% set used, size = units.disk_pair(lab.used_gb, lab.storage_gb).split(' / ') %}
+      <p class="amount"><strong{% if lab.used_gb is not number %} class="is-none"{% endif %} data-usage-now="disk">{{used}}</strong><span>/ {{size}}</span></p>
+      {{units.bar(disk_pct, '디스크 사용량', ' data-usage-bar="disk"')}}
+    </section>
+  </div>
+</section>
+
+{% set images = current.users|map(attribute='image')|select|unique|list %}
+{% set rights = current.users|map(attribute='permissions')|select('mapping')|list %}
+{% set admins = rights|selectattr('container_sudo')|list|length %}
+<section class="section" aria-labelledby="lab-setup-title">
+  <div class="section-head"><h2 id="lab-setup-title">구성</h2><button type="button" data-open="rename-lab"{% if not lab.writable %} disabled{% endif %}>{{parts.icon('edit')}}이름 바꾸기</button></div>
+  {# Every step has what it is like under it. #}
+  <ol class="path lab-path">
+    <li>
+      {{parts.icon('people', 'is-large')}}<span data-word="#accounts">계정</span><strong>{{lab.users|length}}</strong>
+      {% if rights %}<dl><dt>권한</dt><dd>{% if rights|rejectattr('status', 'equalto', 'configured')|list %}<span class="state is-warn">확인 필요</span>{% elif not admins %}일반 사용자{% elif admins == rights|length %}컨테이너 관리자{% else %}<span class="nowrap"><span>일반 사용자</span> {{rights|length - admins}},</span> <span class="nowrap"><span>컨테이너 관리자</span> {{admins}}</span>{% endif %}</dd></dl>{% endif %}
+    </li>
+    <li>
+      {% if shared %}{{parts.icon('terminal', 'is-large')}}<span>SSH 포트</span><strong>{{ lab.users[0].port if lab.users else '없음' }}</strong>
+      {% else %}{% set ports = lab.users|map(attribute='port')|unique|sort %}{{parts.icon('terminal', 'is-large')}}<span>계정별 SSH 포트</span><strong>{{ (ports|join(', ') if ports|length < 4 else ports|first ~ '~' ~ ports|last) if ports else '없음' }}</strong>{% endif %}
+      <dl><dt>개인 폴더</dt><dd><code translate="no">/home/&lt;ID&gt;</code></dd></dl>
+    </li>
+    <li>
+      {{parts.icon('container', 'is-large')}}{% if shared %}<span>컨테이너</span><strong>{% if boxes %}<a href="/containers/{{lab.id}}" translate="no">{{boxes[0].container}}</a>{% else %}없음{% endif %}</strong>
+      {% else %}<span><a href="/containers/{{lab.id}}">계정별 컨테이너</a></span><strong>{{boxes|length}}</strong>{% endif %}
+      {% if images %}<dl><dt>이미지</dt><dd>{% if images|length == 1 %}{{parts.image_name(images[0])}}{% else %}계정마다 다름{% endif %}</dd></dl>{% endif %}
+    </li>
+    <li class="is-pair">
+      {{parts.icon('gpu', 'is-large')}}<span>GPU</span><strong>{{ own_gpus|join(', ') or '배정 없음' }}</strong>
+      {{parts.icon('disk', 'is-large')}}<span>디스크</span><strong>{{units.disk(lab.storage_gb)}}</strong>
+      <dl><dt>저장 경로</dt><dd><code translate="no">{{lab.storage_path}}</code></dd></dl>
+    </li>
+  </ol>
+</section>
+
+{# Work written down without a time cannot be placed in the list. It is always the oldest of its lab. #}
+{% set done = catalog.jobs|selectattr('lab', 'equalto', lab.id)|selectattr('time')|list %}
+<section class="section" aria-labelledby="lab-work-title">
+  <div class="section-head"><h2 id="lab-work-title">최근 작업</h2><a href="/records/work?lab={{lab.id|urlencode}}">전체 보기</a></div>
+  {% if done %}{{parts.job_list(done, lab.id, limit=[done|length, 5]|min)}}{% else %}<p class="note">작업 기록이 없습니다.</p>{% endif %}
+</section>
+
+<dialog id="rename-lab" aria-labelledby="rename-lab-title">
+  <div class="panel-head"><h2 id="rename-lab-title">이름 바꾸기</h2><button type="button" class="icon-button" data-close aria-label="닫기" title="닫기">{{parts.icon('close')}}</button></div>
+  <form method="post" action="/hot-action" data-changed>
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <input type="hidden" name="action" value="metadata">
+    <input type="hidden" name="lab" value="{{lab.id}}">
+    <input type="hidden" name="confirm" value="{{lab.id}}">
+    <label for="lab-title">연구실 이름</label>
+    <input id="lab-title" name="title" value="{{lab.title}}" maxlength="100" required autocomplete="off" autofocus>
+    <div class="form-actions"><button type="button" data-close>취소</button><button class="primary"{% if not lab.writable %} disabled{% endif %}>저장</button></div>
+  </form>
+</dialog>
+<script src="/static/lab-usage.js" defer></script>
+<script src="/static/accounts.js" defer></script>

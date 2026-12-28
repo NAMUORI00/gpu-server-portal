@@ -1,120 +1,108 @@
-/* CPU and memory limits: the switch, the slider and the number move together, and the page says
-   before anything is sent whether the change would stop running work. */
+/* CPU and memory limits: the switch, the slider and the number of a row belong together. The bar says what will change
+   and what that costs, before anything is sent. */
 (() => {
-  const root = document.querySelector(".user-limit-comparison"),
-    select = document.querySelector("[data-resource-user]");
-  if (!root || !select) return;
-  const $ = (s) => document.querySelector(s),
-    t = (s) => (typeof tr === "function" ? tr(s) : s),
-    form = select.form,
-    scope = $("[data-limit-scope]"),
-    userField = $("[data-limit-user-field]"),
-    shared = select.dataset.sharedLayout === "yes",
-    U = window.OrviaUnits,
-    P = window.OrviaParts;
-  const kinds = {
-    cpu: { input: $("#cpu-value"), slider: $('[data-pair="cpu-value"]'), total: Number(root.dataset.cpuTotal), low: 1, start: 16, text: U.cores },
-    ram: { input: $("#ram-value"), slider: $('[data-pair="ram-value"]'), total: Number(root.dataset.ramTotal), low: 4, start: 64, text: U.memory },
-  };
-  for (const kind of Object.values(kinds)) kind.last = Number(kind.input.value) || Math.min(kind.start, kind.total || kind.start);
-  const amount = (kind, value) => (value === 0 ? t("제한 없음") : kind.text(value));
-  const all = (s, use) => document.querySelectorAll(s).forEach(use);
-
-  function set(kind, value) {
-    kind.input.value = String(value);
-    kind.input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
-  function render() {
-    const everyone = scope?.value === "all";
-    if (userField) userField.hidden = everyone || shared;
-    for (const [name, kind] of Object.entries(kinds)) {
-      const value = Number(kind.input.value),
-        open = kind.input.value !== "" && value === 0;
-      if (value > 0) {
-        kind.last = value;
-        kind.slider.value = String(value);
-      }
-      all('[data-limit-cap-wrap="' + name + '"]', (n) => (n.hidden = open));
-      all('[data-limit-unlim-note="' + name + '"]', (n) => (n.hidden = !open));
-      all('[data-limit-switch="' + name + '"]', (n) => n.setAttribute("aria-checked", String(!open)));
-      all("[data-" + name + "-preset]", (n) => n.setAttribute("aria-pressed", String(Number(n.getAttribute("data-" + name + "-preset")) === value)));
-    }
-
-    const valid = Object.values(kinds).every((k) => k.input.value !== "" && k.input.validity.valid);
-    let changed = false,
-      opening = false,
-      shrinking = false;
-    root.querySelectorAll("[data-limit-user]").forEach((card) => {
-      const chosen = everyone || card.dataset.limitUser === select.value;
-      card.querySelector("[data-select-limit-user]")?.setAttribute("aria-pressed", String(chosen));
-      const note = card.querySelector(".limit-edit-state");
-      if (note) note.textContent = t(chosen ? "바꾸는 중" : "그대로");
-      for (const [name, kind] of Object.entries(kinds)) {
-        const before = Number(card.dataset[name]),
-          after = chosen ? Number(kind.input.value) : before;
-        for (const [side, value] of [["before", before], ["after", after]]) {
-          const ok = side === "before" || !chosen || valid,
-            bar = card.querySelector('[data-limit-bar="' + name + "-" + side + '"]');
-          card.querySelector('[data-limit-value="' + name + "-" + side + '"]').textContent = ok ? amount(kind, value) : t("입력값 확인 필요");
-          bar.hidden = !ok || value === 0;
-          P.setBar(bar, (100 * value) / kind.total, false);
-        }
-        if (chosen && valid && after !== before) {
-          changed = true;
-          if (before > 0 && after === 0) opening = true;
-          else if (name === "ram" && (before === 0 || after < before)) shrinking = true;
-        }
-      }
+  const form = document.querySelector("[data-limits]");
+  if (!form) return;
+  const P = window.OrviaParts,
+    limits = JSON.parse(form.dataset.limits),
+    target = form.querySelector("[data-limit-target]"),
+    names = document.querySelectorAll("[data-limit-user]"),
+    rows = ["cpu", "ram"].map((kind) => {
+      const row = form.querySelector('[data-limit="' + kind + '"]');
+      return {
+        kind,
+        name: kind === "cpu" ? "CPU" : "메모리",
+        // Somebody set this number, so it is written in full and not rounded like a measured one.
+        amount: (n) => n.toLocaleString("en-US") + " " + (kind === "cpu" ? tr("코어") : "GB"),
+        toggle: row.querySelector(".toggle"),
+        off: row.querySelector("[data-limit-off]"),
+        slider: row.querySelector("input[type=range]"),
+        number: row.querySelector("input[type=number]"),
+        field: form.elements[kind],
+      };
     });
-    root.querySelector("[data-limit-bar-note]").hidden = !root.querySelector("[data-limit-bar]:not([hidden])");
-    form.dataset.limitTransition = opening ? "release" : shrinking ? "shrink" : "live";
+  const on = (row) => row.toggle.getAttribute("aria-checked") === "true";
+  // Whom the change is for: one account, or all of them.
+  const chosen = () => limits.filter((l) => !target || !target.value || l.user === target.value);
 
-    const [kind, title, text] = !valid
-      ? ["is-bad", "입력값 확인 필요", "정해진 범위 안의 숫자를 넣어 주세요."]
-      : !changed
-        ? ["", "지금 한도와 같습니다", "값을 바꾸면 작업이 끊기는지 여기에 나옵니다."]
-        : opening
-          ? ["is-bad", "작업이 끊깁니다", "한도를 없애려면 컨테이너를 새로 만들어야 합니다. 접속과 작업이 끊기고, 저장한 파일은 남습니다."]
-          : shrinking
-            ? ["is-warn", "작업이 끊깁니다", "메모리를 줄이려면 다시 시작해야 합니다. 접속과 작업이 끊기고, 저장한 파일은 남습니다."]
-            : ["is-ok", "작업이 끊기지 않습니다", "접속과 작업을 그대로 둔 채 바로 바꿉니다."];
-    const who = shared || everyone ? t("연구실 전체") : select.value;
-    root.querySelector("[data-limit-impact]").textContent = who + ": " + t(title);
-    $("#resource-preview").className = "impact " + kind;
-    $("#resource-preview-title").textContent = t(title);
-    $("#resource-preview-desc").textContent = t(text);
-    $("#resource-preview-target").textContent = [
-      who,
-      "CPU " + amount(kinds.cpu, Number(kinds.cpu.input.value)),
-      t("메모리") + " " + amount(kinds.ram, Number(kinds.ram.input.value)),
-    ].join(" · ");
+  // The field that is sent holds 0 while there is no limit. The number beside the slider keeps what was there before.
+  function put(row, value) {
+    row.toggle.setAttribute("aria-checked", String(value > 0));
+    if (value > 0) row.slider.value = row.number.value = value;
+  }
+  function draw(row) {
+    const limited = on(row);
+    row.off.hidden = limited;
+    row.slider.hidden = row.number.parentElement.hidden = !limited;
+    row.slider.disabled = row.number.disabled = !limited;
+    row.field.value = limited ? row.number.value : 0;
+  }
+  function load(limit) {
+    for (const row of rows) {
+      put(row, limit[row.kind]);
+      draw(row);
+    }
   }
 
-  for (const [name, kind] of Object.entries(kinds)) {
-    all('[data-limit-switch="' + name + '"]', (button) =>
-      button.addEventListener("click", () =>
-        set(kind, button.getAttribute("aria-checked") === "true" ? 0 : Math.min(Number(kind.input.max) || kind.total, Math.max(kind.low, kind.last))),
-      ),
-    );
-    all("[data-" + name + "-preset]", (button) => button.addEventListener("click", () => set(kind, button.getAttribute("data-" + name + "-preset"))));
-  }
-  select.addEventListener("change", () => {
-    const option = select.selectedOptions[0];
-    kinds.cpu.input.value = option?.dataset.cpu || "0";
-    kinds.ram.input.value = option?.dataset.ram || "0";
-    render();
-  });
-  root.querySelectorAll("[data-select-limit-user]").forEach((button) => {
-    button.onclick = () => {
-      if (scope) scope.value = "one";
-      select.value = button.dataset.selectLimitUser;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+  function read() {
+    const whom = chosen(),
+      changes = [];
+    let release = false,
+      shrink = false;
+    form.elements.scope.value = target && !target.value ? "all" : "one";
+    if (target?.value) form.elements.user.value = target.value;
+    names.forEach((name) => {
+      const mine = whom.some((l) => l.user === name.dataset.limitUser);
+      name.closest("tr").classList.toggle("is-selected", mine);
+      name.setAttribute("aria-pressed", String(mine));
+    });
+    for (const row of rows) {
+      draw(row);
+      if (on(row) && !row.number.validity.valid) return { wrong: row.number };
+      const then = Number(row.field.value),
+        now = whom.map((l) => l[row.kind]),
+        say = (value) => (value === 0 ? tr("제한 없음") : row.amount(value));
+      for (const before of now) {
+        if (before === then) continue;
+        if (before > 0 && then === 0) release = true;
+        else if (row.kind === "ram" && (before === 0 || then < before)) shrink = true;
+      }
+      if (now.some((before) => before !== then))
+        changes.push({ name: tr(row.name), from: now.every((before) => before === now[0]) ? say(now[0]) : tr("계정마다 다름"), to: say(then) });
+    }
+    form.dataset.limitTransition = release ? "release" : shrink ? "shrink" : "live";
+    return {
+      changes,
+      mark: release ? P.state("is-warn", "다시 만들기 필요") : shrink ? P.state("is-warn", "다시 시작 필요") : P.state("is-ok", "바로 적용"),
     };
+  }
+
+  const render = window.OrviaChange(form, {
+    read,
+    restore() {
+      const whom = chosen(),
+        alike = rows.every((row) => whom.every((l) => l[row.kind] === whom[0][row.kind]));
+      // All accounts with limits that differ have no single state to go back to. The first account has one.
+      if (!alike) target.value = limits[0].user;
+      load(chosen()[0]);
+    },
   });
-  root.querySelector("[data-reset-user-limits]").onclick = () => select.dispatchEvent(new Event("change", { bubbles: true }));
-  form.addEventListener("input", render);
-  form.addEventListener("change", render);
-  (window.orviaTrReady || Promise.resolve()).finally(render);
-  render();
+  for (const row of rows)
+    row.toggle.addEventListener("click", () => {
+      // Switched on again, a limit begins with the number that stood there, unless that cannot be used.
+      if (!on(row) && !row.number.validity.valid) row.slider.value = row.number.value = row.number.defaultValue;
+      row.toggle.setAttribute("aria-checked", String(!on(row)));
+      render({ target: row.toggle });
+    });
+  // One account brings its own limits along. All accounts begin with what stands there already.
+  target?.addEventListener("change", () => target.value && load(chosen()[0]));
+  names.forEach((name) =>
+    name.addEventListener("click", () => {
+      target.value = name.dataset.limitUser;
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+      // The form may be further down than the window reaches.
+      target.focus({ preventScroll: true });
+      form.scrollIntoView({ block: "nearest" });
+    }),
+  );
 })();

@@ -118,13 +118,39 @@ window.OrviaParts = (() => {
     if (label) node.setAttribute("aria-label", say(label));
     return node;
   };
-  // kind: is-ok, is-warn, is-bad, is-idle or is-free
+  // A picture of templates/_icons.html. It stands beside words; alone in a button, the button carries the name.
+  const icon = (name, more = "") => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"),
+      use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    svg.setAttribute("class", ("icon " + more).trim());
+    svg.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", "#i-" + name);
+    svg.append(use);
+    return svg;
+  };
+  // The name of a lab. What stands in brackets moves to the next line as one.
+  const labName = (title) => {
+    const node = document.createElement("span"),
+      at = title.endsWith(")") ? title.indexOf(" (") : -1;
+    node.translate = false;
+    if (at < 1) node.textContent = title;
+    else {
+      const part = document.createElement("span");
+      part.className = "part";
+      part.textContent = title.slice(at + 1);
+      node.append(title.slice(0, at) + " ", part);
+    }
+    return node;
+  };
+  // kind: is-ok, is-busy, is-done, is-warn, is-bad, is-free, or nothing for something at rest
   const state = (kind, text) => {
     const node = document.createElement("span");
     node.className = "state " + kind;
     node.textContent = say(text);
     return node;
   };
+  const JOBS = { running: ["is-busy", "진행 중"], complete: ["is-done", "완료"], queued: ["", "대기 중"], failed: ["is-bad", "실패"], interrupted: ["is-bad", "중단됨"] };
+  const jobState = (name) => state(...(JOBS[name] || ["", name]));
   const room = (pct) => {
     const node = document.createElement("span");
     if (!Number.isFinite(pct)) return node;
@@ -147,5 +173,5 @@ window.OrviaParts = (() => {
       return Boolean(target);
     };
   };
-  return { bar, setBar, state, room, place };
+  return { bar, setBar, icon, labName, state, jobState, room, place };
 })();

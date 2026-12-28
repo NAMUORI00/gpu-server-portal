@@ -1,85 +1,73 @@
 {% extends 'base.html' %}
-{% import '_units.html' as units %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>현황</span>{% endblock %}
-{% block topbar_tools %}<button type="button" class="btn-sm" data-help-toggle aria-expanded="false" aria-controls="help-banner">화면 도움말</button>{% endblock %}
-{% block help_banner %}
-<div id="help-banner" class="help-banner" hidden>
-  <ol>
-    <li>맨 위에서 지금 확인할 일이 있는지 먼저 봅니다.</li>
-    <li>선 그래프를 가리키면 그때의 값이 나오고, 다른 그래프에도 같은 때가 세로선으로 표시됩니다.</li>
-    <li>비어 있는 GPU를 누르고 연구실을 누르면 그 연구실에 배정할 수 있습니다.</li>
-    <li>연구실을 누르면 계정, 자원, 백업을 다루는 창이 옆에 열립니다.</li>
-  </ol>
-  <button type="button" class="btn-sm" data-help-close>닫기</button>
-</div>
-{% endblock %}
+{% import '_parts.html' as parts %}
+{% block title %}현황 | {% endblock %}
 {% block content %}
-<section class="page-head">
-  <div>
-    <h1>현황</h1>
-    <p class="meta-line"><span>{{ data.gpus[0].name if data.gpus else 'GPU 서버' }}</span><span>GPU {{data.gpus|length}}</span><span>CPU {{data.cpu_count}} <span>스레드</span></span><span><span>메모리</span> {{units.memory(data.memory_total_gib)}}</span></p>
+{# twin.js fills in every value, live.js draws the lines. The words stand here so that they are translated with the page. #}
+<section class="page-head overview-head">
+  <h1>현황</h1>
+  <div class="page-actions">
+    <div class="switch" role="group" aria-label="그래프 기간"><button type="button" data-live-span="10" aria-pressed="false">10분</button><button type="button" data-live-span="60" aria-pressed="true">1시간</button><button type="button" data-live-span="360" aria-pressed="false">6시간</button></div>
   </div>
-  <div class="page-actions"><a class="button primary" href="/labs/add">연구실 추가</a></div>
+  <p class="meta-line"><span class="state" id="server-state" role="status"></span><span id="free-gpus"></span><span id="server-time"></span></p>
 </section>
 
-<section class="panel" id="status-summary" aria-labelledby="status-headline">
-  <div class="panel-head">
-    <div><h2 id="status-headline" role="status">상태를 확인하고 있습니다</h2><p id="status-subline"></p></div>
-    <div class="live-span">
-      <a href="/records?hours=24">지난 사용량 보기</a>
-      <div class="switch" role="group" aria-label="그래프 기간"><button type="button" data-live-span="10" aria-pressed="false">10분</button><button type="button" data-live-span="60" aria-pressed="true">1시간</button><button type="button" data-live-span="360" aria-pressed="false">6시간</button></div>
-      <p class="note" id="twin-sync"></p>
-    </div>
+<div id="notices" hidden></div>
+
+<div class="strip" id="server-use">
+  {% for key, name, picture in [('gpu', 'GPU', 'gpu'), ('cpu', 'CPU', 'cpu'), ('memory', '메모리', 'memory'), ('disk', '디스크', 'disk')] %}
+  <section data-live="{{key}}">
+    <h2>{{parts.icon(picture)}}{{name}}</h2>
+    <p class="amount"><strong data-figure>&nbsp;</strong><span data-amount></span></p>
+    <div class="live-line">{% if key == 'disk' %}<progress class="bar" max="100" aria-label="디스크 사용량"></progress>{% endif %}</div>
+  </section>
+  {% endfor %}
+</div>
+<p class="note" id="live-failed" hidden>지난 기록을 읽지 못했습니다. 지금부터 잰 값만 그립니다.</p>
+
+<section class="section" id="twin" data-view="map" data-state='{{data|tojson}}' data-catalog='{{catalog|tojson}}'>
+  <div class="section-head">
+    <h2>GPU 배정</h2>
+    <div class="switch" role="group" aria-label="보기 방식"><button type="button" data-home-view="map" aria-pressed="true">{{parts.icon('map')}}<span>연결도</span></button><button type="button" data-home-view="list" aria-pressed="false">{{parts.icon('list')}}<span>목록</span></button></div>
   </div>
-  <ul id="status-items" class="issue-list" aria-label="확인할 일" hidden></ul>
-  <div id="live-server" class="live-grid">
-    {% for key, title in [('gpu', 'GPU'), ('cpu', 'CPU'), ('memory', '메모리'), ('disk', '연구실 디스크')] %}<section class="live-cell" data-live="{{key}}">
-      <div class="live-head"><h3>{{title}}</h3><span data-word></span></div>
-      <p class="live-now"><strong data-figure></strong> <span class="note" data-amount></span></p>
-      {% if key == 'disk' %}<div class="live-rest" data-line></div>{% else %}<div class="chart is-live" data-line><div class="chart-y"><span>100%</span><span>0</span></div><div class="chart-x"><span data-live-from></span><span>지금</span></div></div>{% endif %}
-    </section>
+  <div class="notice" id="no-labs" hidden>{{parts.icon('lab')}}<span>등록된 연구실이 없습니다.</span><a href="/labs/add">연구실 추가</a></div>
+  <div class="gpu-map" id="gpu-map">
+    <div class="map-gpus">
+      <div class="map-head"><span>GPU</span><span>연구실</span><span>사용률</span></div>
+      <div id="map-gpus"></div>
+    </div>
+    <svg id="map-wires" aria-hidden="true"></svg>
+    <div class="map-sides" id="map-sides"></div>
+  </div>
+  <div class="table-box">
+    <table class="map-list" aria-label="GPU 배정">
+      <thead><tr><th>GPU</th><th>연구실</th><th>사용률</th><th>GPU 메모리</th><th class="num">온도</th></tr></thead>
+      <tbody id="list-gpus"></tbody>
+    </table>
+  </div>
+</section>
+
+<dialog class="drawer lab-window" id="lab-window" aria-labelledby="lab-window-name">
+  <div class="panel-head"><h2 id="lab-window-name"></h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
+  <div class="section-head"><div id="lab-window-about"></div><a class="button" data-to="">연구실 열기</a></div>
+  <section class="section">
+    <div class="section-head"><h3>사용량</h3><a data-to="records">지난 사용량</a></div>
+    <div class="live-rows" id="lab-window-usage"></div>
+  </section>
+  <ul class="link-list">
+    {% for to, name, picture, word in [('accounts', '계정', 'people', '#accounts'), ('gpu', 'GPU', 'gpu', ''), ('limits', 'CPU와 메모리', 'cpu', ''), ('storage', '디스크', 'disk', ''), ('backups', '백업', 'backup', ''), ('container', '컨테이너', 'container', ''), ('manual', '이용 안내서', 'guide', '')] %}
+    <li><a data-to="{{to}}">{{parts.icon(picture)}}<span{% if word %} data-word="{{word}}"{% endif %}>{{name}}</span><span class="note" data-now></span>{{parts.icon('next')}}</a></li>
     {% endfor %}
-  </div>
-  <p class="note" id="live-failed" hidden>지난 기록을 읽지 못했습니다. 지금부터 잰 값만 그립니다.</p>
-</section>
+  </ul>
+</dialog>
 
-<section class="twin-workspace" id="twin"
-  data-state='{{data|tojson}}'
-  data-catalog='{{catalog|tojson}}'
-  data-csrf="{{session.csrf}}"
-  data-access-host="{{access_host}}"
-  data-storage-max="{{provision_info.storage_max_gb or catalog.storage_limit or 1000}}">
-  <div id="twin-map">
-    <div class="panel-head">
-      <div><h2 id="topo-title">서버 연결도</h2><p class="note" id="topo-note">선은 GPU가 어느 연구실에 배정됐는지 보여 줍니다. 누르면 자세한 내용이 열립니다.</p></div>
-      <div class="switch" role="group" aria-label="보기 방식"><button type="button" data-home-view="map" aria-pressed="true">연결도</button><button type="button" data-home-view="list" aria-pressed="false">목록</button></div>
-    </div>
-    <div id="twin-pending-bar" class="notice" role="status" hidden>
-      <span id="twin-pending-label"></span>
-      <button type="button" id="twin-pending-apply" class="btn-sm" hidden>배정 화면 열기</button>
-      <button type="button" id="twin-pending-clear" class="btn-sm">취소</button>
-    </div>
-
-    <div class="topo-stage" id="topo-stage" role="group" aria-labelledby="topo-title">
-      <svg class="topo-links" id="topo-links" aria-hidden="true"></svg>
-      <div class="topo-server" id="topo-server"></div>
-      <div class="topo-labs" id="topo-labs"></div>
-    </div>
-
-    <div id="home-list-view" hidden>
-      <section class="panel" aria-labelledby="gpu-list-title">
-        <div class="panel-head"><h3 id="gpu-list-title">GPU</h3><button type="button" class="link-button" data-glossary-key="gpu_load" aria-expanded="false">사용률과 GPU 메모리란?</button></div>
-        <table class="stack-phone"><thead><tr><th>GPU</th><th>쓰는 곳</th><th>상태</th><th id="twin-gpus-use"></th><th>GPU 메모리</th></tr></thead><tbody id="twin-gpus"></tbody></table>
-      </section>
-      <section class="panel" aria-labelledby="lab-list-title">
-        <div class="panel-head"><h3 id="lab-list-title">연구실</h3><button type="button" class="link-button" data-glossary-key="shared_container" aria-expanded="false">공용 컨테이너란?</button></div>
-        <table class="stack-phone"><thead><tr><th>연구실</th><th>상태</th><th>GPU</th><th>디스크</th><th>계정</th><th></th></tr></thead><tbody id="twin-laboratories"></tbody></table>
-      </section>
-    </div>
-  </div>
-
-  <aside class="panel twin-detail" id="twin-panel" aria-label="선택한 연구실" tabindex="-1" hidden></aside>
-</section>
+<dialog id="assign-window" aria-labelledby="assign-name">
+  <h2 id="assign-name"></h2>
+  <form id="assign-form">
+    <label for="assign-lab">연구실</label>
+    <select id="assign-lab" translate="no" required></select>
+    <div class="form-actions"><a id="assign-new">새 연구실 만들기</a><button type="button" data-close>취소</button><button class="primary">다음</button></div>
+  </form>
+</dialog>
 
 <noscript><a class="button" href="/labs">연구실</a></noscript>
 <script defer src="/static/visual-metrics.js"></script>

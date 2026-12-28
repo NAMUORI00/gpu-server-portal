@@ -40,11 +40,12 @@
     const power = Math.max(0.1, 10 ** Math.floor(Math.log10(value)));
     return (power < 1 ? [2, 4, 6, 8, 10] : [1, 2, 3, 5, 10]).map((m) => m * power).find((n) => n >= value);
   }
-  function clock(ts, span) {
-    const day = { month: "numeric", day: "numeric" },
-      time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-    return new Date(ts * 1000).toLocaleString(locale(), span <= 4 * 3600 ? time : span <= 3 * 86400 ? { ...day, ...time } : day);
-  }
+  // Up to a day and a half the hour tells the marks apart, over a longer time the day does.
+  const clock = (ts, span) =>
+    new Date(ts * 1000).toLocaleString(
+      locale(),
+      span <= 36 * 3600 ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { month: "short", day: "numeric" },
+    );
 
   // The drawing of a chart: its grid, one line with the area below it, and the pointer.
   // draw() may be called again and again while the drawing stays where it is on the page.

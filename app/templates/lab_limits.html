@@ -1,0 +1,67 @@
+{% import '_parts.html' as parts %}
+{# One entry per container: a shared one is for the whole lab, otherwise every account has its own. #}
+{% set owners = current.users|unique(attribute='container')|list %}
+{% set limits = namespace(list=[]) %}
+{% for u in owners %}{% set limits.list = limits.list + [{'user': u.name, 'cpu': u.cpu or 0, 'ram': (u.ram or 0)|int}] %}{% endfor %}
+{% set first = limits.list[0] if limits.list else {'user': '', 'cpu': 0, 'ram': 0} %}
+{% set several = not shared and limits.list|length > 1 %}
+{%- macro usage_time() -%}<div class="meta-line"><span data-usage-time>재는 중</span><a href="/records?lab={{lab.id|urlencode}}">지난 사용량</a></div>{%- endmacro -%}
+{# Somebody set this number, so it is written in full and not rounded like a measured one. #}
+{%- macro limit(value, unit) -%}{% if value %}{{'{:,.2f}'.format(value).rstrip('0').rstrip('.')}} {{unit}}{% else %}제한 없음{% endif %}{%- endmacro -%}
+<div data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if shared else 'no' }}">
+{% if not shared %}
+<section class="section">
+  <div class="section-head"><h2>계정별 한도</h2>{{usage_time()}}</div>
+  <div class="table-box">
+    <table class="stack-phone" aria-label="계정별 한도">
+      <thead><tr><th>계정</th><th class="num">CPU 한도</th><th class="num">CPU 사용량</th><th class="num">메모리 한도</th><th class="num">메모리 사용량</th></tr></thead>
+      <tbody>
+      {% for u in limits.list %}
+        <tr{% if several and lab.writable %} class="row-link"{% endif %} data-usage-user="{{u.user}}">
+          <td class="cell-title">{% if several and lab.writable %}<button type="button" class="link-button" data-limit-user="{{u.user}}" translate="no">{{u.user}}</button>{% else %}<span translate="no">{{u.user}}</span>{% endif %}</td>
+          <td class="num"><span class="cell-label">CPU 한도</span>{{limit(u.cpu, '코어')}}</td>
+          <td class="num"><span class="cell-label">CPU 사용량</span><span data-usage-value="cpu">재는 중</span></td>
+          <td class="num"><span class="cell-label">메모리 한도</span>{{limit(u.ram, 'GB')}}</td>
+          <td class="num"><span class="cell-label">메모리 사용량</span><span data-usage-value="memory">재는 중</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+<form method="post" action="/hot-action" class="section lab-change" data-limits='{{limits.list|tojson}}' data-limit-transition="live" data-review data-submit-label="한도 적용" data-lab-title="{{lab.title}}"{% if shared %} data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{session.csrf}}">
+  <input type="hidden" name="action" value="resources">
+  <input type="hidden" name="lab" value="{{lab.id}}">
+  <input type="hidden" name="confirm" value="{{lab.id}}">
+  <input type="hidden" name="ack_downtime" value="">
+  <input type="hidden" name="scope" value="one">
+  <input type="hidden" name="user" value="{{first.user}}" data-shared-layout="{{ 'yes' if shared else 'no' }}">
+  {% if shared %}
+  <div class="section-head"><h2>연구실 전체 한도</h2>{{usage_time()}}</div>
+  {% else %}
+  <div class="section-head"><h2>한도 변경</h2></div>
+  {% endif %}
+  <div class="panel rows">
+    {% if several %}
+    <div class="row limit-row"><label for="limit-target">적용 대상</label><select id="limit-target" data-limit-target{{ ' disabled' if not lab.writable else '' }}><option value="">모든 계정</option>{% for u in limits.list %}<option value="{{u.user}}"{{ ' selected' if loop.first else '' }}>{{u.user}}</option>{% endfor %}</select></div>
+    {% endif %}
+    {% for kind, name, unit, total, low, step, least, start in [('cpu', 'CPU', '코어', data.cpu_count or 1, 1, 'any', 0.25, 16), ('ram', '메모리', 'GB', data.memory_total_gib or 1, 4, 1, 1, 64)] %}
+    {% set value = first[kind] %}
+    <div class="row limit-row" role="group" aria-label="{{name}} 한도" data-limit="{{kind}}">
+      <div><h3>{{name}}</h3>{% if shared %}<p><span>현재 사용량</span> <span class="nowrap" data-total-detail="{{ 'cpu' if kind == 'cpu' else 'memory' }}">재는 중</span></p>{% endif %}</div>
+      <button type="button" role="switch" class="toggle" aria-checked="{{ 'true' if value else 'false' }}" aria-label="{{name}} 한도"{{ ' disabled' if not lab.writable else '' }}><i></i></button>
+      <input type="hidden" name="{{kind}}" value="{{ '%.12g'|format(value) }}">
+      <span class="note" data-limit-off{{ ' hidden' if value else '' }}>제한 없음</span>
+      <input type="range" min="{{low}}" max="{{total}}" step="{{low}}" value="{{ '%.12g'|format(value or [start, total]|min) }}" data-pair="{{kind}}-value" aria-label="{{name}} 한도"{{ '' if value and lab.writable else ' disabled' }}{{ '' if value else ' hidden' }}>
+      <span class="with-unit"{{ '' if value else ' hidden' }}><input type="number" id="{{kind}}-value" min="{{least}}" max="{{total}}" step="{{step}}" value="{{ '%.12g'|format(value or [start, total]|min) }}" required aria-label="{{name}} 한도"{{ '' if value and lab.writable else ' disabled' }}><span>{{unit}}</span></span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if lab.writable %}<div class="apply-bar"><p role="status">{% for name, value, unit in [('CPU', first.cpu, '코어'), ('메모리', first.ram, 'GB')] %}<span class="part"><span>{{name}}</span> {{limit(value, unit)}}</span>{% endfor %}</p><button type="button" disabled>되돌리기</button><button class="primary" disabled>한도 적용</button></div>{% endif %}
+</form>
+</div>
+<script src="/static/lab-configuration.js" defer></script>
+<script src="/static/user-limits.js" defer></script>
+<script src="/static/lab-usage.js" defer></script>

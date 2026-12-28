@@ -1,4 +1,4 @@
-import datetime, json, os, pathlib, secrets, socket, threading, time
+import datetime, json, os, pathlib, re, secrets, socket, threading, time
 from urllib.parse import urlencode
 from flask import (
     Flask,
@@ -14,6 +14,8 @@ from flask import (
     send_file,
 )
 from flask import has_request_context
+from markupsafe import Markup
+from werkzeug.exceptions import HTTPException
 
 import activity_view
 import i18n
@@ -39,6 +41,9 @@ attempts = {}
 lock = threading.Lock()
 
 
+SILENT = {"grow": "디스크를 확장하지 못했습니다. 새 용량이 지금보다 크고 최대 용량 안인지, 서버에 빈 공간이 있는지 확인하세요."}
+
+
 def call(data):
     data = dict(data)
     if has_request_context() and data.get("action") != "linux_login":
@@ -51,7 +56,8 @@ def call(data):
         s.sendall((json.dumps(data) + "\n").encode())
         res = json.loads(s.makefile("rb").readline(1024 * 1024))
     if not res["ok"]:
-        raise ValueError(res["error"])
+        # A check that failed without a word: say at least what was refused.
+        raise ValueError(res["error"] or SILENT.get(data.get("action"), "관리 작업 실패. 서버 로그를 확인하세요."))
     return res["data"]
 
 
@@ -113,6 +119,23 @@ def headers(res):
     return res
 
 
+REFUSED = {
+    403: ("info", "요청을 확인하지 못했습니다", "화면을 연 지 오래되었습니다. 화면을 새로 연 뒤 다시 하세요."),
+    404: ("search", "화면을 찾을 수 없습니다", "주소가 다르거나 이미 없어진 항목입니다."),
+    429: ("info", "로그인 시도가 너무 많습니다", "15분 뒤에 다시 하세요."),
+    500: ("warn", "화면을 열지 못했습니다", "서버에서 오류가 났습니다. 잠시 뒤에 다시 하세요."),
+}
+
+
+@app.errorhandler(HTTPException)
+def refused(error):
+    """A wrong address or a refused request, in the frame of the site. Whoever asks for data gets the plain answer."""
+    if error.code not in REFUSED or request.path.startswith(("/api/", "/static/")):
+        return error
+    picture, title, text = REFUSED[error.code]
+    return render_template("message.html", picture=picture, title=title, text=text), error.code
+
+
 @app.route("/healthz")
 def health():
     return jsonify(status="ok", version="0.7.8")
@@ -127,10 +150,13 @@ def login():
             failures = [t for t in attempts.get(key, []) if now - t < 900]
             if len(failures) >= 8:
                 abort(429)
+            refusal = "계정 또는 비밀번호를 확인하세요."
             try:
                 identity = call({"action": "linux_login", "username": request.form.get("username", ""), "password": request.form.get("password", "")})
-            except (OSError, ValueError):
+            except ValueError:
                 identity = None
+            except OSError:
+                identity, refusal = None, "서버에 연결하지 못했습니다. 잠시 뒤에 다시 로그인하세요."
             if identity:
                 attempts.pop(key, None)
                 lang = session.get("language")
@@ -142,7 +168,7 @@ def login():
                 session.permanent = True
                 return redirect(page_after_sign_in())
             attempts[key] = failures + [now]
-        flash("계정 또는 비밀번호를 확인하세요.", "error")
+        flash(refusal, "error")
     return render_template("login.html")
 
 
@@ -166,13 +192,7 @@ def home():
         catalog = call({"action": "catalog"})
     except (OSError, ValueError):
         catalog = {"labs": [], "jobs": [], "storage_limit": 100}
-    try:
-        provision_info = call({"action": "provision_plans"})
-    except (OSError, ValueError):
-        provision_info = {"storage_max_gb": catalog.get("storage_limit", 1000)}
-    return render_template(
-        "home.html", data=data, catalog=catalog, provision_info=provision_info
-    )
+    return render_template("home.html", data=data, catalog=catalog)
 
 
 @app.get("/api/status")
@@ -206,16 +226,22 @@ def api_action():
         return jsonify(error=str(e)), 403
 
 
-def access_document(lab_id, lang, note="", selected_accounts=None):
+def access_document(lab_id, lang, note="", selected_accounts=None, or_all=False):
+    """The guide of a lab, for all of its accounts or for those named. Without any lab there is no guide.
+
+    A name the lab does not have is passed over. When none is left the guide is refused, or with or_all for all.
+    """
     from documents import compose
 
     data = call({"action": "status"})
-    lab = next(
-        (l for l in data["labs"] if l["id"] == lab_id),
-        data["labs"][0] if not lab_id and data["labs"] else None,
-    )
+    if not data["labs"]:
+        return data, None, None
+    lab = next((l for l in data["labs"] if l["id"] == lab_id), None if lab_id else data["labs"][0])
     if lab is None:
         abort(404)
+    if selected_accounts is not None:
+        known = [u["name"] for u in lab["users"] if u["name"] in selected_accounts]
+        selected_accounts = known or (None if or_all else [])
     catalog = call({"action": "catalog"})
     accounts = next((l["users"] for l in catalog["labs"] if l["id"] == lab["id"]), [])
     document_settings = json.loads(
@@ -227,19 +253,23 @@ def access_document(lab_id, lang, note="", selected_accounts=None):
 
 
 @app.route("/manual", methods=["GET", "POST"])
-def manual():
+def manual(status=200):
     from i18n import language
+    from manual_pdf import sheet
 
     values = request.form if request.method == "POST" else request.args
-    selected = values.getlist("selected_account") if values.get("account_selection") == "explicit" else None
-    lang = values.get("document_language", language())
+    explicit = values.get("account_selection") == "explicit"
+    names = values.getlist("selected_account" if explicit else "account")
     try:
-        data, lab, document = access_document(values.get("lab"), lang, values.get("note", ""), selected)
+        data, lab, document = access_document(
+            values.get("lab"), values.get("document_language", language()), values.get("note", ""), names, or_all=True
+        )
     except ValueError as e:
-        return str(e), 400
-    return render_template(
-        "manual.html", data=data, lab=lab, document=document, locale=lang, selected_accounts=[u["id"] for u in document["accounts"]]
-    )
+        return render_template("message.html", picture="warn", title="이용 안내서를 만들지 못했습니다", text=str(e)), 400
+    if lab is None:
+        return render_template("manual.html", data=data, lab=None)
+    chosen = [u["id"] for u in document["accounts"] if u["id"] in names or not explicit]
+    return render_template("manual.html", data=data, lab=lab, document=document, sheet=sheet(document), chosen=chosen), status
 
 
 @app.post("/manual/pdf")
@@ -247,20 +277,22 @@ def manual_pdf():
     from manual_pdf import make_pdf
 
     try:
-        data, lab, document = access_document(
+        _, lab, document = access_document(
             request.form.get("lab"),
             request.form.get("document_language", "ko"),
             request.form.get("note", ""),
             request.form.getlist("selected_account") if request.form.get("account_selection") == "explicit" else None,
         )
-        pdf = make_pdf(document)
-    except ValueError as e:
-        return str(e), 400
+    except ValueError:
+        # The page tells what is missing, or the setting that is wrong.
+        return manual(400)
+    if lab is None:
+        abort(404)
     return send_file(
-        pdf,
+        make_pdf(document),
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="Orvia_" + lab["id"] + "_" + document["language"] + ".pdf",
+        download_name="lab-access-guide_" + lab["id"] + "_" + document["language"] + ".pdf",
         max_age=0,
     )
 
@@ -288,13 +320,36 @@ def containers_page():
                            state=state, query=query)
 
 
+@app.template_filter()
+def path_parts(text):
+    """A path or the name of an image for a narrow place: it goes on in the next line after "/" or ":" only.
+
+    An image without a name is known by the first twelve signs of its number, as in the lists.
+    """
+    text = re.sub("^sha256:([0-9a-f]{12})[0-9a-f]+$", r"\1", text or "")
+    return Markup("").join(Markup('<span class="part">{}</span>').format(part)
+                           for part in re.findall("/?[^/:]*[/:]|[^/:]+$", text))
+
+
+def local_time(text):
+    """Docker's '2026-12-24T05:02:11.123456789Z' as '2026-12-24 14:02:11' here, '' for what never started."""
+    try:
+        at = datetime.datetime.fromisoformat((text or "")[:19] + "+00:00")
+        return at.astimezone().strftime("%Y-%m-%d %H:%M:%S") if at.year > 1 else ""
+    except (OverflowError, ValueError):
+        return ""
+
+
 @app.get("/containers/docker/<cid>")
 def docker_detail(cid):
     try:
         item = call(dict(action="docker_detail", cid=cid))
-    except ValueError as exc:
-        return str(exc), 404
-    return render_template("docker_detail.html", item=item)
+    except ValueError:
+        abort(404)
+    # A container outside the labs can become one when it has a folder on the server.
+    adoptable = not item["lab"] and any(
+        row["name"] == item["name"] and row["mounts"] for row in call({"action": "catalog"})["available"])
+    return render_template("docker_detail.html", item=item, adoptable=adoptable, started=local_time(item["started"]))
 
 
 @app.get("/api/docker/<cid>/logs")
@@ -371,6 +426,37 @@ def container_groups(data, catalog, inventory, state="all", query=""):
     return groups, counts
 
 
+def container_work(catalog, lab_id, limit=8):
+    """What made the containers of a lab anew or changed their number, the newest first.
+
+    New GPUs and a new environment are written down twice: as a job, which says why it failed, and as a record for
+    the account "all", which says whether the old containers were put back. Here they are one line.
+    """
+    rows = []
+    for job in catalog["jobs"]:
+        if job["lab"] != lab_id or job.get("kind") not in {"layout", "environment", "gpu"} or not job.get("time"):
+            continue
+        # What was interrupted has the words of a backup, whatever it was.
+        kind, message = job["kind"], "" if job["state"] == "interrupted" else job.get("message") or ""
+        # Which way the number of containers changed is told by the first word of the message only.
+        if kind == "layout":
+            kind = {"공용": "merge", "전환": "merge", "자동": "merge",
+                    "사용자별": "split", "분리": "split"}.get(message.split(" ")[0], kind)
+        rows.append(dict(time=job["time"], kind=kind, state=job["state"], message=message, job=job["id"], user=""))
+    changes = [row for row in rows if row["kind"] in {"environment", "gpu"}]
+    for record in catalog["maintenance"]:
+        if record["lab"] != lab_id or not record["time"]:
+            continue
+        job = max((row for row in changes if record["user"] == "all" and row["time"] <= record["time"]),
+                  key=lambda row: row["time"], default=None)
+        if job is None:
+            rows.append(dict(time=record["time"], kind="recreate", state=record["state"], message="", job="",
+                             user="" if record["user"] == "all" else record["user"]))
+        elif record["state"] in {"rolled_back", "recovery_required"}:
+            job["state"] = record["state"]
+    return sorted(rows, key=lambda row: row["time"], reverse=True)[:limit]
+
+
 @app.get("/containers/<lab_id>")
 @app.get("/containers/<lab_id>/<section>")
 def container_page(lab_id, section="maintenance"):
@@ -383,7 +469,9 @@ def container_page(lab_id, section="maintenance"):
     if lab is None or current is None:
         abort(404)
     return render_template("container_detail.html", data=data, catalog=catalog, lab=lab, current=current, section=section,
-        containers=[row for row in container_rows(data, catalog) if row["lab_id"] == lab_id])
+        containers=[row for row in container_rows(data, catalog) if row["lab_id"] == lab_id],
+        started=local_time(current["users"][0]["started"]) if current["users"] else "",
+        work=container_work(catalog, lab_id))
 
 
 @app.get("/labs/<lab_id>")
@@ -445,10 +533,15 @@ def usage_page():
     return render_template("monitor.html")
 
 
+@app.get("/records/state")
+def devices_page():
+    return render_template("devices.html")
+
+
 def record_days(default):
     """The days a list of records was asked for, both ends included, as they go back into its form.
 
-    Dates that make no sense give the usual period, and `wrong` to say so.
+    Dates that make no sense give the usual period, and `wrong` to say so. `usual` is true for that period.
     """
     today = datetime.date.today()
     days, wrong = request.args.get("days"), False
@@ -462,7 +555,9 @@ def record_days(default):
     if days != "custom" or wrong:
         days = days if days in ("7", "30", "90") else default
         start, end = today - datetime.timedelta(days=int(days) - 1), today
-    return dict(days=days, start=start.isoformat(), end=end.isoformat(), today=today.isoformat(), wrong=wrong)
+    return dict(
+        days=days, start=start.isoformat(), end=end.isoformat(), today=today.isoformat(), wrong=wrong, usual=days == default
+    )
 
 
 def record_list(template, period, choices, found, **shown):
@@ -474,6 +569,7 @@ def record_list(template, period, choices, found, **shown):
         template,
         period=period,
         choices=choices,
+        filtered=any(choices.values()) or not period["usual"],
         found=found,
         newer=link(found["page"] - 1) if found["page"] > 1 else None,
         older=link(found["page"] + 1) if found["page"] < found["pages"] else None,
@@ -497,10 +593,6 @@ def work_page():
         dict(choices, action="records", start=period["start"], end=period["end"], page=request.args.get("page", 1, type=int))
     )
     rows = activity_view.events(dict(labs=labs, events=found["events"]))
-    # Adding a lab reports its steps in English, also on a Korean page.
-    words = i18n.TRANSLATIONS[i18n.language()]
-    for job in (row["job"] for row in rows if row["job"]):
-        job["message"] = words.get(job["message"], job["message"])
     return record_list(
         "activity.html",
         period,
@@ -980,7 +1072,7 @@ def telemetry_usage_csv():
     writer.writerow([translate(c, lang) for c in USAGE_COLUMNS])
     writer.writerows(usage_rows(usage, titles, lambda t: translate(t, lang)))
     stamp = lambda ts: datetime.datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M")
-    name = "orvia-usage-%s-%s.csv" % (
+    name = "server-usage-%s-%s.csv" % (
         stamp(usage.get("from_ts") or time.time()),
         stamp(usage.get("to_ts") or time.time()),
     )

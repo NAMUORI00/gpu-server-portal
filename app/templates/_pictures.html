@@ -1,0 +1,21 @@
+{# Pictures that explain a choice before it is read: how the thing is built. They use the lines of _icons.html. #}
+
+{# One container for everybody: one box, one port. #}
+{%- macro shared_container() -%}
+<svg class="picture" viewBox="0 0 160 64" width="160" height="64" aria-hidden="true"><rect x="12" y="4" width="136" height="38" rx="4"/><use href="#i-person" x="28" y="11" width="24" height="24"/><use href="#i-person" x="68" y="11" width="24" height="24"/><use href="#i-person" x="108" y="11" width="24" height="24"/><g class="is-accent"><path d="M80 42v10"/><circle cx="80" cy="56" r="4"/></g></svg>
+{%- endmacro -%}
+
+{# A container for each account: three boxes, three ports. #}
+{%- macro own_containers() -%}
+<svg class="picture" viewBox="0 0 160 64" width="160" height="64" aria-hidden="true"><rect x="12" y="4" width="38" height="38" rx="4"/><rect x="61" y="4" width="38" height="38" rx="4"/><rect x="110" y="4" width="38" height="38" rx="4"/><use href="#i-person" x="19" y="11" width="24" height="24"/><use href="#i-person" x="68" y="11" width="24" height="24"/><use href="#i-person" x="117" y="11" width="24" height="24"/><g class="is-accent"><path d="M31 42v10M80 42v10M129 42v10"/><circle cx="31" cy="56" r="4"/><circle cx="80" cy="56" r="4"/><circle cx="129" cy="56" r="4"/></g></svg>
+{%- endmacro -%}
+
+{# A lab that does not exist yet: an empty place that is filled. #}
+{%- macro new_lab() -%}
+<svg class="picture" viewBox="0 0 128 48" width="128" height="48" aria-hidden="true"><rect class="is-dashed" x="4" y="6" width="44" height="36" rx="4"/><path class="is-accent" d="M26 17v14M19 24h14"/><path d="M58 24h16M69 19l5 5-5 5"/><use href="#i-lab" x="84" y="4" width="40" height="40"/></svg>
+{%- endmacro -%}
+
+{# A container that is there already becomes a lab. #}
+{%- macro known_container() -%}
+<svg class="picture" viewBox="0 0 128 48" width="128" height="48" aria-hidden="true"><use href="#i-container" x="4" y="2" width="44" height="44"/><path class="is-accent" d="M58 24h16M69 19l5 5-5 5"/><use href="#i-lab" x="84" y="4" width="40" height="40"/></svg>
+{%- endmacro -%}

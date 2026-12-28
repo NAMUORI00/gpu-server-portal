@@ -17,7 +17,7 @@ KINDS = {
     "storage": "디스크와 백업",
     "container": "컨테이너",
     "setup": "연구실과 서버 설정",
-    "signin": "로그인 기록",
+    "signin": "로그인",
 }
 ACTIONS = {
     "account_create": ("account", "계정 추가"),
@@ -29,30 +29,30 @@ ACTIONS = {
     "gpu_reconfigure": ("limits", "GPU 배정 변경"),
     "resources": ("limits", "CPU와 메모리 한도 변경"),
     "gpu_test": ("limits", "GPU 점검"),
-    "grow": ("storage", "디스크 늘리기"),
-    "storage_grow": ("storage", "디스크 늘리기"),
+    "grow": ("storage", "디스크 확장"),
+    "storage_grow": ("storage", "디스크 확장"),
     "backup": ("storage", "연구실 파일 백업"),
     "account_backup": ("storage", "개인 폴더 백업"),
     "lab_restart": ("container", "다시 시작"),
     "maintenance_restart": ("container", "다시 시작"),
-    "maintenance_recreate": ("container", "초기화"),
-    "recreate": ("container", "초기화"),
+    "maintenance_recreate": ("container", "다시 만들기"),
+    "recreate": ("container", "다시 만들기"),
     "create": ("container", "컨테이너 만들기"),
     "start": ("container", "컨테이너 켜기"),
     "stop": ("container", "컨테이너 끄기"),
     "container_rename": ("container", "컨테이너 이름 변경"),
     "environment_apply": ("container", "개발환경 변경"),
-    "lab_share": ("container", "컨테이너 하나로 합치기"),
-    "lab_separate": ("container", "계정마다 컨테이너 나누기"),
+    "lab_share": ("container", "컨테이너 합치기"),
+    "lab_separate": ("container", "컨테이너 나누기"),
     "provision_prepare": ("setup", "연구실 추가 준비"),
     "provision_submit": ("setup", "연구실 추가"),
-    "register": ("setup", "기존 환경 연결"),
+    "register": ("setup", "기존 컨테이너 연결"),
     "metadata": ("setup", "연구실 이름 변경"),
-    "profile_save": ("setup", "개발환경 설정 저장"),
+    "profile_save": ("setup", "개발환경 저장"),
     "telemetry_retention": ("setup", "기록 보관 기간 변경"),
     "linux_login": ("signin", "로그인"),
     "linux_logout": ("signin", "로그아웃"),
-    "identity_check": ("signin", "실행 권한 확인"),
+    "identity_check": ("signin", "권한 확인"),
 }
 # Opening a page changes nothing, so these are not work.
 VIEWS = {"files", "provision_plans"}
@@ -86,14 +86,15 @@ RESULTS = {
     "denied": {"denied"},
 }
 
-# What the minute-by-minute record notes about containers and disks, and how it is marked.
+# What the minute-by-minute record notes about containers and disks, how it is marked and what the mark means.
 ALERTS = {
-    "started": ("컨테이너가 켜짐", ""),
-    "stopped": ("컨테이너가 꺼짐", "is-warn"),
-    "restarted": ("컨테이너가 다시 시작됨", ""),
-    "mount_missing": ("디스크 연결이 끊김", "is-bad"),
-    "storage_high": ("디스크가 90% 넘게 참", "is-warn"),
+    "started": ("컨테이너 켜짐", ""),
+    "stopped": ("컨테이너 꺼짐", "is-warn"),
+    "restarted": ("컨테이너 다시 시작", ""),
+    "mount_missing": ("디스크 연결 끊김", "is-bad"),
+    "storage_high": ("디스크 90% 초과", "is-warn"),
 }
+LEVELS = {"is-bad": "위험", "is-warn": "주의", "": "정보"}
 
 # The log names an account for nearly everything, but only this work is about that account.
 ACCOUNT_WORK = {"account_password", "password", "account_metadata", "account_delete", "account_backup"}
@@ -154,6 +155,7 @@ def alerts(found, labs):
                 accounts=e["subjects"] if own and e["kind"] in ("started", "stopped", "restarted") else [],
                 text=text,
                 mark=mark,
+                level=LEVELS[mark],
             )
         )
     return rows

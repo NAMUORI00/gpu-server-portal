@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Orvia installer: installs only its own services; never creates research containers."""
+"""GPU Server Portal installer: installs only its own services; never creates research containers."""
 
 import argparse, ipaddress, json, os, pathlib, platform, pwd, secrets, shutil, socket, subprocess, sys, time
 
@@ -45,7 +45,7 @@ def preflight():
 
 def units(host, port):
     broker = """[Unit]
-Description=Orvia control broker
+Description=GPU Server Portal control broker
 After=docker.service
 [Service]
 ExecStart=/usr/bin/python3 /opt/h200-console/app/broker.py
@@ -63,7 +63,7 @@ ReadWritePaths=/etc/h200-console /etc/systemd/system
 WantedBy=multi-user.target
 """
     web = f"""[Unit]
-Description=Orvia web
+Description=GPU Server Portal web
 After=h200-console-broker.service
 Requires=h200-console-broker.service
 [Service]
@@ -144,7 +144,7 @@ def install():
         raise SystemExit(
             "Existing installation detected. Use: sudo python3 install.py --update"
         )
-    print("\nOrvia setup — research containers stay unchanged\n")
+    print("\nGPU Server Portal setup — research containers stay unchanged\n")
     print("Sign in with an existing host Linux sudo account; no separate administrator password is stored.")
     host = input("Listen IP [127.0.0.1]: ").strip() or "127.0.0.1"
     ipaddress.IPv4Address(host)

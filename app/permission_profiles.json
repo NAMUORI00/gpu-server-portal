@@ -2,12 +2,12 @@
   "schema_version": 1,
   "profiles": {
     "standard": {
-      "label_ko": "표준 사용자",
+      "label_ko": "일반 사용자",
       "label_en": "Standard user",
       "container_sudo": false,
       "workspace_packages": true,
       "host_docker": false,
-      "description_ko": "사용자 작업공간의 패키지 설치 · sudo 미제공"
+      "description_ko": "개인 폴더에만 패키지 설치, sudo 없음"
     },
     "container_admin": {
       "label_ko": "컨테이너 관리자",
@@ -15,7 +15,7 @@
       "container_sudo": true,
       "workspace_packages": true,
       "host_docker": false,
-      "description_ko": "컨테이너 내부 sudo · 시스템 패키지 설치"
+      "description_ko": "컨테이너 안에서 sudo로 시스템 패키지 설치"
     }
   }
 }

@@ -58,28 +58,3 @@ def describe(spec, user, obj):
         readonly=bool(config.get("ReadonlyRootfs")),
         status="review" if unsafe or mismatch else "configured",
     )
-
-
-def text(p, lang):
-    if not p:
-        return "N/A"
-    if p.get("status") != "configured":
-        return (
-            "권한 설정 확인 필요"
-            if lang == "ko"
-            else "Permission configuration requires review"
-        )
-    if lang == "ko":
-        return (
-            "컨테이너 내부 sudo 허용. 시스템 패키지 설치 가능."
-            if p["container_sudo"]
-            else "일반 사용자. sudo 미제공."
-        ) + " 사용자 작업공간의 패키지 설치 허용. 호스트 Docker 관리 권한 미제공."
-    return (
-        (
-            "Container sudo permitted; system packages may be installed."
-            if p["container_sudo"]
-            else "Standard user; sudo is not provided."
-        )
-        + " Package installation in the user workspace is permitted. Host Docker administration is not provided."
-    )

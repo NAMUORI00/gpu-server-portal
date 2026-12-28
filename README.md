@@ -1,14 +1,14 @@
-# Orvia
+# GPU Server Portal
 
 **A visual control room for shared GPU research servers.**
 
 [한국어](README.ko.md) · [Architecture](docs/ARCHITECTURE.md) · [Operations](docs/OPERATIONS.md)
 
-Orvia maps a GPU server into laboratories, accounts and shared storage. Open a lab to inspect its accounts, adjust supported resource limits, browse official NVIDIA image tags, create live file backups, or export a one-page environment sheet in English or Korean.
+The portal maps a GPU server into laboratories, accounts and shared storage. Open a lab to inspect its accounts, adjust supported resource limits, browse official NVIDIA image tags, create live file backups, or save an access guide for its accounts as a PDF in English or Korean.
 
 ## Features in 0.6
 
-- Visual server/laboratory resource map with drill-down management.
+- Overview of the server with the GPUs wired to their laboratories, and a page for each laboratory.
 - New laboratory provisioning and separate account containers sharing lab storage.
 - Confirmed GPU reassignment, official NVIDIA image replacement and environment recreation with persistent data preservation and rollback records.
 - CPU/memory limits, online storage growth for managed ext4 loop devices and live file backups.
@@ -46,7 +46,7 @@ For network access, choose the server's specific internal IP. Use HTTPS via a tr
 sudo python3 install.py --update
 ```
 
-Only Orvia services are restarted. Server-specific settings under `/etc/h200-console` are preserved. The previous application is retained under `/opt/h200-console/app.backup-*`. The installer is an interactive CLI wizard; there is no unauthenticated browser setup endpoint.
+Only the portal's own services are restarted. Server-specific settings under `/etc/h200-console` are preserved. The previous application is retained under `/opt/h200-console/app.backup-*`. The installer is an interactive CLI wizard; there is no unauthenticated browser setup endpoint.
 
 ## Development
 
@@ -69,6 +69,6 @@ MIT. Bundled Nanum Gothic font: SIL Open Font License; see `app/fonts/OFL.txt`. 
 
 New laboratories group individual user containers under one laboratory. Each user has a separate SSH port and private home. GPUs and the total storage allocation are shared at laboratory level; `/shared` provides an explicit common directory. Account creation does not restart existing users. Existing shared-container laboratories are supported, with guarded migration under environment management. System-image changes require a separate snapshot workflow before migration.
 
-Existing laboratories can explicitly consolidate compatible personal containers under **Environment management → Container layout**. The selected SSH port becomes common to all laboratory accounts. Personal homes remain permission-isolated. Active workloads and incompatible system images/settings block conversion; old containers are retained for recovery. Once shared, account creation uses the existing container without restarting members.
+Existing laboratories can explicitly consolidate compatible personal containers with **Merge containers** on the page of their containers. The selected SSH port becomes common to all laboratory accounts. Personal homes remain permission-isolated. Active workloads and incompatible system images/settings block conversion; old containers are retained for recovery. Once shared, account creation uses the existing container without restarting members.
 
 Shared laboratories configured with the optional `native_etc` account backend support both standard Linux `passwd` and dashboard password changes. Dashboard operations use native account tools, not independent copies of password records. `/etc` is persisted under the laboratory's administrator-only storage; ordinary users can change only their own passwords. Backends are configured per laboratory, leaving existing laboratories unchanged.

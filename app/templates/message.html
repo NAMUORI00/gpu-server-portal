@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% import '_parts.html' as parts %}
+{% block title %}{{title}} | {% endblock %}
+{% block content %}
+<section class="empty no-answer">
+  {{parts.icon(picture, 'is-picture')}}
+  <h1>{{title}}</h1>
+  <p>{{text}}</p>
+  <a class="button primary" href="/">{{ '현황 보기' if session.linux_token else '로그인' }}</a>
+</section>
+{% endblock %}

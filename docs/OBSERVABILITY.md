@@ -1,6 +1,6 @@
 # Infrastructure observability
 
-Orvia collects only registered container metadata. The broker samples at roughly 60-second intervals: runtime status, CPU, memory, block I/O, interface byte/packet/error/drop counters, GPU utilization/VRAM/temperature/power, system memory/load and laboratory storage usage. A sample failure does not interrupt research. UI requests read cached samples and never execute workload probes.
+The portal collects only registered container metadata. The broker samples at roughly 60-second intervals: runtime status, CPU, memory, block I/O, interface byte/packet/error/drop counters, GPU utilization/VRAM/temperature/power, system memory/load and laboratory storage usage. A sample failure does not interrupt research. UI requests read cached samples and never execute workload probes.
 
 Process names (not arguments, environment, command history or file contents) are refreshed every five minutes. These names do not identify research intent, prove a job is training, or verify an SSH connection. Container running status is distinct from externally reachable service health.
 
@@ -16,7 +16,7 @@ The overview (`/`) draws the minute samples of the last ten minutes, hour or six
 
 Storage analysis runs on demand in one low-priority worker at a time (`nice 19`, idle I/O priority). Results are cached for 15 minutes. Scans read filesystem metadata only, include hidden caches, skip symbolic links, other filesystems and administration directories, and count hard links once. Each scan is bounded to 45 seconds / ten million entries / 512 MiB address space, with partial results explicitly labelled. Directory detail is retained to four levels; only the largest 30 entries at each selected path are returned. Account attribution follows each home workspace, not POSIX file ownership. Filesystem overhead and unscanned areas remain in the other/system segment. A scan is not an atomic snapshot while research files change.
 
-Product branding is Orvia. Existing service names, Unix sockets, storage paths, labels and configuration filenames remain compatible during upgrades; the rename does not migrate or recreate researcher containers.
+The product is called GPU Server Portal, in Korean GPU 서버 관리. It was called Orvia before. Names that a running server uses keep the old word: the `h200-console` services, sockets and paths, the `orvia` PAM service and log prefix, the `orvia-research` group, the `orvia.account` label and the settings kept in a browser. The rename does not migrate or recreate researcher containers.
 
 
 History maintenance processes at most four completed 15-minute buckets per collection cycle. Raw records are not pruned until the affected period has been archived. Retention is configurable to 1/3/7 raw days and 30/60/90/180 total days. Shortening retention deletes expired history; extending it cannot restore deleted records. SQLite reuses freed pages; no blocking full VACUUM runs on the production collector.

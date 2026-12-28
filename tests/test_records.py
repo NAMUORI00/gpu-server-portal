@@ -269,6 +269,7 @@ class RecordTests(unittest.TestCase):
         self.assertLessEqual(set().union(*activity_view.RESULTS.values()), set(activity_view.OUTCOMES))
         labels = [label for _, label in activity_view.ACTIONS.values()] + list(activity_view.KINDS.values())
         labels += list(activity_view.OUTCOMES.values()) + [label for label, _ in activity_view.ALERTS.values()]
+        labels += [activity_view.LEVELS[mark] for _, mark in activity_view.ALERTS.values()]
         from i18n import TRANSLATIONS
 
         for label in labels:

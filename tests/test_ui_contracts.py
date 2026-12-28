@@ -166,6 +166,31 @@ class TemplateAndAssetContractTests(unittest.TestCase):
                 ]
                 self.assertEqual(raster_images, [], f"Raster <image> found in {svg.name}")
 
+    def test_people_read_one_product_name(self):
+        # The old word stays in service, group and label names inside the server. Nobody reads those on a page or on paper.
+        read = [
+            *(ROOT / "app/templates").glob("*.html"),
+            *(ROOT / "app/locales").glob("*.json"),
+            *ROOT.glob("README*.md"),
+            *(ROOT / "app" / name for name in ("documents.py", "manual_pdf.py", "web.py")),
+        ]
+        for path in read:
+            with self.subTest(file=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"Orvia(?![A-Z])")  # scripts: OrviaUnits
+        base = (ROOT / "app/templates/base.html").read_text(encoding="utf-8")
+        self.assertRegex(base, r'class="brand"[^>]*>.*<span>GPU 서버 관리</span>')
+        words = json.loads((ROOT / "app/locales/en.json").read_text(encoding="utf-8"))
+        self.assertEqual(words["GPU 서버 관리"], "GPU Server Portal")
+
+    def test_every_icon_that_is_used_is_drawn(self):
+        drawn = set(re.findall(r'<symbol id="i-([a-z-]+)"', (ROOT / "app/templates/_icons.html").read_text(encoding="utf-8")))
+        self.assertGreater(len(drawn), 40)
+        for path in [*(ROOT / "app/templates").glob("*.html"), *(ROOT / "app/static").glob("*.js")]:
+            text = path.read_text(encoding="utf-8")
+            used = set(re.findall(r"""\bicon\(\s*['"]([a-z-]+)['"]""", text)) | set(re.findall(r"""["']#i-([a-z-]+)["']""", text))
+            with self.subTest(file=path.name):
+                self.assertEqual(used - drawn, set())
+
     def test_localized_html_translates_new_navigation_and_attributes(self):
         sample = (
             '<html lang="ko">'
@@ -200,23 +225,25 @@ class TemplateAndAssetContractTests(unittest.TestCase):
             with self.subTest(template=path.name):
                 self.assertNotIn("/shared", text, f"Deprecated /shared mention in {path.name}")
 
-    def test_account_cards_summary_shows_account_id_only_and_body_has_details(self):
-        text = (ROOT / "app/templates/account_cards.html").read_text(encoding="utf-8")
-        summary_match = re.search(
-            r'<summary class="person-summary">.*?</summary>', text, re.S
-        )
-        body_match = re.search(
-            r'<div class="person-body">.*?</details>', text, re.S
-        )
-        self.assertIsNotNone(summary_match)
-        self.assertIsNotNone(body_match)
-        summary = summary_match.group(0)
-        body = body_match.group(0)
-        self.assertIn("{{u.name}}", summary)
-        self.assertNotIn("display_name", summary)
-        self.assertNotIn("student_id", summary)
-        self.assertIn("display_name", body)
-        self.assertIn("student_id", body)
+    def test_account_row_shows_who_it_is_and_only_its_window_has_the_details(self):
+        text = (ROOT / "app/templates/lab_accounts.html").read_text(encoding="utf-8")
+        row_match = re.search(r"<tr [^>]*data-account-row.*?</tr>", text, re.S)
+        window_match = re.search(r'<dialog class="drawer[^"]*" id="\{\{id\}\}".*?</dialog>', text, re.S)
+        self.assertIsNotNone(row_match)
+        self.assertIsNotNone(window_match)
+        row = row_match.group(0)
+        window = window_match.group(0)
+        self.assertIn("{% set id = 'account-' ~ u.name %}", text)
+        self.assertIn('<a href="#account-{{u.name}}" translate="no">{{u.name}}</a>', row)
+        for detail in ("command", "<form", "<input", "<button", "email or", "notes"):
+            self.assertNotIn(detail, row)
+        self.assertIn("copy_line(command", window)
+        for field in ("display_name", "student_id", "email", "joined_on", "expires_on", "notes", "password", "password_confirm"):
+            self.assertIn(f'name="{field}"', window)
+        rest = text.replace(window, "")
+        for action in ("account_metadata", "account_password", "account_backup", "account_delete"):
+            self.assertIn(f"hidden('{action}', u.name)", window)
+            self.assertNotIn(action, rest)
 
     def test_broker_host_storage_info_reports_headroom(self):
         import os
@@ -291,20 +318,20 @@ class TemplateAndAssetContractTests(unittest.TestCase):
             with self.subTest(template=path.name):
                 self.assertIsNone(banned.search(text))
 
-    def test_styles_keep_five_text_sizes_two_corners_and_named_colours(self):
+    def test_styles_keep_five_text_sizes_few_corners_and_named_colours(self):
         css = "".join(
             re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
             for path in sorted((ROOT / "app/static").glob("*.css"))
         )
         self.assertEqual(
-            sorted(int(n) for n in re.findall(r"--fs-[a-z]+:\s*(\d+)px", css)), [13, 15, 18, 20, 24]
+            sorted(int(n) for n in re.findall(r"--fs-[a-z]+:\s*(\d+)px", css)), [12, 13, 14, 15, 20]
         )
-        self.assertEqual(sorted(re.findall(r"--r-[a-z]+:\s*(\d+)px", css)), ["12", "8"])
+        self.assertEqual(sorted(re.findall(r"--r-[a-z]+:\s*(\d+)px", css)), ["12", "4", "6"])
         rules = re.sub(r"--[\w-]+:[^;]*;", "", css)
         for value in re.findall(r"font-size:\s*([^;]+);", rules):
             self.assertRegex(value, r"^(var\(--fs-[a-z]+\)|inherit)$")
         for value in re.findall(r"border(?:-[a-z]+)*-radius:\s*([^;]+);", rules):
-            self.assertRegex(value, r"^(var\(--r-(control|box)\)|0|inherit)$")
+            self.assertRegex(value, r"^(var\(--r-(control|box|round)\)|0|inherit)$")
         self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(|gradient\(", rules), [])
         spaces = re.findall(r"(?:margin|padding|gap)[a-z-]*:\s*([^;]+);", rules)
         for pixels in re.findall(r"\b(\d+)px", " ".join(spaces)):
@@ -314,7 +341,7 @@ class TemplateAndAssetContractTests(unittest.TestCase):
         form = (ROOT / "app/templates/lab_maintenance.html").read_text(encoding="utf-8")
         self.assertRegex(form, r'<select id="shared-port-user" name="user">.*\{\{u\.port\}\}')
         review = (ROOT / "app/static/review.js").read_text(encoding="utf-8")
-        self.assertRegex(review, r'action === "lab_share"\) \{\s+add\("함께 쓸 접속 포트"')
+        self.assertRegex(review, r'action === "lab_share"\) \{\s+add\("함께 쓸 SSH 포트"')
 
     def test_id_fields_use_patterns_that_browsers_accept(self):
         # A pattern attribute is compiled with the "v" flag: a bare hyphen inside brackets makes the browser ignore it.

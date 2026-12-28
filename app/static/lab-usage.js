@@ -1,4 +1,4 @@
-/* CPU and memory a lab uses, and the CPU the server has left. Measured once a minute. */
+/* What a lab uses, and the CPU the server has left. Measured once a minute. */
 (() => {
   const root = document.querySelector("[data-usage-lab]"),
     room = document.querySelector("[data-host-free-cpu]"),
@@ -8,7 +8,8 @@
     U = window.OrviaUnits,
     P = window.OrviaParts;
   let timer,
-    loading = false;
+    loading = false,
+    asked = false;
 
   const gib = (text) => {
     const [used] = U.dockerBytes(text);
@@ -17,11 +18,21 @@
   const put = (scope, name, key, text) =>
     scope.querySelectorAll("[data-" + name + '="' + key + '"]').forEach((node) => (node.textContent = text));
 
-  function total(key, used, whole, pair) {
-    const pct = used != null && whole > 0 ? (100 * used) / whole : null;
+  // "5.6 / 224 코어": the page keeps the second number, only the first one changes.
+  const first = (pair) => pair.split(" / ")[0];
+  // One amount of the lab: its figure, its share of what the lab can use, its bar. full: a full bar is a warning.
+  function amount(key, text, pct, full = true) {
+    put(root, "usage-now", key, text ?? t("재지 못함"));
+    root.querySelectorAll('[data-usage-now="' + key + '"]').forEach((node) => node.classList.toggle("is-none", text == null));
+    root.querySelectorAll('[data-usage-bar="' + key + '"]').forEach((bar) => P.setBar(bar, pct ?? 0, full));
+  }
+  // Compared with the limit where the page names one (data-limit-cpu, data-limit-memory), otherwise with the whole server.
+  function total(key, used, server, pair) {
+    const whole = Number(root.dataset[key === "cpu" ? "limitCpu" : "limitMemory"]) || server,
+      pct = used != null && whole > 0 ? (100 * used) / whole : null;
     put(root, "total-detail", key, pct == null ? t("재지 못함") : pair(used, whole));
     put(root, "usage-total", key, pct == null ? "" : U.percent(pct));
-    root.querySelectorAll('[data-usage-bar="' + key + '"]').forEach((bar) => P.setBar(bar, pct ?? 0));
+    amount(key, pct == null ? null : first(pair(used, whole)), pct);
   }
 
   function render(data) {
@@ -36,46 +47,76 @@
       const at = data.ts && U.clock(data.ts * 1000);
       node.textContent = !at ? t("재지 못함") : stale ? t("새 값이 오지 않음. 마지막 값") + " " + at : t("{time}에 잰 값").replace("{time}", at);
     });
-    // A lab on one shared container has a single figure. Without it the use is unknown, not zero.
-    let cpu = 0,
-      memory = 0,
-      known = !stale && root.dataset.usageShared !== "yes";
+    // What an account's own container uses: nothing while it is off, unknown when it could not be measured.
+    const use = (a) => (stale || !a ? [null, null] : a.running ? [a.cpu == null ? null : a.cpu / 100, gib(a.memory)] : [0, 0]);
+    // A page that came with the states names them (data-usage-state="running"). An older measurement does not take them back.
+    const newer = typeof performance === "object" && data.ts * 1000 > performance.timeOrigin;
+    let known = !stale && root.dataset.usageShared !== "yes",
+      cpu = 0,
+      memory = 0;
     root.querySelectorAll("[data-usage-user]").forEach((line) => {
-      const a = stale ? null : data.accounts.find((x) => x.user === line.dataset.usageUser),
-        cores = !a ? null : !a.running ? 0 : a.cpu == null ? null : a.cpu / 100,
-        used = !a ? null : !a.running ? 0 : gib(a.memory);
-      if (cores == null || used == null) known = false;
-      else {
+      const a = data.accounts.find((x) => x.user === line.dataset.usageUser),
+        [cores, used] = use(a);
+      if (!a) known = false;
+      if (a)
+        line.querySelectorAll("[data-usage-state]").forEach((node) => {
+          if (node.dataset.usageState && !newer) return;
+          node.textContent = t(a.running ? "실행 중" : "꺼져 있음");
+          if (node.classList.contains("state")) node.className = "state " + (a.running ? "is-ok" : "is-warn");
+        });
+      put(line, "usage-value", "cpu", U.cores(cores));
+      put(line, "usage-value", "memory", U.memory(used));
+      line.querySelectorAll('[data-usage-value="cpu"]').forEach((node) => node.classList.toggle("is-none", cores == null));
+      line.querySelectorAll('[data-usage-value="memory"]').forEach((node) => node.classList.toggle("is-none", used == null));
+      line.querySelectorAll("[data-usage-pair]").forEach((node) => {
+        node.textContent = node.dataset.usagePair === "cpu" ? U.coresPair(cores, node.dataset.limit) : U.memoryPair(used, node.dataset.limit);
+      });
+    });
+    // A lab on one shared container has a single figure. Without it the use is unknown, not zero.
+    if (data.shared) [cpu, memory, known] = [data.shared.cpu == null ? null : data.shared.cpu / 100, gib(data.shared.memory), !stale];
+    else
+      for (const [cores, used] of data.accounts.map(use)) {
+        if (cores == null || used == null) known = false;
         cpu += cores;
         memory += used;
       }
-      if (a) line.querySelectorAll("[data-usage-state]").forEach((node) => (node.textContent = t(a.running ? "실행 중" : "꺼져 있음")));
-      put(line, "usage-value", "cpu", U.cores(cores));
-      put(line, "usage-value", "memory", U.memory(used));
-    });
-    if (data.shared) {
-      cpu = data.shared.cpu == null ? null : data.shared.cpu / 100;
-      memory = gib(data.shared.memory);
-      known = !stale;
-    }
     total("cpu", known ? cpu : null, data.cpu_count, U.coresPair);
     total("memory", known ? memory : null, (data.memory_total || 0) / U.GIB, U.memoryPair);
+    window.orviaLabUsage?.(data, stale);
   }
 
+  // The page comes with the amounts of GPU and disk. As it stays open they are read again with the others.
+  function renderStatus(data) {
+    const own = data.labs.find((l) => l.id === lab),
+      gpus = data.gpus.filter((g) => (own?.gpu_indices || [own?.gpu]).includes(g.index)),
+      util = gpus.length ? gpus.reduce((sum, g) => sum + g.util, 0) / gpus.length : null;
+    amount("gpu", util == null ? null : U.percent(util), util, false);
+    amount("disk", own?.used_gb == null ? null : first(U.diskPair(own.used_gb, own.storage_gb)), own?.used_gb == null ? null : (100 * own.used_gb) / own.storage_gb);
+  }
+
+  const get = async (address) => {
+    const r = await fetch(address);
+    if (!r.ok) throw Error();
+    return r.json();
+  };
   async function refresh() {
     clearTimeout(timer);
     if (document.hidden || loading) return;
     loading = true;
     try {
-      const r = await fetch("/api/lab-usage/" + encodeURIComponent(lab));
-      if (!r.ok) throw Error();
-      render(await r.json());
+      render(await get("/api/lab-usage/" + encodeURIComponent(lab)));
     } catch (_) {
       render({ ts: null, accounts: [] });
-    } finally {
-      loading = false;
-      timer = setTimeout(refresh, 60000);
     }
+    if (asked && root?.querySelectorAll('[data-usage-now="disk"]').length)
+      try {
+        renderStatus(await get("/api/status"));
+      } catch (_) {
+        renderStatus({ labs: [], gpus: [] });
+      }
+    asked = true;
+    loading = false;
+    timer = setTimeout(refresh, 60000);
   }
   document.addEventListener("visibilitychange", () => {
     clearTimeout(timer);

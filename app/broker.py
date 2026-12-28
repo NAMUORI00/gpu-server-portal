@@ -204,7 +204,6 @@ def snapshot():
         + " threads",
         ts=int(time.time()),
         updated=time.strftime("%H:%M:%S"),
-        mode="Orvia",
     )
     CACHE.update(time=time.monotonic(), data=data)
     return data

@@ -1,28 +1,28 @@
 {% extends 'base.html' %}
 {% import '_units.html' as units %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>연구실</span>{% endblock %}
+{% import '_parts.html' as parts %}
+{% block title %}연구실 목록 | {% endblock %}
 {% block content %}
 <section class="page-head">
-  <div><h1>연구실</h1><p>연구실 이름을 누르면 몫과 구성원을 볼 수 있습니다.</p></div>
-  <div class="page-actions"><a class="button primary" href="/labs/add">연구실 추가</a></div>
+  <h1 data-word="#labs">연구실</h1>
+  <div class="page-actions"><a class="button primary" href="/labs/add">{{parts.icon('add')}}연구실 추가</a></div>
 </section>
-<section class="panel" aria-label="연구실 목록">
-  <table class="stack-phone">
-    <thead><tr><th>연구실</th><th>상태</th><th>GPU</th><th>디스크</th><th>계정</th><th></th></tr></thead>
+<div class="table-box">
+  <table class="stack-phone is-brief" aria-label="연구실 목록">
+    <thead><tr><th>이름</th><th>상태</th><th>GPU</th><th>디스크</th><th class="num" data-word="#accounts">계정</th><th class="cell-go"></th></tr></thead>
     <tbody>
     {% for lab in data.labs %}
-    {% set running = lab.users|selectattr('status','equalto','running')|list|length %}
     {% set disk_pct = (lab.used_gb / lab.storage_gb * 100) if lab.storage_gb and lab.used_gb is number else none %}
-      <tr>
-        <td class="cell-title"><a href="/labs/{{lab.id}}">{{lab.title}}</a>{% if not lab.writable %} <span class="note">보기만 가능</span>{% endif %}</td>
-        <td><span class="cell-label">상태</span>{% if not lab.users %}<span class="state is-idle">계정 없음</span>{% elif running == lab.users|length %}<span class="state is-ok">실행 중</span>{% elif running %}<span class="state is-warn">일부 꺼져 있음</span>{% else %}<span class="state is-warn">꺼져 있음</span>{% endif %}</td>
-        <td><span class="cell-label">GPU</span><span>GPU {{(lab.gpu_indices or [lab.gpu])|join(', ')}}</span></td>
-        <td><span class="cell-label">디스크</span><span class="with-bar"><span>{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</span>{{units.bar(disk_pct, '디스크 사용량')}}</span></td>
-        <td><span class="cell-label">계정</span><span>{{lab.users|length}}</span></td>
-        <td class="cell-actions"><a class="button btn-sm" href="/labs/{{lab.id}}/accounts">구성원</a></td>
+      <tr class="row-link">
+        <td class="cell-title"><a href="/labs/{{lab.id}}">{{parts.lab_name(lab.title)}}</a>{% if not lab.writable %} <span class="tag">읽기 전용</span>{% endif %}</td>
+        <td>{{parts.lab_state(lab)}}</td>
+        <td><span class="on-phone">GPU </span>{{(lab.gpu_indices or [lab.gpu])|join(', ')}}</td>
+        <td><span class="with-bar"><span><span class="on-phone">디스크 </span><span class="nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</span></span>{{units.bar(disk_pct, '디스크 사용량')}}</span></td>
+        <td class="num"><span class="on-phone" data-word="#accounts">계정 </span>{{lab.users|length}}</td>
+        <td class="cell-go">{{parts.icon('next')}}</td>
       </tr>
-    {% else %}<tr><td colspan="6">등록된 연구실이 없습니다.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="6"><p class="empty">{{parts.icon('lab', 'is-large')}}등록된 연구실이 없습니다.</p></td></tr>{% endfor %}
     </tbody>
   </table>
-</section>
+</div>
 {% endblock %}

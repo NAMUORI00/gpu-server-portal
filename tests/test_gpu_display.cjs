@@ -45,16 +45,30 @@ for(const [name,rows] of Object.entries(JSON.parse(read('amounts.json'))))
   for(const row of rows)
     assert.equal(units[name.replace(/_(.)/,(m,c)=>c.toUpperCase())](...row.slice(0,-1)),row.at(-1),name+' '+row);
 // A shared lab whose total is not in the sample yet is unknown; its members' rows alone must not add up to zero.
-const shown=(shared,sample)=>{
-  const total={},root={dataset:{usageLab:'a',usageShared:shared},querySelectorAll(s){const key=/total-detail="(\w+)"/.exec(s)?.[1];return key?[total[key]??={}]:[]}};
+const measured=(root,sample,opened=0)=>{
   const page={hidden:false,querySelector:s=>s==='[data-usage-lab]'?root:null,addEventListener(){}};
   let done;const window={...context.window,orviaTrReady:{finally(run){done=run()}}};
-  vm.runInNewContext(read('../app/static/lab-usage.js'),{window,document:page,clearTimeout(){},setTimeout(){},fetch:async()=>({ok:true,json:async()=>({ts:Date.now()/1000,cpu_count:224,memory_total:2**41,accounts:[],...sample})})});
-  return done.then(()=>[total.cpu.textContent,total.memory.textContent]);
+  vm.runInNewContext(read('../app/static/lab-usage.js'),{window,document:page,performance:{timeOrigin:opened},clearTimeout(){},setTimeout(){},fetch:async()=>({ok:true,json:async()=>({ts:Date.now()/1000,cpu_count:224,memory_total:2**41,accounts:[],...sample})})});
+  return done;
+};
+const shown=(shared,sample)=>{
+  const total={},root={dataset:{usageLab:'a',usageShared:shared},querySelectorAll(s){const key=/total-detail="(\w+)"/.exec(s)?.[1];return key?[total[key]??={}]:[]}};
+  return measured(root,sample).then(()=>[total.cpu.textContent,total.memory.textContent]);
+};
+// A line that waits for its state gets it from any measurement. One the page came with is kept until a newer measurement.
+const state=(known,opened)=>{
+  const node={textContent:known,dataset:{usageState:known},classList:{contains:()=>false}};
+  const line={dataset:{usageUser:'u'},querySelectorAll:s=>s==='[data-usage-state]'?[node]:[]};
+  const root={dataset:{usageLab:'a',usageShared:'no'},querySelectorAll:s=>s==='[data-usage-user]'?[line]:[]};
+  return measured(root,{accounts:[{user:'u',running:true,cpu:100,memory:'4GiB / 64GiB'}]},opened).then(()=>node.textContent);
 };
 (async()=>{
   assert.deepEqual(await shown('yes',{shared:null}),['재지 못함','재지 못함']);
   assert.match((await shown('yes',{shared:{cpu:250,memory:'4GiB / 64GiB'}})).join(),/^2\.5 .*4/);
   assert.match((await shown('no',{})).join(),/^0 /);
+  const later=Date.now()+60000;
+  assert.equal(await state('',later),'실행 중');
+  assert.equal(await state('stopped',later),'stopped');
+  assert.equal(await state('stopped',0),'실행 중');
 })().catch(e=>{console.error(e);process.exitCode=1});
 console.log('GPU display: measured, idle, unavailable, unattributed, stale, lab filtering, amounts and English passed');

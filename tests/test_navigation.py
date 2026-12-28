@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import pathlib
+import re
 import tempfile
 import time
 import unittest
@@ -36,6 +37,7 @@ class NavigationTests(unittest.TestCase):
             available=[], maintenance=[], jobs=[], storage_limit=100)
         self.calls = []
         self.found = dict(events=[], total=0, page=1, pages=1)
+        self.new_labs = dict(storage_max_gb=100, plans=[], jobs=[])
         self.stub = patch.object(self.web, 'call', side_effect=self.call)
         self.stub.start()
         self.addCleanup(self.stub.stop)
@@ -50,14 +52,43 @@ class NavigationTests(unittest.TestCase):
         if action == 'linux_login': return {'username': 'review', 'token': 'test-token'}
         if action == 'status': return self.data
         if action == 'catalog': return self.catalog
-        if action == 'files': raise ValueError('test only')
-        if action == 'provision_plans': return dict(storage_max_gb=100, plans=[], jobs=[])
+        if action in {'files', 'docker_detail'}: raise ValueError('test only')
+        if action == 'provision_plans': return self.new_labs
         if action == 'provision_sources': return dict(bases=[], registered=[])
         if action == 'records' or request.get('alerts'): return self.found
         if request.get('trend'): return dict(step=900, points=[])
         if request.get('live'): return dict(lines={}, unmounted=[])
         if action in {'register', 'container_rename', 'provision_submit'}: return {'message': 'test only'}
         raise AssertionError('Unexpected action: ' + action)
+
+    def test_a_refusal_without_a_reason_still_says_something(self):
+        self.stub.stop()
+        self.addCleanup(self.stub.start)
+        with patch.object(self.web.socket, 'socket') as wire:
+            wire.return_value.__enter__.return_value.makefile.return_value.readline.return_value = b'{"ok": false, "error": ""}'
+            for action, words in [('grow', '디스크를 확장하지 못했습니다'), ('password', '관리 작업 실패')]:
+                with self.subTest(action=action), self.web.app.test_request_context('/'):
+                    with self.assertRaisesRegex(ValueError, words): self.web.call({'action': action})
+
+    def test_wrong_addresses_stay_in_the_frame_of_the_site(self):
+        page = self.client.get('/labs/nothing')
+        html = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 404)
+        self.assertIn('화면을 찾을 수 없습니다', html)
+        self.assertIn('aria-label="주 메뉴"', html)
+        with self.client.session_transaction() as session: session['language'] = 'en'
+        html = self.client.get('/nowhere').get_data(as_text=True)
+        self.assertIn('Page not found', html)
+        self.assertNotRegex(re.sub(r'<header.*?</header>', '', html, flags=re.S), '[가-힣]')
+        self.assertEqual(self.client.post('/action', data={}).status_code, 403)
+        # A container that is gone is told in the same way, not with the words of the server.
+        page = self.client.get('/containers/docker/' + 'a' * 64)
+        self.assertEqual(page.status_code, 404)
+        self.assertIn('Page not found', page.get_data(as_text=True))
+        # Scripts ask for data: they get no page.
+        plain = self.client.get('/api/nowhere')
+        self.assertEqual(plain.status_code, 404)
+        self.assertNotIn('주 메뉴', plain.get_data(as_text=True))
 
     def test_get_pages_are_read_only_and_shared_container_listed_once(self):
         for route in ['/labs/add', '/labs/add/new', '/labs/add/existing', '/containers', '/containers/alpha', '/containers/alpha/images']:
@@ -81,15 +112,95 @@ class NavigationTests(unittest.TestCase):
         self.data.update(cpu_count=8, memory_total_gib=64, memory_used_gib=8, gpus=[
             gpu(0), gpu(1), gpu(2, external_containers=[dict(name='other-service')]), gpu(3, unresolved_work=True), gpu(4, util=5), gpu(5, used=900)])
         self.data['labs'][0].update(storage_gb=100, used_gb=10)
-        html = self.client.get('/labs/alpha/files').get_data(as_text=True)
-        self.assertIn('<dt>빈 GPU</dt><dd>1 / 6</dd>', html)
+        html = self.client.get('/labs/alpha/gpu').get_data(as_text=True)
+        self.assertIn('<span>빈 GPU</span> 1 / 6', html)
+
+    def test_accounts_have_a_row_and_a_window_with_their_forms_in_both_layouts(self):
+        self.data.update(cpu_count=8, memory_total_gib=64, gpus=[dict(index=0, util=0, used=4, total=143771, temp=30)])
+        self.data['labs'][0].update(storage_gb=100, used_gb=10, storage_path='/srv/labs/alpha')
+        # The work that made a lab is written down without a time. It must not stop the page.
+        self.catalog['jobs'] = [dict(lab='alpha', kind='provision', state='complete', message='made')]
+        for layout in ['shared', 'separate']:
+            self.catalog['labs'][0]['account_layout'] = layout
+            overview = self.client.get('/labs/alpha')
+            self.assertEqual(overview.status_code, 200, layout)
+            self.assertIn('name="action" value="metadata"', overview.get_data(as_text=True))
+            html = self.client.get('/labs/alpha/accounts').get_data(as_text=True)
+            for user in ['alice', 'bob']:
+                self.assertEqual(html.count(f'href="#account-{user}"'), 1)
+                window = re.search(rf'<dialog class="drawer[^"]*" id="account-{user}".*?</dialog>', html, re.S).group(0)
+                self.assertIn(f'ssh -p 2208 {user}@', window)
+                fields = [dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', form)) for form in re.findall(r'<form\b.*?</form>', window, re.S)]
+                common = dict(csrf='test-csrf', lab='alpha', confirm='alpha', user=user)
+                self.assertEqual(fields, [dict(common, action='account_metadata'), dict(common, action='account_password'),
+                    dict(common, action='account_backup'), dict(common, action='account_delete', confirm_user=user, ack_delete='yes')])
+            new = re.search(r'<dialog id="add-account"[^>]*>.*?</dialog>', html, re.S).group(0)
+            self.assertIn('name="action" value="account_create"', new)
+            self.assertIn('<input type="hidden" name="user" value="alice"' if layout == 'shared' else '<select id="add-base-user" name="user"', new)
 
     def test_existing_environment_empty_state_and_mode_links(self):
         html = self.client.get('/labs/add/existing').get_data(as_text=True)
-        self.assertIn('연결 가능한 기존 환경이 없습니다.', html)
+        self.assertIn('연결할 수 있는 컨테이너가 없습니다.', html)
         self.assertIn('href="/labs/add/new"', html)
         self.assertIn('href="/labs/add/existing" class="active"', html)
         self.assertNotIn('<form method="post"><input', html)
+
+    def test_only_a_container_with_a_folder_can_be_connected(self):
+        self.catalog['available'] = [dict(name='bare', image='image:1', mounts=[]), dict(name='ready', image='image:2', mounts=['/srv/a', '/srv/b'])]
+        html = self.client.get('/labs/add/existing').get_data(as_text=True)
+        self.assertEqual(re.findall(r'name="container" value="([^"]+)"', html), ['ready'])
+        self.assertEqual(re.findall(r'<option[^>]*>([^<]+)</option>', html), ['/srv/a', '/srv/b'])
+        self.assertEqual(html.count('data-open="connect-'), 1)
+        self.assertIn('bare', html)
+
+    def test_refused_connection_keeps_what_was_typed(self):
+        self.catalog['available'] = [dict(name=name, image='image:1', mounts=['/srv/a', '/srv/b']) for name in ['first', 'second']]
+        def refused(request):
+            if request['action'] == 'register': raise ValueError('test refusal')
+            return self.call(request)
+        typed = {'id': 'new-lab', 'title': 'New <lab>', 'username': 'alice', 'port': '2222', 'storage': '/srv/b'}
+        with patch.object(self.web, 'call', side_effect=refused):
+            html = self.client.post('/labs/add/existing', data=dict(typed, csrf='test-csrf', container='second')).get_data(as_text=True)
+        other, window = html.split('<dialog id="connect-1"')[1].split('<dialog id="connect-2"')
+        self.assertIn('data-again', window)
+        self.assertIn('test refusal', window)
+        for value in ['value="new-lab"', 'value="New &lt;lab&gt;"', 'value="alice"', 'value="2222"', 'selected>/srv/b<']:
+            self.assertIn(value, window)
+            self.assertNotIn(value, other)
+
+    def test_waiting_plan_leaves_the_list_while_it_is_carried_out(self):
+        plan = dict(id='fresh', title='Fresh', user='carol', index=3, storage_gb=100, port=2300, replace=None, storage_name='fresh', official_image='image:1', source_label='image:1')
+        old = dict(id='provision-%d' % ((time.time() - 9 * 86400) * 1e9), kind='provision', lab='alpha', state='complete', message='old work')
+        self.data['ts'] = int(time.time())
+        self.new_labs.update(plans=[plan], jobs=[old], storage_root='/srv/labs')
+        html = self.client.get('/labs/add/new').get_data(as_text=True)
+        for field in ['name="plan" value="fresh"', 'name="confirm" value="fresh"', 'name="storage_name" value="fresh"', '/srv/labs/fresh']:
+            self.assertIn(field, html)
+        self.assertRegex(html, r'data-plan="fresh">')
+        self.assertRegex(html, r'id="provision-progress" hidden')
+        self.assertNotIn('old work', html)
+        self.assertNotIn('data-busy', html)
+        self.new_labs['jobs'] = [dict(old, id='provision-%d' % (time.time() * 1e9), lab='fresh', state='running', message='new work'), old]
+        html = self.client.get('/labs/add/new').get_data(as_text=True)
+        self.assertRegex(html, r'data-plan="fresh" hidden>')
+        self.assertIn('new work', html)
+        self.assertIn('data-busy', html)
+
+    def test_gpu_of_a_container_outside_the_labs_cannot_be_chosen(self):
+        gpu = lambda index, **more: dict(dict(index=index, util=0, used=4, total=143771, temp=30), **more)
+        self.data['gpus'] = [gpu(0), gpu(1), gpu(2), gpu(3, external_containers=[dict(name='other-service')])]
+        for address, chosen in [('/labs/add/new', '2'), ('/labs/add/new?gpu=1', '1'), ('/labs/add/new?gpu=0', '0'), ('/labs/add/new?gpu=3', '2')]:
+            with self.subTest(address=address):
+                fields = re.findall(r'<input type="radio" name="gpu_index"[^>]*>', self.client.get(address).get_data(as_text=True))
+                self.assertEqual([re.search(r'value="(\d+)"', f)[1] for f in fields], ['2', '1', '0', '3'])
+                self.assertEqual([re.search(r'value="(\d+)"', f)[1] for f in fields if ' checked' in f], [chosen])
+                self.assertEqual([re.search(r'value="(\d+)"', f)[1] for f in fields if ' disabled' in f], ['3'])
+
+    def test_first_lab_comes_from_a_container_that_is_there(self):
+        self.data['labs'] = []
+        html = self.client.get('/labs/add/new').get_data(as_text=True)
+        self.assertNotIn('id="create-lab-form"', html)
+        self.assertIn('class="button primary" href="/labs/add/existing"', html)
 
     def test_old_links_redirect_with_gpu_selection_preserved(self):
         for old, new in [('/provision?gpu=3','/labs/add/new?gpu=3'),('/register','/labs/add/existing'),('/labs/alpha/maintenance','/containers/alpha/maintenance'),('/labs/alpha/images','/containers/alpha/images')]:
@@ -114,12 +225,12 @@ class NavigationTests(unittest.TestCase):
         answer = self.client.get('/monitor', environ_overrides={'QUERY_STRING': 'x=\xff'})
         self.assertEqual(answer.status_code, 302)
 
-    def test_records_are_one_place_with_three_parts_that_only_read(self):
-        for route in ['/records', '/records/work', '/records/alerts', '/records/work?kind=signin&days=90', '/records/alerts?lab=alpha']:
+    def test_records_are_one_place_with_four_parts_that_only_read(self):
+        for route in ['/records', '/records/state', '/records/work', '/records/alerts', '/records/work?kind=signin&days=90', '/records/alerts?lab=alpha']:
             html = self.client.get(route).get_data(as_text=True)
             self.assertIn('<a href="/records" class="active"', html, route)
             self.assertIn('<a href="%s" class="active" aria-current="page">' % route.split('?')[0], html, route)
-            self.assertEqual([part for part in ['/records', '/records/work', '/records/alerts'] if '<a href="%s"' % part not in html], [], route)
+            self.assertEqual([part for part in ['/records', '/records/state', '/records/work', '/records/alerts'] if '<a href="%s"' % part not in html], [], route)
         self.assertLessEqual({c['action'] for c in self.calls}, {'linux_session', 'catalog', 'records', 'telemetry'})
 
     def asked(self, address):
@@ -166,23 +277,29 @@ class NavigationTests(unittest.TestCase):
         self.assertIn('alice', rows[1])
         self.assertIn('알 수 없음', rows[2])
         self.assertIn('<code>unheard_of</code>', rows[2])
-        # Work that goes on is followed on the page; what went wrong is open from the start.
-        self.assertIn('open data-job="job-1"', rows[3])
-        self.assertIn('<details class="fold" open>', rows[4])
-        self.assertIn('why', rows[4])
+        # Work that goes on is followed in its line. What the server said about any other job is one press away.
+        self.assertIn('data-job="job-1"', rows[3])
+        self.assertRegex(rows[3], '<span class="[^"]*" data-job-message>saving</span>')
+        self.assertIn('<span class="state is-bad">실패</span>', rows[4])
+        self.assertNotIn('data-job="', rows[4])
+        self.assertIn('data-open="job-job-2"', rows[4])
+        window = html.split('id="job-job-2"')[1].split('</dialog>')[0]
+        self.assertIn('<dt>내용</dt><dd data-job-message>why</dd>', window)
+        self.assertNotIn('id="job-job-1" open', html)
         # The pages before and after keep what was chosen.
         for page in (1, 3):
             self.assertIn('href="/records/work?days=30&amp;lab=alpha&amp;who=al%26&amp;page=' + str(page) + '"', html)
         # The steps of adding a lab are written in English on the server.
         self.found = dict(total=1, page=1, pages=1, events=[line('provision_submit', 'interrupted', job=dict(id='job-3', message='Allocating persistent storage', path=None))])
         html = self.client.get('/records/work').get_data(as_text=True)
-        self.assertIn('영구 저장공간 할당 중', html)
+        self.assertIn('디스크 만드는 중', html)
         self.assertNotIn('Allocating', html)
 
     def test_a_server_alert_leads_to_the_usage_of_its_day(self):
         self.found = dict(total=1, page=1, pages=1, events=[dict(ts=int(time.mktime((2026, 3, 2, 9, 1, 0, 0, 0, -1))), kind='mount_missing', lab='alpha', subjects=['alpha'])])
         html = self.client.get('/records/alerts').get_data(as_text=True)
-        self.assertIn('<span class="state is-bad">디스크 연결이 끊김</span>', html)
+        self.assertIn('<span class="state is-bad">위험</span>', html)
+        self.assertIn('<td class="cell-title">디스크 연결 끊김</td>', html)
         self.assertIn('href="/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=alpha"', html)
 
     def test_trend_asks_only_for_what_it_knows(self):
@@ -246,9 +363,21 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(answer.status_code, 302)
                 self.assertEqual(answer.headers['Location'], '/')
 
+    def test_failed_sign_in_keeps_the_account_but_not_the_password(self):
+        visitor = self.web.app.test_client()
+        with patch.object(self.web, 'call', side_effect=ValueError('test only')), patch.dict(self.web.attempts, clear=True):
+            html = self.sign_in(visitor, '/login?next=/labs').get_data(as_text=True)
+        frame = html[html.index('sign-in'):]
+        self.assertIn('계정과 비밀번호를 확인하세요.', frame)
+        self.assertIn('name="username" value="review"', frame)
+        self.assertNotIn('test only', html)
+        self.assertIn('로그인하면 보려던 화면으로 이동합니다.', visitor.get('/login?next=/labs').get_data(as_text=True))
+        self.assertNotIn('로그인하면 보려던 화면으로 이동합니다.', visitor.get('/login').get_data(as_text=True))
+
     def test_english_navigation(self):
         with self.client.session_transaction() as session: session['language']='en'
         html=self.client.get('/labs/add').get_data(as_text=True)
-        self.assertIn('Add laboratory', html)
-        self.assertIn('Connect existing environment', html)
-        for name in ['Overview', 'Lab', 'Container', 'Records', 'Access sheet']: self.assertIn('<span>%s</span>' % name, html)
+        self.assertIn('Add lab', html)
+        self.assertIn('Connect existing container', html)
+        menu = html[html.index('class="nav"'):html.index('</aside>')]
+        self.assertEqual(re.findall(r'<span[^>]*>([^<]+)</span>', menu), ['Overview', 'Labs', 'Containers', 'Records', 'Access guide'])

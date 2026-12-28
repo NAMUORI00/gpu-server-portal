@@ -1,22 +1,24 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/containers">컨테이너</a><span class="crumb-sep" aria-hidden="true">/</span><span>{{lab.title}}</span>{% endblock %}
+{# A shared container has a name of its own. Containers that belong to one account each stand under the name of their lab. #}
+{% set shared = current.account_layout == 'shared' %}
+{% set one = containers[0] if shared and containers else none %}
+{% block title %}{{ one.name if one else lab.title }} | {% endblock %}
 {% block content %}
-{% set lead = containers[0] if containers else None %}
 <section class="page-head">
-  <div>
-    <h1>{{lab.title}}</h1>
-    <p class="meta-line">{% if lead %}{{parts.container_state(lead.status)}}{% else %}<span class="state is-warn">컨테이너가 없습니다</span>{% endif %}
-      <span>{{'공용 컨테이너' if current.account_layout=='shared' else '계정별 컨테이너'}}</span>
-      <span><span>계정</span> {{lab.users|length}}</span>
-      {% if not lab.writable %}<span>보기만 가능</span>{% endif %}</p>
+  {{parts.up('/containers', '컨테이너', word='#containers')}}
+  <h1>{% if one %}<span translate="no">{{one.name}}</span>{% else %}{{parts.lab_name(lab.title)}}{% endif %}</h1>
+  <div class="meta-line">
+    {% if one %}{{parts.container_state(one.status)}}<a href="/labs/{{lab.id}}">{{parts.lab_name(lab.title)}}</a>{% else %}{{parts.lab_state(lab)}}<a href="/labs/{{lab.id}}">연구실 보기</a>{% endif %}
+    <span>{{ '공용 컨테이너' if shared else '계정별 컨테이너' }}</span>
+    {% if lab.users %}<span><span data-word="#accounts">계정</span> {{lab.users|length}}</span>{% endif %}
+    {% if not lab.writable %}<span class="tag">읽기 전용</span>{% endif %}
   </div>
-  <div class="page-actions"><a class="button" href="/labs/{{lab.id}}">연구실 보기</a></div>
 </section>
-
 <nav class="tabs" aria-label="컨테이너 관리 메뉴">
-  <a href="/containers/{{lab.id}}"{% if section=='maintenance' %} class="active" aria-current="page"{% endif %}>정보와 관리 작업</a>
-  <a href="/containers/{{lab.id}}/images"{% if section=='images' %} class="active" aria-current="page"{% endif %}>개발환경 바꾸기</a>
+  {% for key, href, name, picture in [('maintenance', '', '정보', 'info'), ('images', '/images', '개발환경', 'image')] %}
+  <a href="/containers/{{lab.id}}{{href}}"{% if section == key %} class="active" aria-current="page"{% endif %}>{{parts.icon(picture)}}<span>{{name}}</span></a>
+  {% endfor %}
 </nav>
-{% if section=='maintenance' %}{% include 'lab_maintenance.html' %}{% else %}{% include 'container_images.html' %}{% endif %}
+{% include 'lab_maintenance.html' if section == 'maintenance' else 'container_images.html' %}
 {% endblock %}
