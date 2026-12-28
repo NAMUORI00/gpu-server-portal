@@ -135,7 +135,7 @@ def cached_accounts(spec):
     return value
 
 
-def refresh_stalest(config, max_age=6 * 3600):
+def refresh_stalest(config, max_age):
     """Queue one scan for the lab whose sizes are oldest, if older than max_age.
 
     The scan itself is the same nice/ionice-idle, time-limited, read-only walk

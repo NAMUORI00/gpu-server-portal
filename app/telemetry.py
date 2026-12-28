@@ -1,6 +1,6 @@
 """Minute-level infrastructure metrics; no command arguments or packet payloads."""
 
-import collections, json, math, os, pathlib, sqlite3, subprocess, threading, time
+import collections, json, logging, math, os, pathlib, sqlite3, subprocess, threading, time
 import hotops
 import gpu_usage
 import history_store
@@ -8,13 +8,13 @@ import storage_usage
 import traffic
 import usage_log
 
-INTERVAL = 60
-RETENTION = 7 * 86400
-# A lab uses the network heavily from so many bytes a second on, for so many minutes in a row. That is
-# noted once, and again only after it was quiet for a while. The server's own line carries 125 MB/s.
-HEAVY = 50 * 10**6
-HEAVY_MINUTES = 3
-QUIET_MINUTES = 10
+# Heavy use of the network by a lab is noted once, and again only after it was quiet for so many minutes. A disk is
+# noted once, too, and again only after its use was so many points below the limit: files come and go on it.
+QUIET_MINUTES, SLACK = 10, 2
+# What an alert is measured against is part of its sample. These are the limits from before they could be set, and
+# neither the samples nor the alerts of that time name them.
+OLD_LIMITS = dict(disk=90, network=50, network_minutes=3)
+KNOWN = dict(history_store.DEFAULT)
 
 
 def database():
@@ -29,6 +29,24 @@ def database():
     )
     p.chmod(0o600)
     return c
+
+
+def settings():
+    """What is set about measuring and keeping. While that cannot be read, what was known last holds."""
+    try:
+        with database() as c:
+            KNOWN.update(history_store.settings(c))
+    except (sqlite3.Error, OSError) as error:
+        logging.warning("The settings of the records could not be read: %s", error)
+    return dict(KNOWN)
+
+
+def docker_disk():
+    """The disk that holds the images and containers. When it is full, nothing new can be made or written there."""
+    try:
+        return __import__("cleanup").disk(2)
+    except (OSError, ValueError, LookupError):
+        return None
 
 
 def network(pid):
@@ -151,15 +169,13 @@ def with_rates(used, before, now, dt, whole):
 
 def sample(previous=None, processes=None):
     config = hotops.cfg()
+    known = settings()
     accounts = []
     shared_totals = {}
     programs = {}
     processes = processes if processes is not None else {}
     names = sorted({hotops.name(s, u) for s in config["labs"].values() for u in s["users"]})
-    ids = hotops.run("docker", "ps", "-aq", timeout=10).split()
-    objects = (
-        json.loads(hotops.run("docker", "inspect", *ids, timeout=15)) if ids else []
-    )
+    objects = hotops.inspect_all(hotops.run("docker", "ps", "-aq", timeout=10).split(), timeout=15)
     lookup = {o["Name"].lstrip("/"): o for o in objects}
     running = [n for n in names if n in lookup and lookup[n]["State"]["Running"]]
     # All counters are read at one moment, the time of the sample. What docker needs longer for comes after them.
@@ -383,8 +399,13 @@ def sample(previous=None, processes=None):
         memory_used=mem["MemTotal"] - mem["MemAvailable"],
         memory_total=mem["MemTotal"],
         cpu_count=os.cpu_count(),
+        # Without an answer the last one holds, or the disk would count as full for the first time a minute later.
+        docker_disk=docker_disk() or (previous or {}).get("docker_disk"),
+        interval=known["interval"],
+        limits={name: known[name] for name in OLD_LIMITS},
     )
     result["network_heavy"] = heavy_network(previous or {}, result)
+    result["disks_high"] = high_disks(previous or {}, result)
     return result
 
 
@@ -398,30 +419,75 @@ def lab_traffic(data):
     return {lab: (total(shared[lab]) if lab in shared else sum(parts.values()), parts) for lab, parts in accounts.items()}
 
 
+def limits_of(data):
+    """What this sample is judged by."""
+    return data.get("limits") or OLD_LIMITS
+
+
+def heavy_so_far(old, new):
+    """What the sample before says about heavy use. Minutes above a lower limit say nothing about a higher one."""
+    return {} if limits_of(new)["network"] > limits_of(old)["network"] else old.get("network_heavy") or {}
+
+
 def heavy_network(old, new):
-    """How long each lab has used the network heavily, and how long it has been quiet since that was noted."""
-    result = {}
+    """How many minutes each lab has used the network heavily, and how many it has been quiet since that was noted."""
+    limits, result, so_far = limits_of(new), {}, heavy_so_far(old, new)
+    # A rate is the average since the sample before, so it counts for all the minutes in between.
+    passed = max(1, round((new["ts"] - old["ts"]) / 60)) if old else 1
     for lab, (rate, _) in lab_traffic(new).items():
-        was = (old.get("network_heavy") or {}).get(lab) or dict(minutes=0, quiet=0, noted=False)
-        if rate >= HEAVY:
-            minutes = was["minutes"] + 1
-            now = dict(minutes=minutes, quiet=0, noted=was["noted"] or minutes >= HEAVY_MINUTES)
+        was = so_far.get(lab) or dict(minutes=0, quiet=0, noted=False)
+        if rate >= limits["network"] * 10**6:
+            minutes = was["minutes"] + passed
+            now = dict(minutes=minutes, quiet=0, noted=was["noted"] or minutes >= limits["network_minutes"])
         else:
-            quiet = was["quiet"] + 1
+            quiet = was["quiet"] + passed
             now = dict(minutes=0, quiet=quiet, noted=was["noted"] and quiet < QUIET_MINUTES)
         if now["minutes"] or now["noted"]:
             result[lab] = now
     return result
 
 
+def disks_of(data):
+    """The disks of the labs by their lab, and under no name the one of Docker, whose images and containers all share."""
+    found = {d["lab"]: d for d in data.get("disks", [])}
+    if data.get("docker_disk"):
+        found[""] = dict(lab="", title="", mounted=True, capacity=data["docker_disk"]["total"], used=data["docker_disk"]["used"])
+    return found
+
+
+def full(disk, percent):
+    return bool(disk.get("capacity") and disk["used"] / disk["capacity"] >= percent / 100)
+
+
+def disks_noted(data):
+    """The disks this sample counts as too full. Samples from before that was written down tell it by their limit."""
+    if "disks_high" in data:
+        return data["disks_high"]
+    return [lab for lab, disk in disks_of(data).items() if full(disk, limits_of(data)["disk"])]
+
+
+def high_disks(old, new):
+    """The disks that are too full. One that was noted stays so until it is clearly below the limit."""
+    limit, noted = limits_of(new)["disk"], disks_noted(old)
+    lower = limit - SLACK if limit == limits_of(old)["disk"] else limit
+    # What cannot be read at the moment stays as it was.
+    return [lab for lab, disk in disks_of(new).items() if (full(disk, lower if lab in noted else limit) if disk.get("capacity") else lab in noted)]
+
+
 def changes(old, new):
-    events = []
+    """What happened between two samples, as (whom it is about, what, which lab).
+
+    An alert names the limit it was measured against behind its kind. Without one it is from before that could be set.
+    """
+    events, limits, so_far = [], limits_of(new), heavy_so_far(old, new)
     for lab, state in (new.get("network_heavy") or {}).items():
-        if state["noted"] and not (old.get("network_heavy") or {}).get(lab, {}).get("noted"):
+        if state["noted"] and not so_far.get(lab, {}).get("noted"):
             rate, accounts = lab_traffic(new)[lab]
             # Who had a good part in it, the most first. Nobody where that cannot be told.
             most = sorted((user for user in accounts if accounts[user] >= rate / 5), key=accounts.get, reverse=True)
-            events += [(user, "network_heavy:%d" % rate, lab) for user in most or [""]]
+            usual = all(limits[name] == OLD_LIMITS[name] for name in ("network", "network_minutes"))
+            kind = "network_heavy:%d" % rate + ("" if usual else ":%dx%d" % (limits["network"], limits["network_minutes"]))
+            events += [(user, kind, lab) for user in most or [""]]
     prior = {a["container"]: a for a in old.get("accounts", [])}
     for a in new["accounts"]:
         p = prior.get(a["container"])
@@ -431,15 +497,22 @@ def changes(old, new):
             )
         elif p and p["started"] != a["started"] and a["running"]:
             events.append((a["user"], "restarted", a["lab"]))
-    prior = {d["lab"]: d for d in old.get("disks", [])}
-    for d in new["disks"]:
-        p = prior.get(d["lab"])
-        full = lambda x: bool(x.get("capacity") and x["used"] / x["capacity"] >= 0.9)
+    # The sample before counts by its own limit, so a lower one tells at once which disks are over it.
+    prior, noted = disks_of(old), disks_noted(old)
+    for lab, d in disks_of(new).items():
+        p = prior.get(lab)
         if not d["mounted"] and (not p or p["mounted"]):
-            events.append((d["title"], "mount_missing", d["lab"]))
-        if full(d) and (not p or not full(p)):
-            events.append((d["title"], "storage_high", d["lab"]))
+            events.append((d["title"], "mount_missing", lab))
+        if lab in disks_noted(new) and lab not in noted:
+            events.append((d["title"], "storage_high" + ("" if limits["disk"] == OLD_LIMITS["disk"] else ":%d%%" % limits["disk"]), lab))
     return events
+
+
+def pause(began):
+    """Waits for the next look. The setting is read again meanwhile, so that a shorter interval counts at once."""
+    rested = time.monotonic() + 5
+    while (left := max(rested, began + settings()["interval"]) - time.monotonic()) > 0:
+        time.sleep(min(left, 30))
 
 
 def collect_forever():
@@ -472,15 +545,15 @@ def collect_forever():
                 history_store.maintain(c, current["ts"], network_summary, usage_log)
             previous = current
         except Exception:
-            __import__("logging").exception("Infrastructure sample failed")
+            logging.exception("Infrastructure sample failed")
         if time.time() - scanned >= 3600:
             # At most one low-priority, read-only folder-size scan per hour.
             scanned = time.time()
             try:
-                storage_usage.refresh_stalest(hotops.cfg())
+                storage_usage.refresh_stalest(hotops.cfg(), KNOWN["folder_hours"] * 3600)
             except Exception:
-                __import__("logging").exception("Storage accounting refresh failed")
-        time.sleep(max(5, INTERVAL - (time.monotonic() - start)))
+                logging.exception("Storage accounting refresh failed")
+        pause(start)
 
 
 def network_summary(samples):
@@ -512,7 +585,7 @@ def network_summary(samples):
             old = prior.get(key)
             if not (
                 old
-                and 0 < dt <= INTERVAL * 3
+                and 0 < dt <= usage_log.gap(previous, current)
                 and a.get("network")
                 and old.get("network")
                 and a.get("identity") == old.get("identity")
@@ -582,7 +655,8 @@ def live(hours):
         raise ValueError("Invalid history window")
     now = int(time.time())
     with database() as c:
-        return history_store.recent(c, now - hours * 3600 - INTERVAL, now + 1)
+        # One value more, so that a line comes in from the edge.
+        return history_store.recent(c, now - hours * 3600 - history_store.settings(c)["interval"], now + 1)
 
 
 def alerts(req):
@@ -629,9 +703,20 @@ def _host_summary():
     )
 
 
-def retention(values=None):
+def choices():
+    """For the page with the settings: what is set, what can be chosen, and how much room the records take."""
     with database() as c:
-        return history_store.settings(c, values)
+        found = dict(history_store.sizes(c), settings=history_store.settings(c))
+    return dict(found, choices={name: known for name, (_, known) in history_store.SETTINGS.items()})
+
+
+def retention(values):
+    """Saves what was changed on that page. Gives all that is set now, and what it was before for the log."""
+    with database() as c:
+        before = history_store.settings(c)
+        now = history_store.settings(c, values)
+    KNOWN.update(now)
+    return dict(settings=now, changed={name: [before[name], now[name]] for name in now if now[name] != before[name]})
 
 
 def start():
@@ -646,13 +731,14 @@ def latest_lab(lab):
     names = {u["name"] for u in config["labs"][lab]["users"]}
     with database() as c:
         row = c.execute("SELECT payload FROM samples ORDER BY ts DESC LIMIT 1").fetchone()
+    interval = settings()["interval"]
     if not row:
-        return dict(ts=None, cpu_count=None, memory_total=None, accounts=[])
+        return dict(ts=None, interval=interval, cpu_count=None, memory_total=None, accounts=[])
     data = json.loads(row[0])
     meta = data.get('gpu_attribution', {})
     meta = dict(meta, unassigned=[r for r in meta.get('unassigned', []) if lab in r.get('labs', [])])
     # What an account sends and receives now, by its container or by its own connections.
     now = lambda a: a.get("rates") or (a.get("sockets") or {}).get("rates")
-    return dict(ts=data["ts"], cpu_count=data.get("cpu_count"), cpu_util=data.get("cpu_util"), memory_total=data.get("memory_total"), shared=data.get("shared_totals", {}).get(lab),
+    return dict(ts=data["ts"], interval=max(interval, usage_log.every(data)), cpu_count=data.get("cpu_count"), cpu_util=data.get("cpu_util"), memory_total=data.get("memory_total"), shared=data.get("shared_totals", {}).get(lab),
         gpu_attribution=meta,
         accounts=[dict({k:a.get(k) for k in ("user","running","cpu","memory","gpu_usage")}, rates=now(a)) for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])

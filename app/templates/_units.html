@@ -50,10 +50,10 @@
 
 {%- macro rate(bytes) -%}{{ file_size(bytes) }}{% if bytes is number %}/s{% endif %}{%- endmacro -%}
 
-{# The one bar for every amount. Its colour changes only when the amount is tight (85% and up).
-   full=false: a busy GPU is no reason to worry and keeps the plain colour. #}
-{%- macro bar(pct, label, attrs='', full=true) -%}
-<progress class="bar{{ ' is-tight' if full and pct is number and pct >= 85 else '' }}" max="100" value="{{ '%.1f'|format([100, [0, pct if pct is number else 0]|max]|min) }}" aria-label="{{ label }}"{{ attrs|safe }}></progress>
+{# The one bar for every amount. Its colour changes only when the amount is tight: from this share on, which can be set
+   for disks (기록 설정). full=false: a busy GPU is no reason to worry and keeps the plain colour. #}
+{%- macro bar(pct, label, attrs='', full=85) -%}
+<progress class="bar{{ ' is-tight' if full and pct is number and pct >= full else '' }}" max="100" value="{{ '%.1f'|format([100, [0, pct if pct is number else 0]|max]|min) }}" aria-label="{{ label }}"{{ attrs|safe }}></progress>
 {%- endmacro -%}
 
 {# 여유 있음 below 60%, 보통 below 85%, 빠듯함 from there. #}

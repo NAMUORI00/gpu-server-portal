@@ -92,7 +92,8 @@
 
   // peak: { ts, value } of the highest single minute, which the averages drawn here do not show. A dot stands
   // at its time and height, and the words at the point of the line that holds it tell it.
-  function chart(container, points, { label, format, max = null, from = Infinity, to = 0, peak = null }) {
+  // pace: how many seconds lie between two values at most, where some of them were taken more often.
+  function chart(container, points, { label, format, max = null, from = Infinity, to = 0, peak = null, pace = 0 }) {
     const box = html("div", "chart"),
       known = points.filter((p) => Number.isFinite(p.value));
     container.append(box);
@@ -111,7 +112,7 @@
     plot.setAttribute("tabindex", "0");
     plot.setAttribute("aria-label", label + ", " + t("마지막 값") + " " + format(known[known.length - 1].value));
     plot.dataset.key = "chart-" + label;
-    drawing.draw(points, { from, to, top, gap: 3 * (steps[steps.length >> 1] || span) });
+    drawing.draw(points, { from, to, top, gap: 3 * Math.max(pace, steps[steps.length >> 1] || span) });
     drawing.mark(peak);
     // A point stands for the time before it.
     const highest = peak && (known.find((p) => p.ts >= peak.ts) || known[known.length - 1]);

@@ -7,7 +7,7 @@
     if (cls) el.className = cls;
     return el;
   };
-  const why = (options, t) => t("재지 못함") + ". " + t(options.stale ? "3분 넘게 새 값이 오지 않았습니다." : "1분 안에 처음 잽니다.");
+  const why = (options, t) => t(options.stale ? "재지 못함(새 값을 받지 못함)" : "재지 못함");
   // Measured and nothing there, which is not the same as not measured.
   const idle = (d) => d.status === "ok" && d.process_count === 0 && d.memory_mib === 0 && d.sm_max_percent === 0;
   const WORDS = { unattributed: "소속을 알 수 없는 작업", unavailable: "재지 못함" };
@@ -15,7 +15,7 @@
   const working = (d) => d.process_count > 0 || d.memory_mib > 0;
   const telling = (d) => working(d) || Boolean(WORDS[d.status]);
   const REASONS = {
-    mps: "여러 작업이 GPU를 함께 써서(MPS) 나눠 잴 수 없음",
+    mps: "작업별로 재지 못함(MPS로 함께 쓰는 GPU)",
     identity_unverified: "어떤 작업인지 확인할 수 없음",
     account_unverified: "어느 계정인지 확인할 수 없음",
   };
@@ -29,6 +29,12 @@
       : [...amounts(d.sm_max_percent, d.memory_mib, t), t("작업 수") + " " + (d.process_count == null ? t("재지 못함") : d.process_count)];
   const describe = (d, t) => parts(d, t).join(", ");
 
+  // What the reader should know about figures, each in one piece: "전송량(받음 + 보냄)  최고 속도(1분 평균)".
+  const notes = (texts) => {
+    const all = node("p", "", "note meta-line");
+    all.append(...texts.map(window.OrviaParts.whole));
+    return all;
+  };
   // One fact, and below it what the reader should know about the figures.
   const fact = (name, value, note) => {
     const row = node("div", ""),
@@ -68,7 +74,7 @@
     else
       box.append(
         list([
-          ...devices.map((d) => line(d.index, parts(d, t), d.status === "partial" && t("재지 못한 작업이 있어 실제보다 적을 수 있습니다."))),
+          ...devices.map((d) => line(d.index, parts(d, t), d.status === "partial" && t("일부 작업 재지 못함(실제보다 적을 수 있음)"))),
           ...more.map(([name, value, note]) => fact(t(name), node("span", value), note && t(note))),
         ]),
       );
@@ -86,10 +92,10 @@
     else
       box.append(
         list(rows.map((r) => line(r.index, ["PID " + r.pid, ...amounts(r.sm_percent, r.memory_mib, t)], t(REASONS[r.reason] || REASONS.account_unverified)))),
-        node("p", t("계정별 사용량에 넣지 않았습니다. 같은 메모리가 두 번 잡힐 수 있어 서로 더하지 마세요."), "note"),
+        notes(["계정별 사용량에서 제외", "서로 더할 수 없음(같은 메모리가 두 번 잡힐 수 있음)"].map(t)),
       );
     target.append(box);
   }
 
-  window.OrviaGpuUsage = { describe, working, telling, renderAccount, renderUnassigned };
+  window.OrviaGpuUsage = { describe, working, telling, notes, renderAccount, renderUnassigned };
 })();

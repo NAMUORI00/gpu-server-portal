@@ -47,7 +47,7 @@
       pair = make("span", "bar-num"),
       pct = (100 * bytes) / Math.max(1, whole);
     if (target === null) {
-      title.append(...breakable(name));
+      title.append(...(own ? breakable(name) : [P.whole(name)]));
       title.translate = !own;
     } else {
       title.append(button(name, target));
@@ -80,7 +80,7 @@
 
   function render(d) {
     const back = P.place(root);
-    el("usage-time").textContent = tr("{time} 기준").replace("{time}", U.when(d.scanned_at * 1000));
+    el("usage-time").textContent = tr(d.refreshing ? "{time} 기준(다시 재는 중)" : "{time} 기준").replace("{time}", U.when(d.scanned_at * 1000));
     trail(d);
     if (path) {
       el("usage-rows").replaceChildren(...d.entries.map((e) => row(e.name, e.bytes, d.selected, e.directory ? e.path : null)));
@@ -89,13 +89,13 @@
       const other = Math.max(0, d.used - d.accounts.reduce((sum, a) => sum + a.bytes, 0));
       el("usage-rows").replaceChildren(
         ...d.accounts.map((a) => row(a.name, a.bytes, d.used, a.path)),
-        row(tr(d.partial ? "재지 못한 파일과 그 밖의 파일" : "그 밖의 파일과 관리 영역"), other, d.used, null, false),
+        row(tr(d.partial ? "그 밖의 파일(재지 못한 파일 포함)" : "그 밖의 파일(관리 영역 포함)"), other, d.used, null, false),
       );
     }
     const empty = Boolean(path) && !d.entries.length;
     el("usage-table").hidden = empty;
-    say(empty ? (path.split("/").length > 3 ? "네 단계까지만 나누어 보여 줍니다. 더 안쪽은 이 폴더의 크기에 들어 있습니다." : "나누어 보여 줄 항목이 없습니다.") : "");
-    remark(d.partial ? "일부 폴더는 재지 못했습니다." : d.refreshing ? "지난번에 잰 값입니다. 다시 재고 있습니다." : "");
+    say(empty ? (path.split("/").length > 3 ? "폴더 목록은 네 단계까지(더 안쪽은 이 폴더의 크기에 포함)" : "나누어 보여 줄 항목이 없습니다.") : "");
+    remark(d.partial ? "일부 폴더 재지 못함" : "");
     // The pressed folder is gone from the list: go on from the way back up, or from the first folder.
     if (moved) (path ? [...el("usage-path").querySelectorAll("button")].pop() : el("usage-rows").querySelector("button"))?.focus({ preventScroll: true });
     else back();
@@ -133,10 +133,10 @@
         el("usage-table").hidden = true;
         say(
           d.state === "queued"
-            ? "다른 연구실을 재고 있어 차례를 기다립니다."
+            ? "대기 중(다른 연구실을 재는 중)"
             : d.state === "unavailable"
               ? "폴더 크기를 재지 못했습니다. 15분 안에 다시 잽니다."
-              : "폴더 크기를 재고 있습니다.",
+              : "폴더 크기 재는 중",
         );
         delay = d.state === "unavailable" ? 60000 : 4000;
         return;

@@ -1,6 +1,7 @@
 /* The window that opens before anything on the server changes: what will be done and to whom, what stops and what stays.
-   Every form with data-review passes through it. data-review-note adds a warning that only this one form needs,
-   data-shared-with names the GPUs a lab keeps sharing and with whom. */
+   Every form with data-review passes through it, unless that says "none" because nothing is lost by what was chosen.
+   data-review-note adds a warning that only this one form needs, data-shared-with names the GPUs a lab keeps sharing and
+   with whom. */
 (() => {
   const approved = new WeakSet();
   const bound = new WeakSet();
@@ -13,7 +14,7 @@
   const CUT = "컨테이너를 새로 만드는 동안 접속과 실행 중인 작업이 끊깁니다.",
     KEPT = "저장한 파일은 그대로입니다.",
     LEFT_ALONE = "접속 중인 계정이나 실행 중인 작업이 있으면 시작하지 않습니다.",
-    OLD_KEPT = "계정, 비밀번호, 개인 폴더는 그대로입니다. 이전 컨테이너는 복구용으로 보관합니다.";
+    OLD_KEPT = "계정, 비밀번호, 개인 폴더는 그대로입니다. 이전 컨테이너는 디스크 정리에서 지울 때까지 보관합니다.";
   const RESTART = [
     ["warn", "모든 계정의 접속과 실행 중인 작업이 끊깁니다."],
     ["info", "GPU를 쓰는 작업이 있으면 시작하지 않습니다."],
@@ -36,7 +37,7 @@
     maintenance_recreate: [
       ["warn", CUT],
       ["ok", "계정, SSH 포트, 저장한 파일, 설치한 패키지는 그대로입니다."],
-      ["ok", "이전 컨테이너는 복구용으로 보관합니다."],
+      ["ok", "이전 컨테이너는 디스크 정리에서 지울 때까지 보관합니다."],
     ],
     lab_separate: [
       ["warn", "SSH 포트가 계정마다 달라집니다."],
@@ -68,6 +69,10 @@
       ["info", "지우기 전에 백업을 만들고 확인합니다. 백업은 연구실 디스크에 남아 빈 용량이 늘지 않습니다."],
       ["ok", "다른 계정은 그대로입니다."],
     ],
+    telemetry_retention: [
+      ["bad", "새 보관 기간보다 오래된 기록을 영구 삭제합니다."],
+      ["info", "기록 파일의 크기는 줄지 않고, 빈자리는 새 기록에 다시 씁니다."],
+    ],
   };
   const LIMITS = {
     release: [
@@ -86,7 +91,17 @@
       ? [["ok", "꺼져 있는 컨테이너를 켭니다."]]
       : action === "lab_share" && fields.get("ack_idle_sessions") === "yes"
         ? EFFECTS.lab_share.map((line) => (line[1] === LEFT_ALONE ? ["warn", "확인한 접속과 쉬고 있는 프로그램을 끝냅니다."] : line))
-        : null;
+        : action === "disk_cleanup"
+          ? [...form.dataset.kinds.split(" ").flatMap((kind) => (CLEANED[kind] ? [CLEANED[kind]] : [])), ["ok", "실행 중인 컨테이너, 연구실 파일, 볼륨은 그대로입니다."]]
+          : null;
+  // A clean-up says what goes with the kinds of things that were chosen (data-kinds).
+  const CLEANED = {
+    container: ["bad", "컨테이너 안에만 저장한 파일도 함께 삭제됩니다. 되돌릴 수 없습니다."],
+    before: ["warn", "합치거나 바꾸기 전의 컨테이너로 되돌릴 수 없게 됩니다."],
+    own_image: ["warn", "이 서버에서 만든 이미지는 다시 내려받을 수 없습니다."],
+    image: ["info", "내려받은 이미지는 필요할 때 다시 내려받을 수 있습니다."],
+    cache: ["info", "다음에 이미지를 만들 때 시간이 더 걸릴 수 있습니다."],
+  };
   const ICONS = { bad: "warn", warn: "warn", info: "info", ok: "check" };
 
   const translate = (value) => (typeof tr === "function" ? tr(value) : value);
@@ -118,7 +133,7 @@
         }
       }
     }
-    if (approved.has(form)) {
+    if (approved.has(form) || form.dataset.review === "none") {
       approved.delete(form);
       return;
     }
@@ -165,12 +180,25 @@
     };
 
     if (form.dataset.labTitle || fields.get("lab")) add("연구실", "", true).append(window.OrviaParts.labName(form.dataset.labTitle || fields.get("lab")));
+    const lists = [];
+    const addNames = (text, names) => {
+      const line = node("p", "", "note", true);
+      line.append(window.OrviaParts.names(names));
+      text.append(line);
+      lists.push(line);
+    };
     if (fields.get("scope") === "all") {
       add("#accounts", "모든 계정");
     } else if (form.dataset.affectedAccounts) {
       const names = form.dataset.affectedAccounts.split(",").map((n) => n.trim()),
         whom = add(names.length > 1 ? "#accounts" : "계정", names.length > 1 ? names.length : names[0], true);
-      if (names.length > 1) whom.append(node("p", names.join(", "), "note", true));
+      if (names.length > 1) addNames(whom, names);
+    }
+    // What only the page knows: how many are chosen in a list, and their names. Then its fields need not be read.
+    const facts = JSON.parse(form.dataset.facts || "[]");
+    for (const [name, value, names] of facts) {
+      const text = add(name, value, true);
+      if (names) addNames(text, names);
     }
     // Here "user" is not a person affected but whose port everybody will use from now on.
     if (action === "lab_share") {
@@ -189,7 +217,7 @@
       ["storage_name", "저장 폴더 이름"],
       ["storage_gb", "디스크"],
     ]) {
-      const val = fields.get(key);
+      const val = facts.length ? null : fields.get(key);
       // data-review-skip: this field names an account that the change does not touch.
       if (key === "user" && (WHOLE_LAB.includes(action) || fields.get("scope") === "all" || form.elements.user?.dataset?.sharedLayout === "yes" || form.elements.user?.dataset?.reviewSkip !== undefined)) continue;
       if (val === null || val === "") continue;
@@ -233,7 +261,7 @@
     let needsAckShared = false,
       needsAckDowntime = false,
       nothingChosen = false,
-      grave = action === "account_delete";
+      grave = ["account_delete", "disk_cleanup", "telemetry_retention"].includes(action);
 
     if (action === "gpu_reconfigure" && !gpus.length) {
       nothingChosen = true;
@@ -303,7 +331,7 @@
       if (form.elements.ack_environment && action === "environment_apply") {
         form.elements.ack_environment.value = "yes";
       }
-      if (form.elements.ack_delete && action === "account_delete") {
+      if (form.elements.ack_delete && ["account_delete", "disk_cleanup"].includes(action)) {
         form.elements.ack_delete.value = "yes";
       }
       if (form.elements.consistency && action === "backup") {
@@ -316,7 +344,11 @@
 
     document.body.append(dialog);
     dialog.showModal();
-    back.focus();
+    // A window taller than the screen is read from its title on, though the keyboard starts at the button.
+    back.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+    // A long list of names scrolls by itself. The keyboard has to get there, too.
+    for (const names of lists) if (names.scrollHeight > names.clientHeight) names.tabIndex = 0;
   }
 
   window.orviaBindReview = (root = document) => {

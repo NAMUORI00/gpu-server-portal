@@ -17,4 +17,6 @@ jobs:
       - run: node tests/test_gpu_display.cjs
       - run: node tests/test_live.cjs
       - run: node tests/test_fields.cjs
+      - run: node tests/test_cleanup.cjs
+      - run: node tests/test_record_settings.cjs
       - run: python -m compileall -q app install.py

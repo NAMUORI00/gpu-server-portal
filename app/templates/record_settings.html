@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% import '_parts.html' as parts %}
+{% block title %}기록 설정 | 기록 | {% endblock %}
+{# One setting. Up to three values stand side by side, more are a list. The server says what can be chosen. #}
+{%- macro choose(name) -%}
+{%- set now = found.settings[name] -%}
+{%- if found.choices[name]|length <= 3 -%}
+<div class="switch" role="radiogroup" aria-label="{{names[name][0]}}">{% for value in found.choices[name] %}<label><input type="radio" name="{{name}}" value="{{value}}"{{ ' checked' if value == now else '' }}>{{value|set_to(name)}}</label>{% endfor %}</div>
+{%- else -%}
+<select name="{{name}}" aria-label="{{names[name][0]}}">{% for value in found.choices[name] %}<option value="{{value}}"{{ ' selected' if value == now else '' }}>{{value|set_to(name)}}</option>{% endfor %}</select>
+{%- endif -%}
+{%- endmacro -%}
+{%- macro row(name, note='', id='') -%}
+<div class="row"><div><h3>{{names[name][0]}}</h3>{% if note or id %}<p{% if id %} id="{{id}}"{% endif %}>{{note}}</p>{% endif %}</div>{{choose(name)}}</div>
+{%- endmacro -%}
+{% set interval = found.settings.interval|set_to('interval') %}
+{% block content %}
+<section class="page-head">
+  {{parts.up('/records', '기록')}}
+  <h1>기록 설정</h1>
+</section>
+{# record-settings.js: the bar says what will change, and review.js asks only before records are deleted. #}
+<form method="post" action="/records/settings" id="record-settings" class="section change-form" data-review="none" data-submit-label="설정 저장" data-sample="{{found.sample or 0}}" data-quarter="{{found.quarter or 0}}">
+  <input type="hidden" name="csrf" value="{{session.csrf}}">
+  <input type="hidden" name="action" value="telemetry_retention">
+  <section class="section">
+    <div class="section-head"><h2>측정</h2></div>
+    <div class="panel rows">
+      {{row('interval', 'CPU, 메모리, GPU, 네트워크, 디스크')}}
+      {{row('folder_hours', '계정별 개인 폴더')}}
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-head"><h2>주의 기준</h2></div>
+    <div class="panel rows">
+      {{row('disk', '현황과 서버 알림에 표시')}}
+      <div class="row"><div><h3>{{names.network[0]}}</h3><p>서버 알림에 표시</p></div><div class="row-pair">{{choose('network')}}{{choose('network_minutes')}}</div></div>
+      {{row('temp', '현황에 표시')}}
+      {{row('cpu', '현황에 표시')}}
+      {{row('memory', '현황에 표시')}}
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-head"><h2>보관 기간</h2></div>
+    <div class="panel rows">
+      {{row('raw_days', id='raw-room')}}
+      {{row('archive_days', id='archive-room')}}
+      {{row('event_days', '컨테이너, 디스크, 네트워크')}}
+      <div class="row"><div><h3>작업 기록</h3><p>로그인과 관리 작업</p></div><span>계속 보관</span></div>
+    </div>
+  </section>
+  <div class="apply-bar"><p role="status"></p><button type="button" disabled>변경 취소</button><button class="primary" disabled>설정 저장</button></div>
+</form>
+<section class="section">
+  <div class="section-head"><h2>측정 기준</h2></div>
+  <dl class="facts is-wide">
+    <div><dt>속도</dt><dd><span class="part">네트워크와 디스크 입출력</span>, <span class="part">{{'{time}(평균)'|fill(time=interval)}}</span></dd></div>
+    <div><dt>그 밖의 값</dt><dd>{{'{time} 간격(순간 값)'|fill(time=interval)}}</dd></div>
+    <div><dt>CPU</dt><dd><span class="part">스레드 1개 = 1코어</span>, <span class="part">{{'서버 전체는 {time}(평균)'|fill(time=interval)}}</span></dd></div>
+    <div><dt>메모리</dt><dd>사용량(파일 캐시 제외)</dd></div>
+    <div><dt>네트워크</dt><dd>컨테이너(받음 + 보냄)<p>공용 컨테이너의 계정(TCP만, 시스템과 아주 짧은 연결 제외)</p></dd></div>
+    <div><dt>재지 못한 시간</dt><dd>CPU, 메모리, GPU 합계에서 제외</dd></div>
+    <div><dt>단위</dt><dd><span class="part">디스크 1 TB = 1,000 GB</span>, <span class="part">메모리 1 GB = 1,024 MB</span></dd></div>
+    <div><dt>수집 제외</dt><dd>명령에 붙인 값, 파일 내용, 통신 내용과 상대 주소</dd></div>
+  </dl>
+</section>
+<script defer src="/static/lab-configuration.js"></script>
+<script defer src="/static/record-settings.js"></script>
+{% endblock %}

@@ -1,4 +1,4 @@
-"""Read-only Docker inventory, workload attribution, and bounded log views."""
+"""Docker inventory, workload attribution, and bounded log views. Nothing here changes a container."""
 import json
 import re
 import subprocess
@@ -141,9 +141,13 @@ def detail(cid, status):
     ports = obj["NetworkSettings"].get("Ports") or obj["HostConfig"].get("PortBindings") or {}
     usage = metrics(obj, status["gpus"])
     indices = set(gpu_indices(obj, status["gpus"])) | {p["gpu"] for p in usage["processes"]}
-    return dict(id=cid, name=name, image=obj["Config"]["Image"], lab=lab,
+    # What is off and belongs to no lab may be removed, or it says why not.
+    line = None if lab or state["Running"] else __import__("cleanup").line_of(cid)
+    return dict(id=cid, name=name, image=obj["Config"]["Image"], lab=lab, cleanup=line,
                 state=state["Status"], started=state["StartedAt"], restarts=obj["RestartCount"],
                 policy=obj["HostConfig"]["RestartPolicy"]["Name"], ports=ports,
+                # Its limit, or the whole server as every screen gives it. docker stats rounds that to "1.968TiB".
+                memory_gib=(obj["HostConfig"].get("Memory") or 0) / 2**30 or status["memory_total_gib"],
                 networks=sorted(obj["NetworkSettings"]["Networks"]),
                 mounts=[dict(source=m["Source"], destination=m["Destination"], rw=m["RW"]) for m in obj["Mounts"]],
                 gpus=[g for g in status["gpus"] if g["index"] in indices], **usage)

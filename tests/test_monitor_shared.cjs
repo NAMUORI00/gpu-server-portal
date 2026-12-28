@@ -14,7 +14,13 @@ class Element {
   addEventListener(name, run) { this.on[name] = run; }
   showModal() { this.open = true; }
   close() { this.open = false; this.on.close?.(); }
-  text() { return [this.textContent, ...this.children.map(c => typeof c === 'string' ? c : c.text())].filter(Boolean).join(' '); }
+  // Everything in it with a space between, but none before a bracket that is only kept in one piece (class "part").
+  text() {
+    return this.children.reduce((said, c) => {
+      const next = typeof c === 'string' ? c : c.text();
+      return said + (said && next && c.className !== 'part' ? ' ' : '') + next;
+    }, this.textContent);
+  }
 }
 const hangul = /[가-힣]/;
 
@@ -47,7 +53,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
       accounts: [account('separate', 'solo', { cpu: 400, memory: '1GiB / 8GiB', rates: { rx: 2, tx: 3 } }), account('shared', 'long', { scope: 'shared_container', memory_used: 7e9, sockets: { rx: 9, tx: 9, since: 1, rates: { rx: 4, tx: 5 } } }), account('shared', 'short', { scope: 'shared_container' })],
       disks: ['shared', 'separate'].map(lab => ({ lab, title: lab + ' lab', mounted: true, used: 100, capacity: 1000, gpu_indices: [] })),
     },
-    history: past, usage, network_usage: [], settings: { raw_days: 7, archive_days: 90 },
+    history: past, usage, network_usage: [], interval: 60, settings: { raw_days: 7, archive_days: 90, disk: 85, temp: 85 },
   });
   const charts = [], asked = [], shown = { address };
   const messages = english ? JSON.parse(read('locales/en.json')) : {};
@@ -65,9 +71,9 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   const rows = () => get('usage-rows').children.map(r => r.text());
   const set = (id, value) => { get(id).value = value; get(id).onchange(); return rows(); };
   const choose = item => set('usage-item', item);
-  const line = name => get('usage-rows').children.find(r => r.text().startsWith(name));
+  const line = name => get('usage-rows').children.find(r => r.text().startsWith(name)), notes = () => get('usage-note').text();
   const look = async row => { charts.length = 0; press(row); await settle(); return get('detail-body').text(); };
-  return { get, rows, set, choose, line, look, charts, asked, shown };
+  return { get, rows, set, choose, line, notes, look, charts, asked, shown };
 }
 
 (async () => {
@@ -84,7 +90,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(rows[4], /^separate lab .*재지 못함/);
   assert.match(rows[5], /^재지 못함: +solo *$/);
   assert.equal(rows.length, 6);
-  assert.match(get('usage-note').textContent, /GPU 메모리를 잡고 있던 시간.*쉰 시간도/);
+  assert.match(page.notes(), /사용 시간\(계산 없이 메모리만 잡은 시간 포함\).*연구실\(계정별 시간의 합\)/);
 
   rows = page.choose('memory');
   assert.match(get('usage-head').text(), /평균 사용량 최대 사용량/);
@@ -98,7 +104,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.equal(rows.length, 3);
   assert.match(page.line('shared lab').text(), /2\.5 코어/);
   for (const name of ['separate lab', 'solo']) assert.match(page.line(name).text(), /4 코어/);
-  assert.match(get('usage-note').textContent, /계정별로 잴 수 없어 연구실 합계만/);
+  assert.match(page.notes(), /공용 컨테이너\(연구실 합계만\)/);
   // The network is counted for each of them, with the highest speed and its time. What was not counted says so.
   rows = page.choose('network');
   assert.match(get('usage-head').text(), /전송량 최고 속도 최고 속도 시각/);
@@ -107,8 +113,8 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(rows[2], /^사용 없음: +short *$/);
   assert.match(rows[3], /^재지 못함: +measured, user0/);
   assert.match(page.line('solo').text(), /3 MB 최고 속도 3 KB\/s/);
-  assert.match(get('usage-note').textContent, /아주 짧은 연결은 계정별 값에 들어가지 않습니다/);
-  assert.doesNotMatch(get('usage-note').textContent, /재지 못한 때|합계만/);
+  assert.match(page.notes(), /전송량\(받음 \+ 보냄\) 최고 속도\(1분 평균\) 공용 컨테이너의 계정\(TCP만, 시스템과 아주 짧은 연결 제외\)/);
+  assert.doesNotMatch(page.notes(), /재지 못함|합계만/);
   // A lab without a value is unknown, not zero.
   rows = page.choose('disk');
   assert.match(page.line('shared lab').text(), /재지 못함/);
@@ -122,7 +128,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.equal(get('detail-title').text(), 'measured');
   assert.equal(page.asked.at(-1), '/api/telemetry/trend?hours=168&lab=shared&user=measured');
   assert.deepEqual(page.charts.map(c => c.label), ['메모리', 'GPU 메모리', '디스크', '네트워크']);
-  assert.match(words, /CPU와 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다/);
+  assert.match(words, /그래프\(1\.5시간 평균\) 점\(1분 최고값\) CPU와 디스크 입출력\(연구실 합계만\)/);
   assert.doesNotMatch(words, /코어|입출력량/);
   get('monitor-detail').close();
   page.choose('gpu');
@@ -135,7 +141,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   words = await page.look(page.line('solo'));
   assert.equal(page.charts.length, 6);
   assert.match(words, /네트워크 받음 2 B\/s, 보냄 3 B\/s.*CPU 4 코어/);
-  assert.doesNotMatch(words, /컨테이너 전체로만/);
+  assert.doesNotMatch(words, /연구실 합계만/);
   await page.look(page.line('shared lab'));
   assert.equal(page.asked.at(-1), '/api/telemetry/trend?hours=168&lab=shared');
   assert.deepEqual(page.charts.map(c => [c.label, c.values[0]]), [['CPU', 2.5], ['GPU 메모리', 1], ['디스크', 1], ['메모리', 1e9 / 1024 ** 3], ['네트워크', 1000], ['디스크 입출력', 2000]]);
@@ -200,7 +206,9 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   page = await open({ history: early });
   assert.deepEqual(about(), [true, false, false, false, false]);
   page = await open({ change: d => ({ ...d, usage: { ...usage, complete: false } }) });
-  assert.match(page.get('usage-note').textContent, /앞부분은 계정별 기록을 시작하기 전이라 빠져 있습니다/);
+  assert.match(page.notes(), /기간 앞부분 빠짐\(보관 기간 지남\)/);
+  page = await open({ change: d => ({ ...d, usage: { ...usage, from_ts: Date.now() / 1000 - 604800, complete: false } }) });
+  assert.match(page.notes(), /기간 앞부분 빠짐\(계정별 기록 시작 전\)/);
 
   // A lab that got one container per account in the middle of the period: its accounts are measured now.
   const before = { ...none, lab: 'separate', user: '', scope: 'shared_container', cpu_avg: 100, cpu_peak: 900, cpu_peak_ts: 9 };
@@ -209,7 +217,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   words = await page.look(page.line('solo'));
   assert.equal(page.charts.length, 6);
   assert.match(words, /CPU 4 코어/);
-  assert.doesNotMatch(words, /컨테이너 전체로만/);
+  assert.doesNotMatch(words, /연구실 합계만/);
   // The highest value of the container it had before is not that of the lab, which the server knows.
   assert.doesNotMatch(page.line('separate lab').text() + await page.look(page.line('separate lab')), /9 코어/);
 
@@ -221,9 +229,9 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   // Accounts whose connections were counted for a part of the time only.
   const late = usage.subjects.map(s => (s.user === 'long' ? { ...s, network_s: 40000, network_partly: true } : s));
   page = await open({ address: '?metric=network', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });
-  assert.match(page.get('usage-note').textContent, /이 기간에는 계정별로 재지 못한 때가 있습니다/);
+  assert.match(page.notes(), /일부 시간 재지 못함\(계정별 값이 실제보다 적을 수 있음\)/);
   page = await open({ address: '?metric=network&lab=separate', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });
-  assert.doesNotMatch(page.get('usage-note').textContent, /재지 못한 때/);
+  assert.doesNotMatch(page.notes(), /재지 못함/);
 
   // Nothing used: the time of a highest value of nothing is left out, in the line, in the window and in the chart.
   const idle = usage.labs.map(l => (l.lab === 'shared' ? { ...l, gpu_busy: 0, gpu_peak: 0 } : l));
@@ -237,18 +245,27 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(words, /현재 .*꺼져 있음.*메모리 0 GB.*네트워크 받음 0 B\/s, 보냄 0 B\/s/);
 
   // Folders that could not be measured are told beside the sizes, on the page and in the window.
-  const unseen = /일부 폴더를 재지 못해 계정별 크기가 실제보다 작을 수 있습니다/;
+  const unseen = /일부 폴더 재지 못함\(계정별 크기가 실제보다 작을 수 있음\)/;
   const small = usage.subjects.map(s => (s.user === 'long' ? { ...s, storage_last: 5e9, storage_last_ts: 5, storage_partly: true } : s));
   page = await open({ address: '?metric=storage', change: d => ({ ...d, usage: { ...usage, subjects: small } }) });
-  assert.match(page.get('usage-note').textContent, unseen);
+  assert.match(page.notes(), unseen);
   assert.match(await page.look(page.line('long')), unseen);
   page = await open({ address: '?metric=storage' });
-  assert.doesNotMatch(page.get('usage-note').textContent, unseen);
+  assert.doesNotMatch(page.notes(), unseen);
 
   // Old values are not shown as if they were new, and an empty period says so.
   page = await open({ age: 600 });
-  assert.match(page.get('monitor-error-text').textContent, /3분 넘게 새 값이 오지 않았습니다/);
+  assert.match(page.get('monitor-error-text').textContent, /\d\d:\d\d(:\d\d)? 기준\(새 값을 받지 못함\)$/);
   assert.doesNotMatch(await page.look(page.line('long')), /현재/);
+  // How old a value may be, and what it is the average of, goes by the interval that was chosen (기록 설정).
+  const slow = intervals => d => ({ ...d, interval: 300, usage: { ...usage, intervals } });
+  page = await open({ address: '?metric=network', age: 600, change: slow([300]) });
+  assert.equal(page.get('monitor-error-text').textContent, '');
+  assert.match(page.notes(), /최고 속도\(5분 평균\)/);
+  assert.match(await page.look(page.line('long')), /점\(5분 최고값\)/);
+  page = await open({ address: '?metric=disk', change: slow([60, 120, 300]) });
+  assert.match(page.notes(), /최고 속도\(1분~5분 평균\)/);
+  assert.deepEqual(page.charts.map(chart => chart.pace), [300, 300, 300, 300]);
   page = await open({ change: d => ({ ...d, latest: null }) });
   assert.match(page.get('usage-none-text').textContent, /기록이 없습니다/);
   assert.deepEqual([page.get('usage-none').hidden, page.get('records-view').hidden, page.get('usage-csv').hidden], [false, true, true]);
@@ -262,7 +279,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(page.get('usage-rows').text(), /long .*2 h.*No usage: +measured.*Not measured: +solo/);
   words = await page.look(page.line('long'));
   assert.doesNotMatch([words, ...['usage-head', 'usage-rows', 'usage-note', 'usage-lab', 'monitor-overview', 'overview-time'].map(id => page.get(id).text())].join(), hangul);
-  assert.match(words, /can only be measured for the whole container/);
+  assert.match(words, /Chart \(1\.5 h average\) Dot \(1 min peak\) CPU and disk I\/O \(lab total only\)/);
 
   // 장치 상태: who has a GPU and who uses it now. Work of nobody known is a warning, and what was not measured is not zero.
   const machine = d => {
@@ -288,13 +305,17 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(page.get('state-disks').children[1].text(), /^separate lab 연결 끊김 *$/);
   assert.match(page.get('state-disks').children[2].text(), /^full lab 빠듯함/);
   assert.equal(page.get('gpu-attribution').hidden, false);
-  assert.match(page.get('unassigned').text(), /GPU 2, PID 4242, GPU 메모리 0\.5 GB, 사용률 재지 못함, .*나눠 잴 수 없음/);
+  assert.match(page.get('unassigned').text(), /GPU 2, PID 4242, GPU 메모리 0\.5 GB, 사용률 재지 못함, 작업별로 재지 못함\(MPS로 함께 쓰는 GPU\)/);
   page = await open({ view: 'state', english: true, change: machine });
   assert.doesNotMatch(['state-gpus', 'state-disks', 'unassigned', 'state-time'].map(id => page.get(id).text()).join(), hangul);
   // Values that are too old say so, and no longer accuse anybody.
   page = await open({ view: 'state', age: 600, change: machine });
-  assert.match(page.get('monitor-error-text').textContent, /3분 넘게/);
+  assert.match(page.get('monitor-error-text').textContent, /새 값을 받지 못함/);
   assert.equal(page.get('gpu-attribution').hidden, true);
+  // From when on a disk or a GPU is told goes by what was chosen (기록 설정).
+  page = await open({ view: 'state', change: d => ({ ...machine(d), settings: { ...d.settings, disk: 95, temp: 60 } }) });
+  assert.match(page.get('state-disks').children[2].text(), /^full lab 정상/);
+  assert.deepEqual([page.get('state-disks').children[2].children[2].children[0].children[1].className, page.get('state-gpus').children[0].children[5].children[0].className], ['bar', 'state is-warn']);
   page = await open({ view: 'state', change: d => ({ ...d, latest: null }) });
   assert.match(page.get('monitor-error-text').textContent, /최근 2시간 동안 잰 값이 없습니다/);
   assert.equal(page.get('records-view').hidden, true);
@@ -304,11 +325,12 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   // The chart itself: what is told to be the period is widened rather than drawing beside the frame.
   const canvas = { Infinity, document: { body: new Element(), documentElement: { lang: 'ko' }, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), addEventListener() {} }, window: { addEventListener() {} } };
   vm.runInNewContext(read('static/visual-metrics.js'), canvas);
-  const drawn = more => {
-    const box = canvas.window.OrviaViz.chart(new Element(), [100, 200, 300].map(ts => ({ ts, value: ts })), { label: 'x', format: String, ...more });
-    return box.children[1].children.find(e => e.class === 'chart-line').d.slice(1).split('L').map(p => +p.split(' ')[0]);
-  };
+  const line = (times, more) => canvas.window.OrviaViz.chart(new Element(), times.map(ts => ({ ts, value: 100 })), { label: 'x', format: String, ...more }).children[1].children.find(e => e.class === 'chart-line').d;
+  const drawn = more => line([100, 200, 300], more).slice(1).split('L').map(p => +p.split(' ')[0]);
   assert.deepEqual([drawn({}), drawn({ from: 200, to: 200 }), drawn({ from: 0, to: 400 }), drawn({ from: 100, to: 250 })], [[0, 200, 400], [0, 200, 400], [100, 200, 300], [0, 200, 400]]);
+  // Taken every minute, then every five: one line. A longer silence leaves a hole.
+  const changed = [60, 120, 180, 240, 300, 600, 900, 1200], pieces = (times, more) => line(times, more).split('M').length - 1;
+  assert.deepEqual([pieces(changed, { pace: 300 }), pieces([...changed, 2400], { pace: 300 }), pieces([60, 120, 180, 600, 660], { pace: 60 })], [1, 2, 2]);
   // The highest minute lies above the averages: it widens the scale and is marked at its own time and height.
   const marked = canvas.window.OrviaViz.chart(new Element(), [100, 200, 300].map(ts => ({ ts, value: ts })), { label: 'x', format: String, peak: { ts: 150, value: 900 } });
   assert.deepEqual([marked.children[0].children[0].children[0], marked.children[1].children.find(e => e.class === 'chart-end').d], ['1000', 'M100.0 10.0h0']);

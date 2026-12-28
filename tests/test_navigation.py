@@ -173,6 +173,18 @@ class NavigationTests(unittest.TestCase):
         self.data['labs'][0]['root_access'] = True
         self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
 
+    def test_the_image_of_a_lab_has_the_same_name_on_every_screen(self):
+        """An environment chosen here runs from an image that Docker only knows by its number."""
+        number = 'sha256:' + 'a1' * 32
+        for user in self.catalog['labs'][0]['users']: user['image'] = number
+        self.data['engine_containers'] = [dict(id='b2' * 32, name='shared-box', state='running', image=number, lab='alpha', gpus=[0])]
+        for name in ['nvidia/cuda:12.4.1', '']:
+            self.data['labs'][0].update(image=name, storage_path='/srv/alpha', used_gb=1, storage_gb=100)
+            for route in ['/containers', '/labs/alpha', '/containers/alpha', '/containers/alpha/images']:
+                with self.subTest(name=name, route=route):
+                    words = re.sub('<[^>]+>', '', self.client.get(route).get_data(as_text=True))
+                    self.assertEqual([one in words for one in ('cuda:12.4.1', 'a1' * 6)], [bool(name), not name])
+
     def test_get_pages_are_read_only_and_shared_container_listed_once(self):
         for route in ['/labs/add', '/labs/add/new', '/labs/add/existing', '/containers', '/containers/alpha', '/containers/alpha/images']:
             response = self.client.get(route)
@@ -483,12 +495,14 @@ class NavigationTests(unittest.TestCase):
     def test_a_server_alert_leads_to_where_it_can_be_looked_into(self):
         at = int(time.mktime((2026, 3, 2, 9, 1, 0, 0, 0, -1)))
         event = lambda kind, lab, *names: dict(ts=at, kind=kind, lab=lab, subjects=list(names))
-        self.found = dict(total=4, page=1, pages=1, events=[event('mount_missing', 'alpha', 'alpha'), event('stopped', 'alpha', 'alice'), event('network_heavy:93400000', 'alpha', 'alice'), event('storage_high', 'gone', 'Gone')])
+        self.found = dict(total=5, page=1, pages=1, events=[event('mount_missing', 'alpha', 'alpha'), event('stopped', 'alpha', 'alice'), event('network_heavy:93400000', 'alpha', 'alice'), event('storage_high', 'gone', 'Gone'), event('storage_high:85%', '', '')])
         html = self.client.get('/records/alerts').get_data(as_text=True)
         self.assertIn('<span class="state is-bad">위험</span>', html)
         self.assertIn('<td class="cell-title">디스크 연결 끊김</td>', html)
-        self.assertRegex(html, r'네트워크 50 MB/s 초과 <span class="note nowrap"><span data-word="#lab-total">연구실 합계</span> 93\.4 MB/s</span>')
-        links = ['/labs/alpha/storage', '/containers/alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;metric=network&amp;lab=alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=gone']
+        self.assertRegex(html, r'네트워크 50 MB/s 이상<span class="part">\(3분 연속\)</span> <span class="note nowrap"><span data-word="#lab-total">연구실 합계</span> 93\.4 MB/s</span>')
+        # The server's own disk belongs to no lab. What can be done about it is on the page for cleaning up.
+        self.assertRegex(html, r'<td class="record-target">서버</td>\s*<td class="cell-title">디스크 85% 이상</td>')
+        links = ['/labs/alpha/storage', '/containers/alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;metric=network&amp;lab=alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=gone', '/containers/docker/cleanup']
         self.assertEqual(re.findall(r'record-by">\s*<a href="([^"]+)"', html), links)
 
     def test_trend_asks_only_for_what_it_knows(self):
@@ -513,6 +527,18 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual([name(day.isoformat()) for day in days], words)
                 self.assertEqual(name('2020-12-24', False), plain)
                 self.assertNotIn(name(today.isoformat(), False), words)
+
+    def test_each_reader_gets_the_own_language_whoever_opens_a_page_first(self):
+        """Jinja works out what holds only fixed values once and keeps it."""
+        from flask import session
+        written = "{{'{n}분'|fill(n=15)}}, {{300|set_to('interval')}}, {{2|account_count}}, {{'2020-12-24'|day_name(False)}}, {{'2020-12-24 14:02:11'|moment(False)}}"
+        with self.web.app.test_request_context('/'):
+            session['language'] = 'ko'
+            page = self.web.app.jinja_env.from_string(written)
+        for language, words in (('ko', '15분, 5분, 계정 2, 2020년 12월 24일, 2020년 12월 24일 14:02'), ('en', '15 min, 5 min, 2 accounts, Dec 24, 2020, Dec 24, 2020, 14:02'), ('ko', '15분, 5분, 계정 2, 2020년 12월 24일, 2020년 12월 24일 14:02')):
+            with self.web.app.test_request_context('/'):
+                session['language'] = language
+                self.assertEqual(page.render(), words)
 
     def test_unknown_lab_and_section_not_found(self):
         for route in ['/containers/unknown','/containers/alpha/delete']:

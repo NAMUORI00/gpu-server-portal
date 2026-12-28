@@ -36,15 +36,15 @@
     return node;
   }
 
-  function render({ stats, gpus: cards, processes }) {
+  function render({ stats, gpus: cards, processes, memory_gib: whole }) {
     const cores = U.cores(stats?.CPUPerc ? parseFloat(stats.CPUPerc) / 100 : null),
       long = /^(\D+[\d.]+) (.+)$/.exec(cores),
-      [used, limit] = U.dockerBytes(stats?.MemUsage),
+      [used] = U.dockerBytes(stats?.MemUsage),
       traffic = U.dockerBytes(stats?.NetIO),
-      memory = limit ? U.memoryPair(used / U.GIB, limit / U.GIB).split(" / ") : [U.memoryBytes(used)];
+      memory = used == null ? [U.memoryBytes(used)] : U.memoryPair(used / U.GIB, whole).split(" / ");
     // "Under 0.1 cores" is long for a figure: there the unit stands beside the number.
     put("cpu", long ? long[1] : cores, long ? long[2] : "");
-    put("memory", memory[0], memory[1] ? "/ " + memory[1] : "", (used / limit) * 100);
+    put("memory", memory[0], memory[1] ? "/ " + memory[1] : "", (100 * used) / U.GIB / whole);
     root.querySelectorAll('[data-use="network"] dd').forEach((dd, i) => (dd.textContent = U.transfer(traffic[i])));
     if (!gpus) return;
     const rows = [];
@@ -105,7 +105,7 @@
       out = frame.querySelector("pre");
     reading = true;
     const logs = await read("logs").catch(() => null);
-    out.textContent = !logs ? tr("로그를 읽지 못했습니다.") : (logs.text || tr("로그가 없습니다.")) + (logs.truncated ? "\n" + tr("(길어서 앞부분만 보여 줍니다)") : "");
+    out.textContent = !logs ? tr("로그를 읽지 못했습니다.") : (logs.text || tr("로그가 없습니다.")) + (logs.truncated ? "\n" + tr("(앞부분만, 32 KB까지)") : "");
     copy.dataset.copy = logs?.text || "";
     copy.hidden = !logs?.text;
     frame.hidden = reading = false;

@@ -1,4 +1,4 @@
-/* What a lab uses, and the CPU the server has left. Measured once a minute. */
+/* What a lab uses, and the CPU the server has left: the newest record of the collector, asked for once a minute. */
 (() => {
   const root = document.querySelector("[data-usage-lab]"),
     room = document.querySelector("[data-host-free-cpu]"),
@@ -26,8 +26,8 @@
 
   // "5.6 / 224 코어": the page keeps the second number, only the first one changes.
   const first = (pair) => pair.split(" / ")[0];
-  // One amount of the lab: its figure, its share of what the lab can use, its bar. full: a full bar is a warning.
-  function amount(key, text, pct, full = true) {
+  // One amount of the lab: its figure, its share of what the lab can use, its bar. full: see OrviaParts.setBar.
+  function amount(key, text, pct, full) {
     put(root, "usage-now", key, text ?? t("재지 못함"));
     root.querySelectorAll('[data-usage-now="' + key + '"]').forEach((node) => node.classList.toggle("is-none", text == null));
     root.querySelectorAll('[data-usage-bar="' + key + '"]').forEach((bar) => P.setBar(bar, pct ?? 0, full));
@@ -50,7 +50,7 @@
   }
 
   function render(data) {
-    const stale = !data.ts || Date.now() / 1000 - data.ts > 180;
+    const stale = !data.ts || Date.now() / 1000 - data.ts > 3 * (data.interval || 60);
     if (room) {
       const free = stale || data.cpu_util == null ? null : data.cpu_count * (1 - data.cpu_util / 100);
       room.textContent = U.coresPair(free, data.cpu_count);
@@ -59,7 +59,7 @@
     if (data.ts) window.orviaSeen?.(data.ts * 1000);
     root.querySelectorAll("[data-usage-time]").forEach((node) => {
       const at = data.ts && U.clock(data.ts * 1000);
-      node.textContent = !at ? t("재지 못함") : stale ? t("새 값이 오지 않음. 마지막 값") + " " + at : t("{time} 기준").replace("{time}", at);
+      node.textContent = at ? t(stale ? "{time} 기준(새 값을 받지 못함)" : "{time} 기준").replace("{time}", at) : t("재지 못함");
     });
     // What a container uses: nothing while it is off, unknown when it could not be measured.
     const use = (a) => (stale || !a ? [null, null] : a.running ? [a.cpu == null ? null : a.cpu / 100, gib(a.memory)] : [0, 0]);
@@ -110,7 +110,7 @@
       gpus = data.gpus.filter((g) => (own?.gpu_indices || [own?.gpu]).includes(g.index)),
       util = gpus.length ? gpus.reduce((sum, g) => sum + g.util, 0) / gpus.length : null;
     amount("gpu", util == null ? null : U.percent(util), util, false);
-    amount("disk", own?.used_gb == null ? null : first(U.diskPair(own.used_gb, own.storage_gb)), own?.used_gb == null ? null : (100 * own.used_gb) / own.storage_gb);
+    amount("disk", own?.used_gb == null ? null : first(U.diskPair(own.used_gb, own.storage_gb)), own?.used_gb == null ? null : (100 * own.used_gb) / own.storage_gb, data.settings?.disk);
   }
 
   function highest(rate, ts) {

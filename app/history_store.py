@@ -4,9 +4,27 @@ import copy
 import json
 import time
 
+from usage_log import every, gap
+
 STEP = 900
 PAGE = 50
-DEFAULT = {"raw_days": 7, "archive_days": 90}
+# What can be set about measuring and keeping: the usual value, and all that can be chosen. The page gets this table
+# with its answer. The shortest interval is a minute: every look costs the server something, and the labs work on it.
+# Minutes must never be kept longer than the quarters they are summed up in, or nothing new would be summed up.
+SETTINGS = {
+    "interval": (60, (60, 120, 300)),  # seconds from one look to the next
+    "folder_hours": (6, (6, 12, 24)),  # how old the sizes of a lab's folders may become
+    "disk": (85, (80, 85, 90, 95)),  # percent from which on something is told: this one also as an alert
+    "memory": (85, (80, 85, 90, 95)),
+    "cpu": (85, (80, 85, 90, 95)),
+    "temp": (85, (75, 80, 85, 90)),  # degrees of a GPU
+    "network": (50, (10, 25, 50, 100)),  # megabytes a second of one lab. The server's own line carries 125
+    "network_minutes": (3, (1, 3, 5, 10)),  # for so many minutes in a row
+    "raw_days": (7, (1, 3, 7)),
+    "archive_days": (90, (30, 60, 90, 180, 365)),
+    "event_days": (90, (30, 60, 90, 180, 365)),
+}
+DEFAULT = {name: usual for name, (usual, _) in SETTINGS.items()}
 
 
 def schema(c):
@@ -24,21 +42,44 @@ def schema(c):
     )
 
 
+def choice(name, value):
+    """The value of SETTINGS that is meant, or None if it cannot be chosen."""
+    return next((one for one in SETTINGS[name][1] if one == value), None)
+
+
 def settings(c, values=None):
+    """What is set about measuring and keeping. `values` changes some of it, and the rest stays.
+
+    A row from before there was a setting, or one that cannot be read, is filled up with the usual values: it must not
+    stop the collector.
+    """
     schema(c)
-    if values is not None:
-        raw, archive = (
-            int(values.get("raw_days", 7)),
-            int(values.get("archive_days", 90)),
-        )
-        if raw not in (1, 3, 7) or archive not in (30, 60, 90, 180):
-            raise ValueError("Invalid retention period")
-        c.execute(
-            "INSERT OR REPLACE INTO history_settings VALUES(1,?)",
-            (json.dumps(dict(raw_days=raw, archive_days=archive)),),
-        )
     row = c.execute("SELECT payload FROM history_settings WHERE id=1").fetchone()
-    return json.loads(row[0]) if row else DEFAULT.copy()
+    try:
+        stored = dict(json.loads(row[0])) if row else {}
+    except (TypeError, ValueError):
+        stored = {}
+    # Alerts were kept as long as the summaries before they had a period of their own.
+    stored.setdefault("event_days", stored.get("archive_days"))
+    known = {name: choice(name, stored.get(name)) or usual for name, usual in DEFAULT.items()}
+    if values is not None:
+        if not isinstance(values, dict) or not set(values) <= set(SETTINGS):
+            raise ValueError("알 수 없는 설정입니다. 화면을 새로 연 뒤 다시 하세요.")
+        changed = {name: choice(name, value) for name, value in values.items()}
+        if None in changed.values():
+            raise ValueError("선택할 수 없는 값입니다. 화면을 새로 연 뒤 다시 하세요.")
+        known.update(changed)
+        c.execute("INSERT OR REPLACE INTO history_settings VALUES(1,?)", (json.dumps(known),))
+    return known
+
+
+def sizes(c):
+    """About how many bytes one sample and one quarter of an hour take, from the newest of them. None: there is none yet."""
+    typical = lambda table: c.execute(
+        "SELECT avg(length(payload)) FROM (SELECT payload FROM " + table + " ORDER BY ts DESC LIMIT 20)"
+    ).fetchone()[0]
+    quarter = [typical(table) for table in ("rollups", "usage_rollups")]
+    return dict(sample=typical("samples"), quarter=sum(n or 0 for n in quarter) or None)
 
 
 def traffic(d):
@@ -160,10 +201,8 @@ def maintain(c, now, summarize, usage=None):
             "DELETE FROM samples WHERE ts<? AND ts<(SELECT MAX(ts) FROM samples WHERE ts<?)",
             (cutoff, cutoff),
         )
-    expiry = (int(now) - cfg["archive_days"] * 86400) // STEP * STEP
-    c.execute("DELETE FROM rollups WHERE ts<?", (expiry,))
-    c.execute("DELETE FROM usage_rollups WHERE ts<?", (expiry,))
-    c.execute("DELETE FROM events WHERE ts<?", (expiry,))
+    for table, period in (("rollups", "archive_days"), ("usage_rollups", "archive_days"), ("events", "event_days")):
+        c.execute("DELETE FROM " + table + " WHERE ts<?", ((int(now) - cfg[period] * 86400) // STEP * STEP,))
 
 
 def merge_network(groups):
@@ -218,15 +257,11 @@ def query(c, since, until, summarize, usage=None):
     ):
         archived_ts.append(ts)
         archived.append(json.loads(payload))
-    # A retained predecessor may be the sole raw row of an older bucket.
-    if (
-        raw
-        and c.execute("SELECT 1 FROM rollups WHERE ts=?", (boundary,)).fetchone()
-        and raw[0]["ts"] < int(time.time()) - cfg["raw_days"] * 86400
-    ):
-        extra = c.execute(
-            "SELECT payload FROM rollups WHERE ts=?", (boundary,)
-        ).fetchone()
+    # The oldest sample of all is kept for the difference to the next one. It then stands alone in its quarter, and
+    # what the quarter really held is in the summary.
+    alone = raw and all(d["ts"] >= boundary + STEP for d in raw[1:2])
+    extra = c.execute("SELECT payload FROM rollups WHERE ts=?", (boundary,)).fetchone() if alone else None
+    if extra and not c.execute("SELECT 1 FROM samples WHERE ts<? LIMIT 1", (raw[0]["ts"],)).fetchone():
         archived.append(json.loads(extra[0]))
         archived_ts.append(boundary)
         raw = [d for d in raw if d["ts"] >= boundary + STEP]
@@ -241,7 +276,7 @@ def query(c, since, until, summarize, usage=None):
     # The minute that ends in the period belongs to it, as in the stored quarters and in the line. A longer pause that
     # began before the period does not: most of what it carried is older.
     predecessor = json.loads(prior[0]) if prior else None
-    if predecessor and predecessor["ts"] < since - 180:
+    if predecessor and predecessor["ts"] < since - gap(predecessor, raw[0]):
         predecessor = None
     networks = [a["network"] for a in archived]
     networks.append(summarize(([predecessor] if predecessor else []) + raw))
@@ -285,8 +320,8 @@ def query(c, since, until, summarize, usage=None):
         archive=bool(archived),
         from_ts=since,
         to_ts=until,
-        interval=60,
-        retention_days=cfg["archive_days"],
+        # The next value comes by what is set now. The newest one can still be from before that.
+        interval=max(cfg["interval"], every(latest or {})),
     )
 
 
@@ -311,6 +346,7 @@ def alerts(c, since, until, lab=None, page=1):
         total=total,
         page=page,
         pages=pages,
+        kept=settings(c)["event_days"],
     )
 
 
@@ -334,10 +370,11 @@ def recent(c, since, until):
     a lab's network. None was not measured, and a container that is off uses nothing. Samples are large, so
     only these figures are kept of each one while the next is read.
     """
-    rows, last = [], {}
+    rows, last, interval = [], {}, settings(c)["interval"]
     figure = lambda value, unit=1: None if value is None else round(value / unit, 1)
     for (payload,) in c.execute("SELECT payload FROM samples WHERE ts>=? AND ts<? ORDER BY ts", (since, until)):
         last = json.loads(payload)
+        interval = max(interval, every(last))
         row = dict(ts=last["ts"], cpu=figure(last.get("cpu_util")), memory=figure(last["memory_used"], 2**30))
         for g in last["gpus"]:
             row["gpu-%d" % g["index"]] = figure(g["util"])
@@ -358,6 +395,7 @@ def recent(c, since, until):
     return dict(
         lines={name: [row.get(name) for row in rows] for name in sorted({name for row in rows for name in row})},
         unmounted=[d["lab"] for d in last.get("disks", []) if d.get("mounted") is False],
+        interval=interval,
     )
 
 
@@ -368,20 +406,16 @@ def trend(c, since, until, lab, user, usage):
     quarter-hour totals behind the usage table.
     """
     until = min(until, int(time.time()) + 1)
-    unit = 60 if until - since <= 6 * 3600 else STEP
-    step = max(1, -(-(until - since) // (125 * unit))) * unit
-    if unit == STEP:
-        pieces = list(quarters(c, since, until, usage))
+    if until - since > 6 * 3600:
+        unit, pieces = STEP, list(quarters(c, since, until, usage))
     else:
         samples = [
             json.loads(r[0])
             for r in c.execute("SELECT payload FROM samples WHERE ts>=? AND ts<? ORDER BY ts", (since, until))
         ]
-        pieces = [
-            (a["ts"], b["ts"], usage.summarize([a, b]))
-            for a, b in zip(samples, samples[1:])
-            if b["ts"] - a["ts"] <= usage.GAP
-        ]
+        unit = max(map(every, samples), default=60)
+        pieces = [(a["ts"], b["ts"], usage.summarize([a, b])) for a, b in zip(samples, samples[1:]) if b["ts"] - a["ts"] <= gap(a, b)]
+    step = max(1, -(-(until - since) // (125 * unit))) * unit
     totals = usage.report(usage.merge([usage.only(p[2], lab) for p in pieces], since), since, until)
     if user is None:
         row = next((l for l in totals["labs"] if l["lab"] == lab), {})

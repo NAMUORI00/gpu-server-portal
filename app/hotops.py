@@ -33,6 +33,18 @@ def obj(n):
     return json.loads(run("docker", "inspect", n))[0]
 
 
+def inspect_all(ids, kind="container", timeout=120):
+    """What Docker says about these containers or images. One that was removed a moment ago is left out."""
+    if not ids:
+        return []
+    try:
+        return json.loads(run("docker", *([] if kind == "container" else [kind]), "inspect", *ids, timeout=timeout))
+    except subprocess.CalledProcessError as error:
+        if all("no such" in line.lower() for line in (error.stderr or "?").splitlines()):
+            return json.loads(error.output)
+        raise
+
+
 def authorize(req):
     c = cfg()
     lab = req.get("lab")
@@ -61,8 +73,7 @@ def authorize(req):
 def catalog():
     c = cfg()
     result = []
-    ids = run("docker", "ps", "-aq").split()
-    all_objects = json.loads(run("docker", "inspect", *ids)) if ids else []
+    all_objects = inspect_all(run("docker", "ps", "-aq").split())
     lookup = {o["Name"].lstrip("/"): o for o in all_objects}
     for key, s in c["labs"].items():
         users = []

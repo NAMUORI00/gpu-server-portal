@@ -13,14 +13,17 @@ The portal maps a GPU server into laboratories, accounts and shared storage. Ope
 - Confirmed GPU reassignment, official NVIDIA image replacement and environment recreation with persistent data preservation and rollback records.
 - CPU/memory limits, online storage growth for managed ext4 loop devices and live file backups.
 - User/path storage accounting: allocated blocks, hidden caches, ranked paths and explicit partial results, with low-priority cached scans.
-- Minute-level CPU, memory, GPU, network packet/byte and runtime metrics; seven-day retention and 2-hour/24-hour/7-day views.
+- CPU, memory, GPU, network packet/byte and runtime metrics every one, two or five minutes. How long records stay and from when on disks, network use and temperature are pointed out can be set as well.
 - Network use, highest speed and its time per laboratory and per account, also for accounts that share one container; heavy use is noted among the server alerts.
+- Disk cleanup: what images, containers, volumes and build cache take on the server's disk, what of it nothing uses any more, and removing that after a confirmation.
 - Process names and status-change events; no command arguments, packet payloads or file contents are collected by monitoring.
 - English/Korean UI and access PDFs generated from registered configuration. Passwords are excluded from PDFs.
 
 ## Operational boundaries
 
 GPU and base-image changes require confirmed environment recreation and interrupt running tasks. Memory reduction requires a restart; removing resource limits can require recreation. Persistent bindings are preserved, and writable roots are snapshotted for same-environment recreation. Other labs are not restarted. Host Docker/NVIDIA services are not restarted by these actions.
+
+Disk cleanup offers only what nothing uses: containers that are off and belong to no lab, the originals a finished change put aside, and unused images, networks and build cache. Laboratory containers, running containers and volumes are listed with the reason and stay. See [operations](docs/OPERATIONS.md#disk-cleanup).
 
 Official image updates can grant container-local sudo when selected. Researchers do not receive the host Docker socket or host administrator access. Shared-kernel containers are not virtual machines.
 
@@ -56,7 +59,7 @@ python3 -m unittest discover -s tests -v
 node --check app/static/console.js
 ```
 
-The control broker runs as root behind an owner-restricted Unix socket. The web process runs as a dedicated non-login account. Every live mutation checks both lab and GPU allowlists. No user-provided shell command is accepted. See [security notes](SECURITY.md) before extending control actions.
+The control broker runs as root behind an owner-restricted Unix socket. The web process runs as a dedicated non-login account. Every live mutation of a laboratory checks both lab and GPU allowlists. The disk cleanup removes only what nothing uses, and a stopped container outside the laboratories holds no GPU. No user-provided shell command is accepted. See [security notes](SECURITY.md) before extending control actions.
 
 ## Validation scope
 

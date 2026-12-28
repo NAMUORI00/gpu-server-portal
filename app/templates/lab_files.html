@@ -5,7 +5,7 @@
 {# A long name goes on in the next line after one of its underscores. #}
 {%- macro label(entry) -%}{{parts.icon('folder' if entry.directory else 'file')}}<span translate="no">{{entry.name|replace('_', '_<wbr>'|safe)}}</span>{% if entry.directory %} <span class="sr-only">폴더</span>{% endif %}{%- endmacro -%}
 <section class="section">
-  <div class="section-head"><h2>파일</h2><p class="note section-lead">읽기 전용입니다. 텍스트 파일은 64 KB까지 보이며, 숨긴 파일은 나오지 않습니다.</p></div>
+  <div class="section-head"><h2>파일</h2><p class="note section-lead">읽기 전용, 텍스트 파일(64 KB까지), 숨긴 파일 제외</p></div>
   <nav class="crumbs folder-path" aria-label="폴더 경로">
     {%- if steps %}<a href="{{url_for('lab_page', lab_id=lab.id, section='files')}}"><code translate="no">{{lab.storage_path}}</code></a>{% else %}<code translate="no" aria-current="page">{{lab.storage_path}}</code>{% endif %}
     {%- for step in steps %}<span>{{parts.icon('next')}}{% if loop.last %}<span translate="no" aria-current="page">{{step}}</span>{% else %}<a href="{{url_for('lab_page', lab_id=lab.id, section='files', path=steps[:loop.index]|join('/'))}}" translate="no">{{step}}</a>{% endif %}</span>{% endfor -%}

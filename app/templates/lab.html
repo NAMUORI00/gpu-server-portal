@@ -18,6 +18,7 @@
 {% endfor %}
 {% set util = (ns.util / ns.count) if ns.count else 0 %}
 {% set disk_pct = (lab.used_gb / lab.storage_gb * 100) if lab.storage_gb and lab.used_gb is number else none %}
+{% set disk_limit = (data.settings or {}).disk or 85 %}
 {% set shared = current.account_layout == 'shared' %}
 {# /resources is the old address of the limits. #}
 {% set part = 'limits' if section == 'resources' else section %}

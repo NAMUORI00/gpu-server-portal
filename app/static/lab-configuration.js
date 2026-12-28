@@ -28,8 +28,7 @@ window.OrviaChange = (form, { read, restore }) => {
   // read() gives the changes and in `mark` what they cost. `wrong` says why they cannot be applied: a sentence, or the
   // field with the wrong number.
   function render(event) {
-    const { changes = [], wrong = null, mark = null } = read(),
-      resting = undo.disabled;
+    const { changes = [], wrong = null, mark = null } = read();
     form.querySelectorAll("input[type=number]").forEach((field) => field.setAttribute("aria-invalid", String(field === wrong)));
     if (wrong) text.textContent = wrong.validity ? faultOf(wrong) : wrong;
     else if (changes.length) text.replaceChildren(...changes.map(change), ...(mark ? [mark] : []));
@@ -37,8 +36,9 @@ window.OrviaChange = (form, { read, restore }) => {
     text.classList.toggle("is-bad", Boolean(wrong));
     undo.disabled = !wrong && !changes.length;
     apply.disabled = Boolean(wrong) || !changes.length;
-    // From here on the bar covers the lower edge of the window. What was just changed must not lie behind it.
-    if (resting && !undo.disabled) event?.target.scrollIntoView({ block: "nearest" });
+    // The bar covers the lower edge of the window, and more of it with every change. What was just changed must not lie behind it.
+    const hidden = event && !undo.disabled ? event.target.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : 0;
+    if (hidden > 0) scrollBy(0, hidden + 16);
   }
 
   undo.addEventListener("click", () => {

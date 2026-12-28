@@ -24,7 +24,7 @@ const tr = (text) => {
     dialog.querySelector("[data-session-login]").href =
       "/login?next=" + encodeURIComponent(location.pathname + location.search);
     const note = () => {
-      dialog.querySelector("[data-session-seen]").textContent = tr("보이는 숫자는 {time} 값이며 더 바뀌지 않습니다.").replace("{time}", clock(seen));
+      dialog.querySelector("[data-session-seen]").textContent = tr("화면의 숫자: {time} 기준(더 바뀌지 않음)").replace("{time}", clock(seen));
     };
     note();
     window.orviaTrReady.finally(note);
@@ -182,8 +182,9 @@ document.addEventListener("keydown", (event) => {
 (() => {
   const KEPT = "refused-form",
     FIELDS = "input:not([type=hidden], [type=password], [type=radio], [type=checkbox]), select, textarea",
-    // The windows of all labs and containers have the same names. These two tell whose window it was.
-    whose = (form) => [form.elements.lab?.value, form.elements.user?.value].join("/");
+    // The windows of all labs and containers have the same names. These two tell whose window it was, unless one of
+    // them is chosen in the window itself: then it is one of the things to be put back.
+    whose = (form) => [...form.querySelectorAll("[type=hidden]")].filter((field) => ["lab", "user"].includes(field.name)).map((field) => field.value).join("/");
   let sent = new WeakSet();
   window.addEventListener("pageshow", () => (sent = new WeakSet()));
   document.addEventListener("submit", (event) => {
@@ -497,6 +498,7 @@ if (jobs) {
     if (!document.hidden) refreshJobs();
   });
   timer = setTimeout(refreshJobs, 5000);
+  window.orviaRefreshJobs = refreshJobs;
 }
 
 /* On a phone a row of tabs can be longer than the window. It begins with the open one in sight. */

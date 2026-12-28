@@ -30,7 +30,7 @@
   </div>
 </section>
 {% endif %}
-<form method="post" action="/hot-action" class="section lab-change" data-limits='{{limits.list|tojson}}' data-limit-transition="live" data-review data-submit-label="한도 적용" data-lab-title="{{lab.title}}"{% if shared %} data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% endif %}>
+<form method="post" action="/hot-action" class="section change-form" data-limits='{{limits.list|tojson}}' data-limit-transition="live" data-review data-submit-label="한도 적용" data-lab-title="{{lab.title}}"{% if shared %} data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% endif %}>
   <input type="hidden" name="csrf" value="{{session.csrf}}">
   <input type="hidden" name="action" value="resources">
   <input type="hidden" name="lab" value="{{lab.id}}">
