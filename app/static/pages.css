@@ -60,6 +60,130 @@
   }
 }
 
+/* ---------- 디스크 정리: what lies on the server's disk, and what may go ---------- */
+.disk-table .bar-num {
+  grid-template-columns: 200px 72px;
+}
+/* The same in the record of the work, by kind. */
+.removed + .removed {
+  margin-top: 12px;
+}
+.pick-table :is(td, th) > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+.pick-table label > input {
+  margin-top: 1px;
+}
+.pick-table .cell-title .note,
+.pick-about > .note {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pick-table tr:has(input) {
+  cursor: pointer;
+}
+.pick-table tr:has(:checked) > td {
+  background: var(--accent-soft);
+}
+.pick-table .cell-go > a {
+  color: inherit;
+}
+@media (min-width: 801px) {
+  .disk-table .is-bar {
+    width: 336px;
+  }
+  .disk-table .num {
+    width: 136px;
+  }
+  .pick-table {
+    table-layout: fixed;
+  }
+  .pick-table th:nth-child(2) {
+    width: 136px;
+  }
+  .pick-table th:nth-child(3) {
+    width: 232px;
+  }
+  .pick-table th:nth-child(4) {
+    width: 112px;
+  }
+  .pick-table .cell-go {
+    width: 48px;
+  }
+  .pick-table tbody tr:has(input:not(:checked)):hover > td {
+    background: var(--surface-2);
+  }
+}
+@media (max-width: 800px) {
+  /* Name and size, the bar over the whole width, then its share and how much of it may go. */
+  .table-box > .disk-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px;
+  }
+  .table-box > .disk-table tr > * {
+    padding: 0;
+  }
+  .disk-table td:has(> .bar-num),
+  .disk-table .bar-num {
+    display: contents;
+  }
+  .table-box > .disk-table .num {
+    text-align: right;
+  }
+  .disk-table td:nth-child(3) {
+    grid-area: 1 / 2;
+  }
+  .disk-table .bar {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .disk-table .bar-num > :not(.bar) {
+    grid-area: 3 / 1;
+    text-align: left;
+  }
+  .disk-table td:nth-child(4) {
+    grid-area: 3 / 2;
+  }
+  .disk-table td:empty,
+  .disk-table span:empty {
+    display: none;
+  }
+  /* The head has only the box that takes all. */
+  .pick-table thead:has(label:not([hidden])) {
+    display: block;
+  }
+  .pick-table th:not(:first-child) {
+    display: none;
+  }
+  .table-box > .pick-table thead > tr {
+    padding-block: 0;
+    background: var(--surface-2);
+  }
+  .pick-table th > label {
+    align-items: center;
+    min-height: 44px;
+  }
+  .pick-table th > label > input {
+    margin-top: 0;
+  }
+  .pick-table td:empty {
+    display: none;
+  }
+  .pick-table tr:has(input) > td:nth-child(2) {
+    padding-left: 28px;
+  }
+  .pick-table tr:has(:checked) {
+    background: var(--accent-soft);
+  }
+}
+
 /* ---------- 현황: what needs doing, how busy the server is, the window of one lab ---------- */
 .overview-head > h1 {
   flex-basis: 0;
@@ -746,13 +870,13 @@
   scroll-margin-bottom: 96px;
 }
 /* What will change, one value beside the other. */
-.lab-change .apply-bar > p {
+.change-form .apply-bar > p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 24px;
 }
-.lab-change [aria-invalid="true"] {
+.change-form [aria-invalid="true"] {
   border-color: var(--crit-fg);
 }
 /* A thin bar with its number behind it. The head of the column stands over the bar, the numbers stand under each other. */
@@ -1307,6 +1431,9 @@
 .record-filter :is([name="days"], [name="result"], #monitor-window, #usage-item) {
   width: 124px;
 }
+.record-filter [name="kind"] {
+  width: 176px;
+}
 .record-date {
   width: 136px;
 }
@@ -1382,9 +1509,6 @@
 }
 #detail-body .trend > .facts {
   margin: 8px 0 16px;
-}
-#retention-form > .notice {
-  margin: 16px 0 0;
 }
 #gpu-attribution {
   align-items: flex-start;
@@ -1642,21 +1766,7 @@
   display: flex;
 }
 .guide-settings .switch > label {
-  position: relative;
   flex: 1;
-  cursor: pointer;
-}
-.guide-settings .switch > label:has(:focus-visible) {
-  outline: 2px solid var(--accent-text);
-  outline-offset: -2px;
-}
-.guide-settings .switch input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
 }
 .guide-accounts {
   border: 1px solid var(--border-strong);
@@ -2485,5 +2595,29 @@ dialog .notice + form {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* ---------- record settings ---------- */
+.row-pair {
+  display: flex;
+  gap: 8px;
+}
+@media (min-width: 801px) {
+  /* The names stand in one column, what can be chosen begins in the next. */
+  #record-settings .row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  #record-settings .switch {
+    justify-self: start;
+  }
+  #record-settings select {
+    width: 184px;
+  }
+}
+@media (max-width: 800px) {
+  .row-pair {
+    width: 100%;
   }
 }

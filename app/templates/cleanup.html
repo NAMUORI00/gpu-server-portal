@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% import '_parts.html' as parts %}
+{% block title %}디스크 정리 | 컨테이너 | {% endblock %}
+{% block content %}
+{% include 'container_tabs.html' %}
+{# What Docker keeps on the server's disk. The server says what may go (cleanup.py); cleanup.js shows it, adds up what
+   is chosen and follows the work. #}
+<div id="cleanup" data-found='{{found|tojson}}'>
+  <div id="cleanup-notice"></div>
+
+  <section class="section" id="cleanup-work" hidden>
+    <div class="section-head"><h2>정리 중</h2><p class="note" id="work-done"></p></div>
+    <progress class="bar" id="work-bar" max="100" value="0" aria-label="정리 중"></progress>
+  </section>
+
+  <div id="cleanup-view" hidden>
+    <section class="section">
+      <div class="section-head"><h2 id="disk-name"></h2><p class="note" id="disk-time"></p></div>
+      <div class="lab-disk"><strong class="figure nowrap" id="disk-amount"></strong><span id="disk-share"></span><progress class="bar" id="disk-bar" max="100" aria-label="디스크 사용량"></progress></div>
+      <div class="table-box">
+        <table class="stack-phone disk-table" aria-label="디스크 사용량">
+          <thead><tr><th>이름</th><th class="is-bar">비중</th><th class="num">용량</th><th class="num">정리 가능</th></tr></thead>
+          <tbody id="disk-parts"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>정리 항목</h2>
+        <div class="switch" role="group" aria-label="정리 항목 거르기"><button type="button" data-side="free" aria-pressed="true"><span>정리 가능</span><small></small></button><button type="button" data-side="stay" aria-pressed="false"><span>사용 중</span><small></small></button></div>
+      </div>
+      <form method="post" action="/hot-action" id="cleanup-form" data-review data-submit-label="삭제">
+        <div class="table-box">
+          <table class="stack-phone is-brief pick-table" aria-label="정리 항목">
+            <thead><tr><th><label id="pick-all"><input type="checkbox" aria-label="모두 선택"><span class="off-phone">이름</span><span class="on-phone">모두 선택</span></label><span id="name-head">이름</span></th><th>종류</th><th id="third-head"></th><th class="num" id="size-head"></th><th class="cell-go"></th></tr></thead>
+            <tbody id="items"></tbody>
+          </table>
+          <p class="empty" id="no-items" hidden>{{parts.icon('check', 'is-large')}}<span>정리할 항목이 없습니다.</span></p>
+        </div>
+        <p class="note" id="more-items" hidden></p>
+        <div class="apply-bar" id="picked"><p role="status"></p><button type="button" disabled>선택 해제</button><button class="primary" disabled>{{parts.icon('delete')}}삭제</button></div>
+        <input type="hidden" name="csrf" value="{{session.csrf}}">
+        <input type="hidden" name="action" value="disk_cleanup">
+        <input type="hidden" name="picks">
+        <input type="hidden" name="ack_delete">
+        <input type="hidden" name="next" value="/containers/docker/cleanup">
+      </form>
+    </section>
+  </div>
+
+  {% if jobs|selectattr('kind', 'defined')|selectattr('kind', 'equalto', 'cleanup')|list %}
+  <section class="section" id="cleanup-past">
+    <div class="section-head"><h2>정리 기록</h2></div>
+    {{parts.job_list(jobs, none, 'cleanup', 5)}}
+  </section>
+  {% endif %}
+</div>
+<script src="/static/cleanup.js" defer></script>
+{% endblock %}

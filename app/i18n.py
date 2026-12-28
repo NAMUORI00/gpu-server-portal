@@ -66,6 +66,21 @@ def moment(text, near=True, end=16):
     return day + (", " if language() != "ko" and day[-1].isdigit() else " ") + text[11:end]
 
 
+def fill(text, **values):
+    """A sentence with places for numbers and names ("{n}개") in the language of the reader.
+
+    An entry for the sentence with just these values goes before it: "1일" is "1 day", "{n}일" is "{n} days".
+    """
+    known = TRANSLATIONS[language()]
+
+    def whole(sentence):
+        for name, value in values.items():
+            sentence = sentence.replace("{" + name + "}", str(value))
+        return sentence
+
+    return known.get(whole(text)) or whole(known.get(text, text))
+
+
 def account_count(n):
     """'계정 12', '12 accounts', '1 account'."""
     return TRANSLATIONS[language()]["#one-account" if n == 1 else "#many-accounts"].replace("{n}", str(n))

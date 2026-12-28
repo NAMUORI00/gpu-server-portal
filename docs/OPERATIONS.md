@@ -7,7 +7,7 @@
 - `/etc/h200-console/web.json`: session secret, Linux authentication mode, optional guide defaults.
 - `/etc/h200-console/policy.json`: lab definitions, GPU/lab mutation allowlists, backup directory.
 - `/var/lib/h200-console/audit.jsonl`: operation outcome metadata, never request bodies/passwords.
-- `/var/lib/h200-console/jobs`: backup job outcomes.
+- `/var/lib/h200-console/jobs`: outcomes of backups, clean-ups and other work in the background.
 
 ```sh
 systemctl status h200-console-web.service h200-console-broker.service
@@ -38,7 +38,18 @@ The dashboard uses host Linux PAM authentication and the actual sudo policy. It 
 
 The page of a laboratory's container (Containers, then its row) supports an explicitly confirmed single-user restart and same-configuration recreation. Both interrupt running work, SSH sessions, memory and temporary files. Persistent storage bindings remain unchanged. GPU reassignment and official image replacement have separate review screens. Storage paths are displayed without migration.
 
-Recreation pins the current image digest and preserves the inspected configuration, ports, GPU, mounts and resource limits. Writable roots are snapshotted before same-image or GPU recreation. Volumes outside the lab storage, multi-user containers and static IP configurations require a separate migration. The old container is stopped and retained with a rollback suffix; it is excluded from registration candidates. Creation or verification failure triggers rollback. Root-only records under `/var/lib/h200-console/maintenance` retain the original configuration. If the broker or host itself fails mid-operation, inspect these records; crash recovery is not automatic. Retained containers share persistent files and do not constitute backups.
+Recreation pins the current image digest and preserves the inspected configuration, ports, GPU, mounts and resource limits. Writable roots are snapshotted before same-image or GPU recreation. Volumes outside the lab storage, multi-user containers and static IP configurations require a separate migration. The old container is stopped and retained with a rollback suffix until an administrator removes it under [Disk cleanup](#disk-cleanup); it is excluded from registration candidates. Creation or verification failure triggers rollback. Root-only records under `/var/lib/h200-console/maintenance` retain the original configuration. If the broker or host itself fails mid-operation, inspect these records; crash recovery is not automatic. Retained containers share persistent files and do not constitute backups.
+
+## Disk cleanup
+
+The page Containers, Disk cleanup shows what Docker keeps on the server's own disk. The disks of the laboratories lie elsewhere and are not touched by it. The server decides what is offered (`app/cleanup.py`), and makes the list again right before each removal:
+
+- A container is offered when it is off, belongs to no laboratory and is named by no unfinished task, waiting laboratory or recovery manifest. The originals that a merge, split or change put aside are offered together once that task is recorded as complete and its laboratory runs.
+- An image is offered when no container uses it, running or not, and no other image is built on it.
+- Networks that no container names and build cache that no image shares are offered as one line each.
+- Volumes, laboratory containers and running containers are never offered. A console without a GPU in `write_gpus` offers nothing.
+
+Docker is never asked to use force and volumes are never removed along with a container, so Docker itself refuses whatever came into use in between. A removal cannot be undone. Its record under `/var/lib/h200-console/jobs` names everything that was removed or had to stay. The sizes of containers and volumes are measured in the background at most every 15 minutes; the size of an image counts only the layers that no other image shares.
 
 ## Operational scope
 

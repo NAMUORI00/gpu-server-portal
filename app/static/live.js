@@ -1,12 +1,13 @@
 /* The moving lines of 현황: how busy the server, each GPU and each lab was in the last minutes or hours.
-   The records give one value a minute. The page's own answers, every five seconds, carry the lines on to now.
+   The records give one value in every measuring interval (기록 설정). The page's own answers, every five seconds, carry
+   the lines on to now.
    All lines share one span of time and one pointer, so one moment can be read across all of them. */
 window.OrviaLive = (() => {
   const U = window.OrviaUnits,
-    V = window.OrviaViz,
-    GAP = 180; // seconds without a value after which a line is left empty
+    V = window.OrviaViz;
 
   let minutes = 60, // how far back the lines go
+    every = 60, // seconds from one record to the next
     past = { ts: [] }, // the records: one list per line, all as long as ts
     fresh = [], // the page's own answers of the last minutes, the oldest first
     ticks = null, // the CPU count of the answer before
@@ -16,6 +17,8 @@ window.OrviaLive = (() => {
   const lines = new Map(),
     state = { unmounted: [], failed: false }; // failed: the page's own answers cannot stand in for the records
 
+  // The seconds without a value after which a line is left empty.
+  const gap = () => 3 * every;
   const say = (text) => (typeof tr === "function" ? tr(text) : text);
   const last = (list) => list[list.length - 1];
   const known = (n) => n !== null && n !== undefined;
@@ -50,17 +53,18 @@ window.OrviaLive = (() => {
       if (minutes > 60 && hours < 6) return; // a longer span was chosen meanwhile
       const gpus = Object.keys(found.lines).filter((name) => name.startsWith("gpu-"));
       past = { ts: [], ...found.lines };
+      every = found.interval || 60;
       past.gpu = past.ts.map((_, i) => mean(gpus.map((name) => past[name][i])));
       state.unmounted = isYoung() ? found.unmounted : [];
       state.failed = false;
     } catch (_) {
-      state.failed = !past.ts.length || end() - last(past.ts) > 600;
+      state.failed = !past.ts.length || end() - last(past.ts) > 10 * every;
     }
   }
   // The server's own time goes on while no answer comes, so a stopped line drifts away from "now".
   const silence = () => (performance.now() - arrived) / 1000;
   const end = () => (fresh.length ? last(fresh).ts + silence() : Date.now() / 1000);
-  const isYoung = () => past.ts.length > 0 && end() - last(past.ts) < GAP;
+  const isYoung = () => past.ts.length > 0 && end() - last(past.ts) < gap();
 
   // The records, and after them the page's own answers. Ten minutes are short enough to draw every answer,
   // so there the records only fill the time when the page was not open.
@@ -71,11 +75,11 @@ window.OrviaLive = (() => {
       recorded = last(past.ts) || 0,
       own = fresh.filter((p) => known(p[name]) && (close || p.ts > recorded)),
       older = past.ts.map((ts, i) => ({ ts, value: past[name]?.[i] ?? null }));
-    return [...older.filter((p) => !close || own.every((q) => Math.abs(q.ts - p.ts) > 30)), ...own.map((p) => ({ ts: p.ts, value: p[name] }))]
+    return [...older.filter((p) => !close || own.every((q) => Math.abs(q.ts - p.ts) > every / 2)), ...own.map((p) => ({ ts: p.ts, value: p[name] }))]
       .filter((p) => p.ts >= from)
       .sort((a, b) => a.ts - b.ts);
   }
-  // Six hours of minutes would be a thicket, so they are drawn as the average of every five.
+  // Six hours of single values would be a thicket, so they are drawn as the average of every five minutes.
   function points(name, lead) {
     const all = measured(name, lead);
     if (minutes <= 60) return all;
@@ -85,8 +89,8 @@ window.OrviaLive = (() => {
   }
   // The newest value. What only the records hold counts as "now" while it is young.
   const value = (name) => last(fresh)?.[name] ?? (isYoung() ? (last(past[name] || []) ?? null) : null);
-  // The average of the last minute, for words that must not flicker.
-  const steady = (name) => mean(measured(name).filter((p) => p.ts > end() - 90).map((p) => p.value));
+  // The average since the last record or the one before it, for words that must not flicker.
+  const steady = (name) => mean(measured(name).filter((p) => p.ts > end() - 1.5 * every).map((p) => p.value));
   function peak(name) {
     const own = measured(name).map((p) => p.value).filter(known);
     return own.length ? Math.max(...own) : null;
@@ -94,7 +98,7 @@ window.OrviaLive = (() => {
   function valueAt(name, ts) {
     const all = points(name),
       p = all.length ? nearest(all, ts) : null;
-    return p && Math.abs(p.ts - ts) <= (minutes > 60 ? 300 : 90) ? p.value : null;
+    return p && Math.abs(p.ts - ts) <= Math.max(minutes > 60 ? 300 : 0, 1.5 * every) ? p.value : null;
   }
 
   /* ---------- the drawings ---------- */
@@ -110,9 +114,9 @@ window.OrviaLive = (() => {
     }
     if (color) one.sheet.node.style.setProperty("--line", color);
     const to = end(),
-      own = points(name, 2 * GAP),
+      own = points(name, 2 * gap()),
       now = known(value(name)) ? [{ ts: Math.max(last(fresh)?.ts || 0, last(past.ts) || 0), value: value(name) }] : [],
-      tip = one.sheet.draw([...own.filter((p) => !now.length || p.ts < now[0].ts), ...now], { from: to - minutes * 60, to, top, gap: minutes > 60 ? 3 * GAP : GAP });
+      tip = one.sheet.draw([...own.filter((p) => !now.length || p.ts < now[0].ts), ...now], { from: to - minutes * 60, to, top, gap: Math.max(minutes > 60 ? 540 : 0, gap()) });
     // The dot is the newest value, the same as the figure beside the line. It goes when no new one comes.
     one.sheet.dot.setAttribute("d", now.length && to - now[0].ts < 90 ? "M" + tip + "h0" : "");
     one.sheet.point(moment);
@@ -124,7 +128,7 @@ window.OrviaLive = (() => {
     moment = ts;
     for (const { sheet } of lines.values()) if (sheet.node.isConnected) sheet.point(ts);
     if (ts === null) V.hide();
-    else V.show((minutes === 10 ? U.clock : U.when)(ts * 1000) + (minutes > 60 ? ", " + say("5분 평균") : "") + "\n" + tell((name) => valueAt(name, ts)), host, place);
+    else V.show((minutes === 10 ? U.clock : U.when)(ts * 1000) + (minutes > 60 ? ", " + say("5분(평균)") : "") + "\n" + tell((name) => valueAt(name, ts)), host, place);
   }
   const leave = () => drawing || moment === null || pointAt(null);
   // host takes the pointer and the keys: the drawing itself, or the button or row around it.

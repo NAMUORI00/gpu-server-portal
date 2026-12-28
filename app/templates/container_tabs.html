@@ -1,0 +1,7 @@
+{# The containers, and how much of the server's disk they and their images take. #}
+{% import '_parts.html' as parts %}
+<section class="page-head"><h1 data-word="#containers">컨테이너</h1><div class="page-actions"></div></section>
+<nav class="tabs" aria-label="컨테이너 메뉴">
+  {% for path, name, picture in [('/containers', '목록', 'list'), ('/containers/docker/cleanup', '디스크 정리', 'disk')] %}<a href="{{path}}"{{ ' class="active" aria-current="page"'|safe if path == request.path else '' }}>{{parts.icon(picture)}}<span>{{name}}</span></a>
+  {% endfor %}
+</nav>

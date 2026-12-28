@@ -31,7 +31,7 @@
       <h3>{{parts.icon('disk')}}<a href="{{base}}/storage">디스크</a>{{parts.icon('next')}}</h3>
       {% set used, size = units.disk_pair(lab.used_gb, lab.storage_gb).split(' / ') %}
       <p class="amount"><strong{% if lab.used_gb is not number %} class="is-none"{% endif %} data-usage-now="disk">{{used}}</strong><span>/ {{size}}</span></p>
-      {{units.bar(disk_pct, '디스크 사용량', ' data-usage-bar="disk"')}}
+      {{units.bar(disk_pct, '디스크 사용량', ' data-usage-bar="disk"', disk_limit)}}
     </section>
     {# The network has no size to compare with: its last day as a line, and the most there was. #}
     <section class="lab-network">
@@ -39,7 +39,7 @@
       <p class="amount"><strong class="is-none" data-usage-now="network">재는 중</strong></p>
       <div class="lab-network-line" data-network-line><p class="live-axis"><span>24시간 전</span><span>지금</span></p></div>
       <div class="lab-network-peak">
-        <h3><span>24시간 최고</span>{{parts.icon('next')}}</h3>
+        <h3><span>최고 속도(24시간)</span>{{parts.icon('next')}}</h3>
         <p class="amount"><strong class="is-none" data-network-peak>재는 중</strong><span data-network-when></span></p>
       </div>
     </section>
@@ -63,7 +63,7 @@
     <li>
       {{parts.icon('container', 'is-large')}}{% if shared %}<span>컨테이너</span><strong>{% if boxes %}<a href="/containers/{{lab.id}}" translate="no">{{boxes[0].container}}</a>{% else %}없음{% endif %}</strong>
       {% else %}<span id="own-boxes">계정별 컨테이너</span><strong><a href="/containers/{{lab.id}}" id="own-boxes-count" aria-labelledby="own-boxes own-boxes-count">{{boxes|length}}</a></strong>{% endif %}
-      {% if images %}<dl><dt>이미지</dt><dd>{% if images|length == 1 %}{{parts.image_name(images[0])}}{% else %}계정마다 다름{% endif %}</dd></dl>{% endif %}
+      {% if images %}<dl><dt>이미지</dt><dd>{% if images|length == 1 %}{{parts.image_name(lab.image or images[0])}}{% else %}계정마다 다름{% endif %}</dd></dl>{% endif %}
     </li>
     <li class="is-pair">
       {{parts.icon('gpu', 'is-large')}}<span>GPU 번호</span><strong>{{ own_gpus|join(', ') or '없음' }}</strong>

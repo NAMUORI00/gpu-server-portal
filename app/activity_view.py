@@ -5,6 +5,7 @@ Reading only: nothing here writes to the log. Unknown actions keep their identif
 
 import datetime
 import json
+import re
 
 PAGE = 50
 # So many lines in a row from before the period end the search.
@@ -41,6 +42,7 @@ ACTIONS = {
     "start": ("container", "컨테이너 켜기"),
     "stop": ("container", "컨테이너 끄기"),
     "container_rename": ("container", "컨테이너 이름 변경"),
+    "disk_cleanup": ("container", "디스크 정리"),
     "environment_apply": ("container", "개발환경 변경"),
     "lab_share": ("container", "컨테이너 합치기"),
     "lab_separate": ("container", "컨테이너 나누기"),
@@ -49,7 +51,7 @@ ACTIONS = {
     "register": ("setup", "기존 컨테이너 연결"),
     "metadata": ("setup", "연구실 이름 변경"),
     "profile_save": ("setup", "개발환경 저장"),
-    "telemetry_retention": ("setup", "기록 보관 기간 변경"),
+    "telemetry_retention": ("setup", "기록 설정 변경"),
     "linux_login": ("signin", "로그인"),
     "linux_logout": ("signin", "로그아웃"),
     "identity_check": ("signin", "권한 확인"),
@@ -68,6 +70,7 @@ JOBS = {
     "environment_apply": "environment",
     "provision_submit": "provision",
     "backup": None,
+    "disk_cleanup": "cleanup",
 }
 # What a job is called, by its kind. A backup is written down without one.
 JOB_NAMES = {
@@ -75,6 +78,7 @@ JOB_NAMES = {
     "environment": "개발환경 변경",
     "provision": "연구실 추가",
     "backup": "연구실 파일 백업",
+    "cleanup": "디스크 정리",
     "layout": "컨테이너 구성 변경",
     "split": "컨테이너 나누기",
     "merge": "컨테이너 합치기",
@@ -105,11 +109,28 @@ ALERTS = {
     "stopped": ("컨테이너 꺼짐", "is-warn", "container"),
     "restarted": ("컨테이너 다시 시작됨", "", "container"),
     "mount_missing": ("디스크 연결 끊김", "is-bad", "disk"),
-    "storage_high": ("디스크 90% 초과", "is-warn", "disk"),
-    # The collector sets this limit (telemetry.HEAVY) and writes the measured rate behind the name.
-    "network_heavy": ("네트워크 50 MB/s 초과", "is-warn", "network"),
+    "storage_high": ("디스크 {percent}% 이상", "is-warn", "disk"),
+    "network_heavy": ("네트워크 {rate} MB/s 이상({minutes}분 연속)", "is-warn", "network"),
 }
+# What stands behind the name of an alert: storage_high:85%, network_heavy:<bytes a second>:80x5. An alert that does not
+# tell its limit is from before that could be set.
+KIND = re.compile(r"(?P<name>\w+)(?::(?P<percent>\d+)%)?(?::(?P<measured>\d+))?(?::(?P<rate>\d+)x(?P<minutes>\d+))?")
+OLD_LIMITS = dict(percent=90, rate=50, minutes=3)
 LEVELS = {"is-bad": "위험", "is-warn": "주의", "": "정보"}
+# The settings of the records (history_store.SETTINGS) as their page and the log call them, and their value with its unit.
+SETTINGS = {
+    "interval": ("측정 간격", "{n}분"),
+    "folder_hours": ("폴더 크기 측정 간격", "{n}시간"),
+    "disk": ("디스크 사용량", "{n}% 이상"),
+    "network": ("네트워크 사용량", "{n} MB/s 이상"),
+    "network_minutes": ("네트워크 지속 시간", "{n}분 연속"),
+    "temp": ("GPU 온도", "{n} °C 이상"),
+    "cpu": ("서버 CPU 사용률", "{n}% 이상"),
+    "memory": ("서버 메모리 사용량", "{n}% 이상"),
+    "raw_days": ("상세 기록", "{n}일"),
+    "archive_days": ("요약 기록", "{n}일"),
+    "event_days": ("서버 알림", "{n}일"),
+}
 
 # The log names an account for nearly everything, but only this work is about that account.
 ACCOUNT_WORK = {"account_password", "password", "account_metadata", "account_delete", "account_backup"}
@@ -146,8 +167,9 @@ def events(data):
     """Log lines as rows for the screen."""
     names = {l["id"]: l["title"] for l in data.get("labs", [])}
     rows = []
-    for e in data.get("events", []):
+    for number, e in enumerate(data.get("events", [])):
         state = e.get("state") or outcome(e)
+        changed = [(name, *pair) for name, pair in (e.get("changed") or {}).items() if name in SETTINGS]
         rows.append(
             dict(
                 time=e.get("time") or "",
@@ -159,6 +181,9 @@ def events(data):
                 state=state,
                 label_result=OUTCOMES[state],
                 job=e.get("job") or {},
+                changed=changed,
+                # What there is more to say about a line stands in a window of its own.
+                window="job-" + e["job"]["id"] if e.get("job") else "change-%d" % number if changed else "",
             )
         )
     return rows
@@ -169,14 +194,15 @@ def alerts(found, labs):
 
     Accounts are named where each has its own container. A shared one stops for all of them, so
     one name alone is from the time before the lab shared a container. Heavy use of the network
-    names the accounts that had a good part in it.
+    names the accounts that had a good part in it. An alert without a lab is about the server.
     """
     known = {l["id"]: l for l in labs}
     rows = []
     for e in found:
         lab = known.get(e["lab"], {})
-        kind, _, rate = e["kind"].partition(":")
-        text, mark, about = ALERTS.get(kind, (kind, "is-warn", ""))
+        kind = KIND.fullmatch(e["kind"])
+        told = {k: v for k, v in kind.groupdict().items() if v} if kind else dict(name=e["kind"])
+        text, mark, about = ALERTS.get(told["name"], (told["name"], "is-warn", ""))
         alone = len(e["subjects"]) == 1 and len(lab.get("users", [])) != 1
         own = about == "network" or about == "container" and (alone or lab.get("account_layout", "shared") != "shared")
         rows.append(
@@ -186,11 +212,12 @@ def alerts(found, labs):
                 title=lab.get("title") or e["lab"],
                 accounts=[name for name in e["subjects"] if name] if own else [],
                 text=text,
-                rate=int(rate) if rate.isdigit() else None,
+                limits={name: told.get(name, usual) for name, usual in OLD_LIMITS.items()},
+                rate=int(told["measured"]) if "measured" in told else None,
                 mark=mark,
                 level=LEVELS[mark],
                 # The pages of a lab that is gone are gone too. Its records stay.
-                about=about if lab or about == "network" else "",
+                about="cleanup" if not e["lab"] else about if lab or about == "network" else "",
             )
         )
     return rows
@@ -305,8 +332,15 @@ def search(req, state, labs):
                 user=user,
                 actor=entry.get("actor"),
                 state=ended,
+                changed=entry.get("changed"),
                 job=job
-                and dict(id=job.get("id"), message=job.get("message"), path=job.get("path") or job.get("backup")),
+                and dict(
+                    id=job.get("id"),
+                    message=job.get("message"),
+                    path=job.get("path") or job.get("backup"),
+                    # What a clean-up took away and what had to stay.
+                    **{key: job[key] for key in ("removed", "left", "freed") if key in job},
+                ),
             )
         )
     pages = max(1, -(-len(found) // PAGE))

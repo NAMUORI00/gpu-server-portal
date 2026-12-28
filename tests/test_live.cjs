@@ -15,8 +15,8 @@ class Element {
 }
 // NOW is the time of the first answer of the server. Records are one minute apart and end 30 seconds before it.
 const NOW = 1_000_000_000;
-const record = (minutes, value) => {
-  const ts = Array.from({ length: minutes }, (_, i) => NOW - 30 - 60 * (minutes - 1 - i));
+const record = (count, value, every = 60) => {
+  const ts = Array.from({ length: count }, (_, i) => NOW - 30 - every * (count - 1 - i));
   return { ts, 'gpu-0': ts.map(value), 'gpu-1': ts.map(() => null), 'cpu-lab': ts.map(value) };
 };
 
@@ -81,6 +81,20 @@ function open() {
   page.status(0, 50);
   await live.load();
   assert.equal(page.drawn('a', 'gpu-0').pieces.length, 2);
+
+  // Records five minutes apart (기록 설정) are a line without holes, and the newest counts as "now" for longer.
+  for (const [every, late] of [[300, 800_000], [60, 100_000]]) {
+    page = open(); ({ live } = page);
+    page.answer = Object.assign(page.answer, { interval: every, lines: record(3600 / every + 1, () => 50, every) });
+    page.status(0, 50);
+    await live.load();
+    ({ pieces } = page.drawn('b', 'cpu-lab'));
+    assert.deepEqual([pieces.length, pieces[0].length], [1, 3600 / every + 2]); // the records and now
+    page.clock.ms = late;
+    assert.equal(live.value('cpu-lab'), 50);
+    page.clock.ms = late + 100_000;
+    assert.equal(live.value('cpu-lab'), null);
+  }
 
   // Ten minutes: the page's own answers where there are some, the records before them and in between.
   page = open(); ({ live } = page);

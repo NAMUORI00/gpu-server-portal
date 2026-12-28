@@ -69,6 +69,10 @@ window.OrviaUnits = (() => {
       year = at.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
     return at.toLocaleString(lang(), { ...year, month: "short", day: "numeric", ...two });
   };
+  const day = (ms) => {
+    const at = new Date(ms);
+    return at.toLocaleDateString(lang(), { ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }), month: "short", day: "numeric" });
+  };
   // The time of a value to the second. One of another day carries its date.
   const clock = (ms) => {
     const at = new Date(ms);
@@ -100,6 +104,7 @@ window.OrviaUnits = (() => {
     percent,
     clock,
     when,
+    day,
     missing,
     GIB,
   };
@@ -109,11 +114,11 @@ window.OrviaUnits = (() => {
 window.OrviaParts = (() => {
   const say = (text) => (typeof tr === "function" ? tr(text) : text);
   const level = (pct) => (pct >= 85 ? "is-tight" : pct >= 60 ? "is-mid" : "is-free");
-  // full: the bar is how full something is, so 85% and up is a warning.
-  // A busy GPU, a share or a place in a ranking is no reason to worry and keeps the plain colour.
+  // full: the bar is how full something is, and from 85% on that is a warning, or from the share given here.
+  // For disks it can be set (기록 설정). A busy GPU, a share or a place in a ranking is no reason to worry: false.
   const setBar = (node, pct, full = true) => {
     node.value = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
-    node.className = "bar" + (full && pct >= 85 ? " is-tight" : "");
+    node.className = "bar" + (full && pct >= (full === true ? 85 : full) ? " is-tight" : "");
   };
   const bar = (pct, label, full = true) => {
     const node = document.createElement("progress");
@@ -132,22 +137,22 @@ window.OrviaParts = (() => {
     svg.append(use);
     return svg;
   };
-  // The name of a lab. What stands in brackets moves to the next line as one.
   // Without a name an image is known by the start of its number.
   const imageName = (image) => (image.startsWith("sha256:") ? image.slice(7, 19) : image.split("/").pop());
-  const labName = (title) => {
+  // A text whose bracket moves to the next line as one: "최고 속도(1분 평균)".
+  const whole = (text) => {
     const node = document.createElement("span"),
-      at = title.endsWith(")") ? title.indexOf(" (") : -1;
-    node.translate = false;
-    if (at < 1) node.textContent = title;
+      at = text.endsWith(")") ? text.indexOf("(") : -1;
+    if (at < 1) node.textContent = text;
     else {
       const part = document.createElement("span");
       part.className = "part";
-      part.textContent = title.slice(at + 1);
-      node.append(title.slice(0, at) + " ", part);
+      part.textContent = text.slice(at);
+      node.append(text.slice(0, at), part);
     }
     return node;
   };
+  const labName = (title) => Object.assign(whole(title), { translate: false });
   // kind: is-ok, is-busy, is-done, is-warn, is-bad, or nothing for something at rest
   const state = (kind, text) => {
     const node = document.createElement("span");
@@ -179,5 +184,16 @@ window.OrviaParts = (() => {
       return Boolean(target);
     };
   };
-  return { bar, setBar, icon, imageName, labName, state, jobState, room, place };
+  // Several names in a line. Each stays in one piece as long as it fits.
+  const names = (found) => {
+    const node = document.createDocumentFragment();
+    found.forEach((name, i) => {
+      const part = document.createElement("span");
+      part.className = "part";
+      part.textContent = name + (i < found.length - 1 ? "," : "");
+      node.append(...(i ? [" ", part] : [part]));
+    });
+    return node;
+  };
+  return { bar, setBar, icon, imageName, whole, labName, names, state, jobState, room, place };
 })();

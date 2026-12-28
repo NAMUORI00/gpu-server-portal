@@ -80,15 +80,16 @@
      columns: name, value, how it is written, and a shorter name where that of the item stands above it;
      the lines are sorted by the first one, which has the bar.
      both: what that one is made of, told in the window only.
-     peak: where the most of one minute and its time are found. point and write: the line over time. */
+     peak: where the highest value and its time are found. point and write: the line over time.
+     notes: what the figures hold. {time} is how far apart they were taken. */
   const PEAK_TIME = "최대 사용 시각",
     FASTEST_TIME = "최고 속도 시각",
     // Where nothing was used there is no time of the most.
     at = (key) => (r) => (r[key + "_peak"] ? r[key + "_peak_ts"] : null),
     // What is missing in the values of an account, by the item.
     MISSING = {
-      network: ["network_partly", "이 기간에는 계정별로 재지 못한 때가 있습니다."],
-      storage: ["storage_partly", "일부 폴더를 재지 못해 계정별 크기가 실제보다 작을 수 있습니다."],
+      network: ["network_partly", "일부 시간 재지 못함(계정별 값이 실제보다 적을 수 있음)"],
+      storage: ["storage_partly", "일부 폴더 재지 못함(계정별 크기가 실제보다 작을 수 있음)"],
     },
     missing = (key, rows) => key in MISSING && rows.some((r) => r[MISSING[key][0]]) && MISSING[key][1];
   const ITEMS = {
@@ -104,7 +105,7 @@
       peak: "gpu",
       point: (p) => over(p.gpu, 1024),
       write: U.memory,
-      note: "GPU 메모리를 잡고 있던 시간이며 계산을 쉰 시간도 들어갑니다. 연구실은 계정별 시간의 합입니다.",
+      notes: ["사용 시간(계산 없이 메모리만 잡은 시간 포함)", "연구실(계정별 시간의 합)"],
     },
     storage: {
       name: "디스크",
@@ -117,7 +118,7 @@
       ],
       point: (p) => over(p.storage, 1e9),
       write: U.disk,
-      note: "연구실은 디스크 전체, 계정은 개인 폴더의 크기입니다.",
+      notes: ["연구실(디스크 전체)", "계정(개인 폴더)"],
     },
     memory: {
       name: "메모리",
@@ -160,7 +161,7 @@
       peak: "network",
       point: (p) => p.network,
       write: U.rate,
-      note: "전송량은 받은 양과 보낸 양의 합이고, 최고 속도는 1분 평균 가운데 가장 높은 값입니다.",
+      notes: ["전송량(받음 + 보냄)", "최고 속도({time} 평균)"],
     },
     disk: {
       name: "디스크 입출력",
@@ -177,9 +178,13 @@
       peak: "io",
       point: (p) => p.io,
       write: U.rate,
-      note: "입출력량은 읽은 양과 쓴 양의 합이고, 최고 속도는 1분 평균 가운데 가장 높은 값입니다.",
+      notes: ["입출력량(읽기 + 쓰기)", "최고 속도({time} 평균)"],
     },
   };
+  // How far apart the values of this period were taken, from the shortest to the longest: "1분", or "1분~5분" where
+  // that was changed meanwhile.
+  const intervals = () => (data.usage.intervals?.length ? data.usage.intervals : [data.interval || 60]),
+    pace = () => [...new Set([intervals()[0], intervals().at(-1)])].map(duration).join("~");
   // One figure of a lab or an account. The disk of a lab is told together with its size.
   const figure = (item, [, read, write], row) =>
     read(row) == null
@@ -242,7 +247,7 @@
       value = first[1](row),
       // Folders are drawn as a part of the disk they lie on, everything else against the largest value.
       size = item === ITEMS.storage && data.usage.labs.find((l) => l.lab === row.lab).capacity,
-      bar = value == null ? "" : P.bar(ratio(value, size || highest), first[0], Boolean(size) && !row.user),
+      bar = value == null ? "" : P.bar(ratio(value, size || highest), first[0], Boolean(size) && !row.user && data.settings.disk),
       name = box("button", "link-button", row.user ? own(row.user) : P.labName(titleOf(row.lab)));
     name.type = "button";
     name.dataset.key = row.lab + "/" + row.user;
@@ -327,18 +332,18 @@
     el("usage-rows").replaceChildren(...lines);
     el("usage-item").value = metric;
     const shown = subjects.filter((r) => !lab || r.lab === lab),
-      members = shown.filter((r) => r.scope === "shared_member");
-    el("usage-note").textContent = [
-      item.note,
-      item === ITEMS.network && members.length && "시스템이 쓴 양과 아주 짧은 연결은 계정별 값에 들어가지 않습니다.",
-      missing(metric, shown),
-      !item.members && members.length && "컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다.",
-      !complete && "이 기간의 앞부분은 계정별 기록을 시작하기 전이라 빠져 있습니다.",
-    ]
-      .filter(Boolean)
-      .map(t)
-      .join(" ");
-    el("usage-note").hidden = !el("usage-note").textContent;
+      members = shown.filter((r) => r.scope === "shared_member"),
+      // The first days are missing because they were deleted, or because accounts were not told apart yet.
+      deleted = data.usage.from_ts < Date.now() / 1000 - data.settings.archive_days * 86400,
+      notes = [
+        ...(item.notes || []),
+        item === ITEMS.network && members.length && "공용 컨테이너의 계정(시스템과 아주 짧은 연결 제외)",
+        missing(metric, shown),
+        !item.members && members.length && "공용 컨테이너(연구실 합계만)",
+        !complete && (deleted ? "기간 앞부분 빠짐(보관 기간 지남)" : "기간 앞부분 빠짐(계정별 기록 시작 전)"),
+      ].filter(Boolean);
+    el("usage-note").replaceChildren(...notes.map((text) => P.whole(fill(text, { time: pace() }))));
+    el("usage-note").hidden = !notes.length;
     el("usage-csv").href = "/api/telemetry/usage.csv?" + query;
   }
 
@@ -351,7 +356,7 @@
       network = series((p) => plus(side(p, "rx"), side(p, "tx"))),
       line = (picture, name, now, points, more) => {
         const part = box("div", "trend", box("div", "trend-head", title(picture, name), node("strong", now)));
-        V.chart(part, points, { label: t(name), ...more });
+        V.chart(part, points, { label: t(name), pace: intervals().at(-1), ...more });
         return part;
       };
     el("overview-time").textContent = asOf();
@@ -422,16 +427,11 @@
         parts.push(part);
       }
       parts.push(
-        node(
-          "p",
-          [
-            fill("그래프는 {time} 평균이고, 점은 1분 평균이 가장 높았던 때입니다.", { time: duration(trend.step) }),
-            member && t("CPU와 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다."),
-          ]
-            .filter(Boolean)
-            .join(" "),
-          "note",
-        ),
+        G.notes([
+          fill("그래프({time} 평균)", { time: duration(trend.step) }),
+          fill("점({time} 최고값)", { time: pace() }),
+          ...(member ? [t("CPU와 디스크 입출력(연구실 합계만)")] : []),
+        ]),
       );
     }
     parts.push(...(user ? accountNow(id, user) : labLinks(id)));
@@ -451,7 +451,7 @@
     if (data.historical || late) return [more];
     const gpus = (a.gpu_usage || []).map((g) => {
       const value = box("span", "", ...G.describe(g, t).split(", ").flatMap((text, i) => [...(i ? [", "] : []), node("span", text, "nowrap")]));
-      if (g.status === "partial") value.append(node("p", t("재지 못한 작업이 있어 실제보다 적을 수 있습니다."), "note"));
+      if (g.status === "partial") value.append(node("p", t("일부 작업 재지 못함(실제보다 적을 수 있음)"), "note"));
       return ["GPU " + g.index, value];
     });
     // What is off uses nothing.
@@ -522,7 +522,7 @@
           ], unsure(g)),
           box("td", "num device-load", node("span", t("사용률") + " ", "on-phone"), U.percent(g.util)),
           box("td", "device-amount", withBar(U.memoryPair(gb(g.used), gb(g.total)), ratio(g.used, g.total), "GPU 메모리", false)),
-          box("td", "num device-heat", g.temperature >= 85 ? P.state("is-warn", known(g.temperature, "°C")) : known(g.temperature, "°C")),
+          box("td", "num device-heat", g.temperature >= data.settings.temp ? P.state("is-warn", known(g.temperature, "°C")) : known(g.temperature, "°C")),
           box("td", "num device-power", known(g.power, "W")),
         );
       }),
@@ -533,20 +533,20 @@
         const name = box("a", "", P.labName(s.title)),
           off = s.mounted === false,
           full = ratio(s.used, s.capacity),
-          state = off ? ["is-bad", "연결 끊김"] : full >= 85 ? ["is-warn", "빠듯함"] : ["is-ok", "정상"];
+          state = off ? ["is-bad", "연결 끊김"] : full >= data.settings.disk ? ["is-warn", "빠듯함"] : ["is-ok", "정상"];
         name.href = "/labs/" + encodeURIComponent(s.lab) + "/storage";
         return box(
           "tr",
           "row-link",
           box("td", "cell-title", name),
           box("td", "device-state", P.state(...state)),
-          box("td", "device-amount", off ? "" : withBar(U.diskPair(over(s.used, 1e9), over(s.capacity, 1e9)), full, "사용량")),
+          box("td", "device-amount", off ? "" : withBar(U.diskPair(over(s.used, 1e9), over(s.capacity, 1e9)), full, "사용량", data.settings.disk)),
           box("td", "cell-go", P.icon("next")),
         );
       }),
     );
     // Work whose account is unknown is told only when there is any.
-    const REASONS = { mps: "여러 작업이 GPU를 함께 써서(MPS) 나눠 잴 수 없음" };
+    const REASONS = { mps: "작업별로 재지 못함(MPS로 함께 쓰는 GPU)" };
     el("gpu-attribution").hidden = !unassigned.length;
     el("unassigned").replaceChildren(
       ...unassigned.map((w) =>
@@ -574,7 +574,7 @@
         way = el("usage-none-way");
       el("usage-none").hidden = accounts;
       el("usage-none-text").textContent = t(
-        labless ? "등록된 연구실이 없습니다." : data.latest ? "이 기간은 계정별로 기록하기 전이라 서버 전체 추이만 보여 줍니다." : "선택한 기간에 기록이 없습니다.",
+        labless ? "등록된 연구실이 없습니다." : data.latest ? "서버 전체 추이만(계정별 기록 시작 전)" : "선택한 기간에 기록이 없습니다.",
       );
       way.href = labless ? "/labs/add" : "/records";
       way.textContent = t(labless ? "연구실 추가" : "조건 지우기");
@@ -585,16 +585,15 @@
       if (!devices && el("monitor-detail").open) el("monitor-detail").close();
       return;
     }
-    late = !data.historical && Date.now() / 1000 - data.latest.ts > 180;
+    late = !data.historical && Date.now() / 1000 - data.latest.ts > 3 * (data.interval || 60);
     if (!data.historical) window.orviaSeen?.(data.latest.ts * 1000);
-    showError(late ? t("3분 넘게 새 값이 오지 않았습니다. 마지막 값을 보여 줍니다.") : "");
+    showError(late ? fill("{time} 기준(새 값을 받지 못함)", { time: U.clock(data.latest.ts * 1000) }) : "");
     const back = P.place(document.body);
     if (devices) renderDevices();
     else {
       renderLabChoice();
       renderUsage();
       renderServer();
-      renderKept();
     }
     back();
     if (!devices && el("monitor-detail").open) renderOpened();
@@ -683,44 +682,5 @@
     V.hide();
     backToOpener?.();
   });
-
-  /* How long records are kept. It can be saved once it is different. */
-  const keeping = [
-      [el("raw-days"), "raw_days", el("kept-raw"), el("raw-change")],
-      [el("archive-days"), "archive_days", el("kept-all"), el("archive-change")],
-    ],
-    inDays = (n) => (n === 1 ? t("1일") : fill("{n}일", { n }));
-  function renderKept() {
-    for (const [, key, shown] of keeping) shown.textContent = inDays(data.settings[key]);
-  }
-  function weigh() {
-    for (const [choice, key, , change] of keeping)
-      change.textContent = Number(choice.value) === data.settings[key] ? "" : inDays(data.settings[key]) + " → " + inDays(Number(choice.value));
-    el("retention-save").disabled = keeping.every(([choice, key]) => Number(choice.value) === data.settings[key]);
-    el("retention-shorter").hidden = keeping.every(([choice, key]) => Number(choice.value) >= data.settings[key]);
-    el("retention-failed").hidden = true;
-  }
-  el("retention-open").onclick = () => {
-    for (const [choice, key] of keeping) choice.value = String(data.settings[key]);
-    weigh();
-    el("retention-dialog").showModal();
-  };
-  for (const [choice] of keeping) choice.onchange = weigh;
-  el("retention-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const r = await fetch("/api/telemetry/retention", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": el("retention-form").elements.csrf.value },
-      body: JSON.stringify(Object.fromEntries(keeping.map(([choice, key]) => [key, Number(choice.value)]))),
-    }).catch(() => null);
-    if (!r?.ok) {
-      el("retention-failed").hidden = false;
-      return;
-    }
-    data.settings = await r.json();
-    renderKept();
-    el("retention-dialog").close();
-    window.orviaToast?.("저장되었습니다. 다음 수집부터 적용됩니다.");
-  };
   load();
 })();

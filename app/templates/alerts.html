@@ -6,7 +6,7 @@
 {% include 'records_tabs.html' %}
 <form method="get" class="list-tools record-filter" data-auto>
   <div class="tool-group">
-    {{parts.record_period(period)}}
+    {{parts.record_period(period, found.kept)}}
     {{parts.record_lab(labs, choices.lab)}}
     {% if filtered and rows %}<a class="record-reset" href="{{request.path}}">조건 지우기</a>{% endif %}
   </div>
@@ -21,11 +21,12 @@
       <tr class="row-link">
         <td class="record-when">{{parts.record_time(r.time)}}</td>
         <td class="record-result"><span class="state {{r.mark}}">{{r.level}}</span></td>
-        <td class="record-target">{{parts.lab_name(r.title)}}{% if r.accounts %} <span class="note" translate="no">{{r.accounts|join(', ')}}</span>{% endif %}</td>
-        <td class="cell-title">{{r.text}}{% if r.rate %} <span class="note nowrap"><span data-word="#lab-total">연구실 합계</span> {{units.rate(r.rate)}}</span>{% endif %}</td>
+        <td class="record-target">{% if r.lab %}{{parts.lab_name(r.title)}}{% else %}서버{% endif %}{% if r.accounts %} <span class="note" translate="no">{{r.accounts|join(', ')}}</span>{% endif %}</td>
+        <td class="cell-title">{{r.text|fill(**r.limits)|whole}}{% if r.rate %} <span class="note nowrap"><span data-word="#lab-total">연구실 합계</span> {{units.rate(r.rate)}}</span>{% endif %}</td>
         <td class="cell-actions record-by">
           {%- if r.about == 'container' %}<a href="/containers/{{r.lab|urlencode}}">컨테이너</a>
           {%- elif r.about == 'disk' %}<a href="/labs/{{r.lab|urlencode}}/storage">디스크</a>
+          {%- elif r.about == 'cleanup' %}<a href="/containers/docker/cleanup">디스크 정리</a>
           {%- else %}<a href="/records?start={{r.time[:10]}}&amp;end={{r.time[:10]}}{{ '&amp;metric=network'|safe if r.about }}&amp;lab={{r.lab|urlencode}}">사용량</a>{% endif -%}
         </td>
       </tr>

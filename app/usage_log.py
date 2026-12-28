@@ -12,8 +12,7 @@ interval twice.
 import math
 import re
 
-INTERVAL = 60
-GAP = INTERVAL * 3
+INTERVAL = 60  # Seconds between two samples before that could be set. Those samples do not say so themselves.
 # Format of stored totals. 2: container memory leaves out the file cache. 3: labs have peaks of their own.
 VERSION = 3
 
@@ -47,6 +46,16 @@ UNITS = {
     "GB": 1e9,
     "TB": 1e12,
 }
+
+
+def every(sample):
+    """The seconds after which this sample was to come: what was set when it was taken."""
+    return sample.get("interval") or INTERVAL
+
+
+def gap(before, after):
+    """The seconds between two samples up to which nothing was missed. One or two may fail, and more is a pause."""
+    return 3 * max(every(before), every(after))
 
 
 def size(text):
@@ -215,16 +224,19 @@ def summarize(samples):
     across a collection gap, because they are cumulative since its start; a
     restart or a counter reset is never counted.
     """
-    result, labs = {}, {}
+    result, labs, intervals = {}, {}, set()
     previous = None
     for sample in samples:
         current = subjects(sample)
         if previous is None:
             since = sample["ts"]
-            previous = (since, current)
+            previous = (since, current, sample)
             continue
         ts = sample["ts"]
         dt = ts - previous[0]
+        pace = every(sample)
+        intervals.add(pace)
+        paused = dt > gap(previous[2], sample)
         together = {}  # What the containers of each lab used at the same time.
 
         def note(r, name, value):
@@ -240,7 +252,7 @@ def summarize(samples):
             old = previous[1].get(key)
             if not old or dt <= 0:
                 continue
-            if dt <= GAP and s["running"]:
+            if not paused and s["running"]:
                 r["seconds"] += dt
                 for name in ("cpu", "memory", "gpu"):
                     value = s[name]
@@ -273,9 +285,9 @@ def summarize(samples):
                     r["network_s"] += known
                 # The first sample after a restart can come seconds after the last one. The highest minute is told,
                 # not the highest second.
-                if dt <= GAP:
+                if not paused:
                     moved = min(sum(delta), most(s["lab"], current, previous[1]) if r["scope"] == "shared_member" else math.inf)
-                    note(r, name, moved / (dt if dt >= INTERVAL / 2 else INTERVAL))
+                    note(r, name, moved / (dt if dt >= pace / 2 else pace))
         for d in sample.get("disks", []):
             lab = labs.setdefault(
                 d["lab"],
@@ -285,17 +297,17 @@ def summarize(samples):
             lab["capacity"] = d.get("capacity")
             for name, value in together.get(d["lab"], {}).items():
                 peak(lab, name, value, ts)
-        previous = (ts, current)
-    return dict(
-        version=VERSION, subjects=list(result.values()), labs=list(labs.values())
-    )
+        previous = (ts, current, sample)
+    # The highest rate is one of averages over the time between two samples, so that belongs to it.
+    return dict(version=VERSION, intervals=sorted(intervals), subjects=list(result.values()), labs=list(labs.values()))
 
 
 def merge(groups, since):
     """Combine summaries of consecutive, non-overlapping stretches from `since` on."""
-    subjects_, labs, unknown = {}, {}, set()
+    subjects_, labs, unknown, intervals = {}, {}, set(), set()
     for group in groups:
         group = group or {}
+        intervals.update(group.get("intervals", [INTERVAL] if group.get("subjects") else []))
         for e in group.get("subjects", []):
             if group.get("version", 1) < 2:
                 # Its memory included the file cache: count it as not recorded.
@@ -326,7 +338,7 @@ def merge(groups, since):
     for lab, p in unknown:
         if lab in labs:
             labs[lab].update({p + "_peak": None, p + "_peak_ts": None})
-    return dict(subjects=list(subjects_.values()), labs=list(labs.values()))
+    return dict(intervals=sorted(intervals), subjects=list(subjects_.values()), labs=list(labs.values()))
 
 
 # What each kind of entry adds to its lab's total. A shared container's members
@@ -449,6 +461,7 @@ def report(summary, since, until):
         from_ts=since,
         to_ts=until,
         span=span,
+        intervals=summary.get("intervals", []),
         subjects=rows,
         labs=sorted(labs.values(), key=lambda l: l["lab"]),
     )

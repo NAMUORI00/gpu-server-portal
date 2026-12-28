@@ -11,10 +11,10 @@
   function network(user, rates) {
     const facts = [["네트워크", rates ? t("받음") + " " + U.rate(rates.rx) + ", " + t("보냄") + " " + U.rate(rates.tx) : t("재지 못함")]],
       { total: day, since } = days.get(user) || {};
-    if (day?.rx != null) facts.push(["24시간 전송량", U.transfer(day.rx + day.tx), day.network_partly && "이 기간에는 계정별로 재지 못한 때가 있습니다."]);
+    if (day?.rx != null) facts.push(["전송량(24시간)", U.transfer(day.rx + day.tx), day.network_partly && "일부 시간 재지 못함(계정별 값이 실제보다 적을 수 있음)"]);
     if (day?.network_peak != null) {
       const { value, ts } = since?.value > day.network_peak ? since : { value: day.network_peak, ts: day.network_peak_ts };
-      facts.push(["24시간 최고", U.rate(value) + (value ? ", " + U.when(ts * 1000) : "")]);
+      facts.push(["최고 속도(24시간)", U.rate(value) + (value ? ", " + U.when(ts * 1000) : "")]);
     }
     return facts;
   }

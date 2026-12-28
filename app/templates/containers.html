@@ -2,7 +2,7 @@
 {% import '_parts.html' as parts %}
 {% block title %}컨테이너 목록 | {% endblock %}
 {% block content %}
-<section class="page-head"><h1 data-word="#containers">컨테이너</h1><div class="page-actions"></div></section>
+{% include 'container_tabs.html' %}
 
 <form method="get" class="list-tools">
   <nav class="switch" aria-label="상태로 거르기">

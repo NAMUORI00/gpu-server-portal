@@ -47,6 +47,16 @@ class DockerObservationTests(unittest.TestCase):
             with patch.object(dc.hotops, "run", side_effect=[stats, OSError]), patch.object(dc.telemetry, "cgroup", return_value=exact):
                 self.assertEqual(dc.metrics(self.obj, self.gpus)["stats"]["MemUsage"], shown)
 
+    def test_memory_is_compared_with_the_limit_or_with_the_whole_server(self):
+        self.obj.update(Name="/service", RestartCount=0, Mounts=[], NetworkSettings=dict(Ports={}, Networks={}))
+        self.obj["State"]["StartedAt"] = "2026-03-02T09:01:02Z"
+        self.obj["HostConfig"]["RestartPolicy"] = dict(Name="no")
+        status = dict(gpus=self.gpus, memory_total_gib=2016)
+        for limit, whole in ((0, 2016), (None, 2016), (8 * 2**30, 8)):
+            self.obj["HostConfig"]["Memory"] = limit
+            with patch.object(dc, "target", return_value=self.obj), patch.object(dc.hotops, "cfg", return_value=dict(labs={})), patch.object(dc, "metrics", return_value=dict(processes=[])):
+                self.assertEqual(dc.detail(self.cid, status)["memory_gib"], whole)
+
     def test_requests_accept_only_full_docker_ids(self):
         with patch.object(dc.hotops, "obj") as inspect:
             for value in ("--all", "ollama", "a" * 12):

@@ -47,7 +47,8 @@ def authorize(c, action, lab, user=None):
     return spec
 
 
-def audit(action, lab, user, result):
+def audit(action, lab, user, result, changed=None):
+    """One line in the log. `changed`: what was set before and what is now, by the name of the setting."""
     import syslog
     syslog.syslog(syslog.LOG_NOTICE, "orvia " + json.dumps(dict(actor=os.environ.get("SUDO_USER", "system"), actor_uid=os.environ.get("SUDO_UID"), action=action, lab=lab, target_user=user, result=result)))
     STATE.mkdir(exist_ok=True)
@@ -62,6 +63,7 @@ def audit(action, lab, user, result):
                     result=result,
                     actor=os.environ.get("SUDO_USER", "system"),
                     actor_uid=os.environ.get("SUDO_UID"),
+                    **(dict(changed=changed) if changed else {}),
                 ),
                 ensure_ascii=False,
             )
@@ -105,12 +107,8 @@ def snapshot():
         return CACHE["data"]
     c = config()
     labs = []
-    ids = run("docker", "ps", "-aq").split()
-    objects = (
-        {o["Name"].lstrip("/"): o for o in json.loads(run("docker", "inspect", *ids))}
-        if ids
-        else {}
-    )
+    found = __import__("hotops").inspect_all(run("docker", "ps", "-aq").split(), timeout=30)
+    objects = {o["Name"].lstrip("/"): o for o in found}
     for key, s in c["labs"].items():
         users = []
         for u in s["users"]:
@@ -181,11 +179,14 @@ def snapshot():
         if l.startswith(("MemTotal:", "MemAvailable:"))
     }
     ticks = [int(n) for n in pathlib.Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+    telemetry = __import__("telemetry")
     data = dict(
         labs=labs,
         gpus=gpus,
         engine_containers=__import__("docker_console").inventory(objects, c, gpus),
         host_storage=_host_storage_info(c, labs),
+        docker_disk=telemetry.docker_disk(),
+        settings=telemetry.settings(),
         load=os.getloadavg()[0],
         memory_used_gib=round((mem["MemTotal"] - mem["MemAvailable"]) / 1048576, 1),
         memory_total_gib=round(mem["MemTotal"] / 1048576),
@@ -327,6 +328,7 @@ def operate(req):
 
 
 def process_request(req):
+    changed = None
     try:
         with LOCK:
             if req.get("action") == "status":
@@ -347,6 +349,8 @@ def process_request(req):
                     result = telemetry.trend(req["trend"])
                 elif req.get("alerts"):
                     result = telemetry.alerts(req["alerts"])
+                elif req.get("settings"):
+                    result = telemetry.choices()
                 else:
                     result = telemetry.read(req.get("hours", 2), req.get("start"), req.get("end"))
                 if not req.get("usage_lab") and not result.get("historical") and result.get("latest"):
@@ -364,8 +368,15 @@ def process_request(req):
                 result = __import__("lifecycle").sources()
             elif req.get("action") == "telemetry_retention":
                 result = __import__("telemetry").retention(req.get("values"))
+                changed = result["changed"]
+                CACHE.clear()
             elif req.get("action") == "storage_usage":
                 result = __import__("storage_usage").get(req)
+            elif req.get("action") == "docker_disk":
+                result = __import__("cleanup").view()
+            elif req.get("action") == "disk_cleanup":
+                result = __import__("cleanup").submit(req)
+                CACHE.clear()
             elif req.get("action") == "files":
                 import filebrowser
 
@@ -420,6 +431,7 @@ def process_request(req):
             "status",
             "docker_detail",
             "docker_logs",
+            "docker_disk",
             "catalog",
             "provision_sources",
             "records",
@@ -427,13 +439,14 @@ def process_request(req):
             "storage_usage",
             "files",
         }:
-            audit(req.get("action"), req.get("lab"), req.get("user"), "ok")
+            audit(req.get("action"), req.get("lab"), req.get("user"), "ok", changed)
         response = {"ok": True, "data": result}
     except Exception as e:
         if req.get("action") not in {
             "status",
             "docker_detail",
             "docker_logs",
+            "docker_disk",
             "catalog",
             "provision_sources",
             "records",

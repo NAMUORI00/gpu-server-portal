@@ -587,8 +587,10 @@ class UsageStorageTests(unittest.TestCase):
             return next(v for k, v in answers.items() if k in " ".join(command))
 
         exact = dict(memory=13 * 2**30, programs=12 * 2**30, read=1, write=2)
+        system = dict(path="/var/lib/docker", system=True, total=100, used=40)
         with (
             patch.object(hotops, "cfg", return_value=config),
+            patch.object(telemetry, "docker_disk", return_value=system),
             patch.object(hotops, "run", side_effect=run),
             patch.object(telemetry, "cgroup", return_value=exact),
             patch.object(telemetry, "network", side_effect=[None, dict(rx=1000, tx=90), dict(rx=1420, tx=90)]),
@@ -600,6 +602,7 @@ class UsageStorageTests(unittest.TestCase):
             result = telemetry.sample()
             first = telemetry.sample(dict(result, ts=result["ts"] - 120))
             second = telemetry.sample(dict(first, ts=first["ts"] - 60))
+        self.assertEqual(result["docker_disk"], system)
         # Whose the traffic of the shared container is: nobody's yet, then counted, then with a rate.
         follow.assert_called_with({box: (42, {1001: "alice", 1002: "bob"})})
         read.assert_called_with(box, 42)
@@ -695,7 +698,7 @@ class UsageStorageTests(unittest.TestCase):
         self.assertEqual(storage_usage.cached_accounts(config["labs"]["a"])["accounts"], dict(u=123))
         self.assertIsNone(storage_usage.cached_accounts(config["labs"]["b"]))
         with patch.object(storage_usage.os.path, "ismount", return_value=True), patch.object(storage_usage, "get") as get:
-            self.assertEqual(storage_usage.refresh_stalest(config), "b")
+            self.assertEqual(storage_usage.refresh_stalest(config, 6 * 3600), "b")
             get.assert_called_once_with(dict(lab="b"))
 
 

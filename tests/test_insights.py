@@ -195,6 +195,7 @@ class TelemetryTests(unittest.TestCase):
             for minute, (rate, alice, bob) in enumerate(rates):
                 part = lambda n: None if n is None else dict(rx=0, tx=0, since=1, rates=dict(rx=n * 9e5, tx=n * 1e5))
                 new = dict(
+                    ts=minute * 60,
                     accounts=[dict(lab="box", container="box", user=u, running=True, started="one", network=None, rates=None, sockets=part(n)) for u, n in (("alice", alice), ("bob", bob))],
                     shared_totals=dict(box=dict(container="box", rates=dict(rx=rate * 9e5, tx=rate * 1e5, errors=9))),
                     disks=[],

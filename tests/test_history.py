@@ -165,10 +165,7 @@ class HistoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 telemetry.live(wrong)
 
-    def test_settings_validation_and_empty_date(self):
-        self.assertEqual(telemetry.retention(), dict(raw_days=7, archive_days=90))
-        with self.assertRaises(ValueError):
-            telemetry.retention(dict(raw_days=30, archive_days=999))
+    def test_a_period_is_at_most_31_days_and_may_be_empty(self):
         with self.assertRaises(ValueError):
             telemetry.read(start=1, end=32 * 86400)
         self.assertIsNone(telemetry.read(start=1, end=100)["latest"])

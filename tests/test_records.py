@@ -264,8 +264,6 @@ class RecordTests(unittest.TestCase):
         self.assertEqual([r["accounts"] for r in activity_view.alerts(found, labs)], [["alice"], [], []])
 
     def test_heavy_network_use_names_its_accounts_and_leads_to_the_records(self):
-        import telemetry
-
         labs = [dict(id="box", title="Box", account_layout="shared", users=["alice", "bob"])]
         found = [dict(ts=0, kind=kind, lab=lab, subjects=names) for kind, lab, names in [("network_heavy:93400000", "box", ["bob", "alice"]), ("network_heavy:60000000", "box", [""]), ("stopped", "box", [""]), ("storage_high", "box", ["Box"]), ("mount_missing", "gone", ["Gone"]), ("network_heavy:60000000", "gone", ["carol"])]]
         rows = activity_view.alerts(found, labs)
@@ -273,8 +271,23 @@ class RecordTests(unittest.TestCase):
         self.assertEqual([r["rate"] for r in rows], [93400000, 60000000, None, None, None, 60000000])
         # The pages of a lab that is gone are gone too.
         self.assertEqual([r["about"] for r in rows], ["network", "network", "container", "disk", "", "network"])
-        # The words name the limit that is measured against.
-        self.assertEqual(rows[0]["text"], "네트워크 %d MB/s 초과" % (telemetry.HEAVY / 1e6))
+
+    def test_an_alert_names_the_limit_it_was_measured_against(self):
+        import telemetry
+
+        kinds = ["storage_high", "storage_high:85%", "network_heavy:93400000", "network_heavy:93400000:80x5", "mount_missing", "new:kind:1x"]
+        rows = activity_view.alerts([dict(ts=0, kind=kind, lab="own", subjects=[""]) for kind in kinds], [dict(id="own")])
+        whole = lambda r: r["text"].format(**r["limits"])
+        self.assertEqual(
+            [whole(r) for r in rows],
+            ["디스크 90% 이상", "디스크 85% 이상", "네트워크 50 MB/s 이상(3분 연속)", "네트워크 80 MB/s 이상(5분 연속)", "디스크 연결 끊김", "new:kind:1x"],
+        )
+        self.assertEqual([r["rate"] for r in rows], [None, None, 93400000, 93400000, None, None])
+        # The collector writes no limit as long as it is one of those from before it could be set.
+        self.assertEqual(activity_view.OLD_LIMITS, dict(zip(("percent", "rate", "minutes"), telemetry.OLD_LIMITS.values())))
+        # An alert without a lab is about the server's own disk.
+        server = activity_view.alerts([dict(ts=0, kind="storage_high:85%", lab="", subjects=[""])], [])[0]
+        self.assertEqual((server["lab"], server["about"], server["accounts"]), ("", "cleanup", []))
 
     def test_every_kind_and_result_can_be_shown(self):
         self.assertEqual({kind for kind, _ in activity_view.ACTIONS.values()}, set(activity_view.KINDS))
@@ -283,6 +296,7 @@ class RecordTests(unittest.TestCase):
         labels = [label for _, label in activity_view.ACTIONS.values()] + list(activity_view.KINDS.values())
         labels += list(activity_view.OUTCOMES.values()) + [label for label, *_ in activity_view.ALERTS.values()]
         labels += [activity_view.LEVELS[mark] for _, mark, _ in activity_view.ALERTS.values()]
+        labels += [word for words in activity_view.SETTINGS.values() for word in words]
         from i18n import TRANSLATIONS
 
         for label in labels:

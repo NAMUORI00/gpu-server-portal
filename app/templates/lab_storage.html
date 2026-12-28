@@ -8,10 +8,10 @@
 {% set fixed = '읽기 전용 연구실의 디스크는 확장할 수 없습니다.' if not lab.writable else '기존 환경에서 연결한 디스크는 확장할 수 없습니다.' if lab.imported else '더 확장할 수 없는 최대 용량입니다.' if size >= storage_limit else '서버에 남은 용량이 없어 확장할 수 없습니다.' if most <= size else '' %}
 <section class="section">
   <div class="section-head"><h2>디스크 사용량</h2>{% if not fixed %}<button type="button" data-open="grow-disk">{{parts.icon('grow')}}디스크 확장</button>{% endif %}</div>
-  <div class="lab-disk"><strong class="figure nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</strong>{% if disk_pct is not none %}<span class="{{ 'is-bad' if disk_pct >= 85 else 'note' }}">{{units.percent(disk_pct)}}</span>{% endif %}{{units.bar(disk_pct, '디스크 사용량')}}</div>
+  <div class="lab-disk"><strong class="figure nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</strong>{% if disk_pct is not none %}<span class="{{ 'is-bad' if disk_pct >= disk_limit else 'note' }}">{{units.percent(disk_pct)}}</span>{% endif %}{{units.bar(disk_pct, '디스크 사용량', full=disk_limit)}}</div>
   <dl class="facts is-wide">
     <div><dt>배정 용량</dt><dd>{{"{:,}".format(size)}} GB{% if fixed %}<p class="note">{{fixed}}</p>{% endif %}</dd></div>
-    {% if lab.allocated_gb and lab.allocated_gb > lab.storage_gb %}<div><dt>사용 가능 용량</dt><dd>{{"{:,.0f}".format(lab.storage_gb)}} GB<p class="note">나머지는 파일 시스템이 사용합니다.</p></dd></div>{% endif %}
+    {% if lab.allocated_gb and lab.allocated_gb > lab.storage_gb %}<div><dt>사용 가능 용량</dt><dd>{{"{:,.0f}".format(lab.storage_gb)}} GB<p class="note">파일 시스템이 쓰는 양 제외</p></dd></div>{% endif %}
     {% if lab.storage_path %}<div><dt>저장 경로</dt><dd><code translate="no">{{lab.storage_path|path_parts}}</code></dd></div>{% endif %}
     {% if lab.storage_file %}<div><dt>디스크 파일</dt><dd><code translate="no">{{lab.storage_file|path_parts}}</code></dd></div>{% endif %}
   </dl>
@@ -45,10 +45,16 @@
       <thead><tr><th>이름</th><th class="is-bar">비중</th><th class="num">용량</th><th class="cell-go"></th></tr></thead>
       <tbody id="usage-rows"></tbody>
     </table>
-    <p class="empty" id="usage-state" role="status">{{parts.icon('folder', 'is-large')}}<span>폴더 크기를 재고 있습니다.</span></p>
+    <p class="empty" id="usage-state" role="status">{{parts.icon('folder', 'is-large')}}<span>폴더 크기 재는 중</span></p>
   </div>
   <p class="note" id="usage-remark" role="status" hidden></p>
-  <details class="fold"><summary>측정 방법</summary><p class="note">잰 지 15분이 지났으면 이 화면을 열 때 다시 잽니다. 폴더의 크기만 더하고 파일 내용은 읽지 않습니다. 계정 백업 같은 관리용 파일은 목록에 없어 전체 사용량과 다를 수 있습니다.</p></details>
+  <details class="fold"><summary>측정 기준</summary>
+    <dl class="facts is-wide">
+      <div><dt>측정 간격</dt><dd><span class="part">{{'{time}(이 화면이 열려 있을 때)'|fill(time='{n}분'|fill(n=15))}}</span>, <span class="part">{{'{time}(닫혀 있을 때)'|fill(time=((data.settings or {}).folder_hours or 6)|set_to('folder_hours'))}}</span></dd></div>
+      <div><dt>측정 대상</dt><dd>폴더 크기(파일 내용은 읽지 않음)</dd></div>
+      <div><dt>목록 제외</dt><dd>계정 백업 같은 관리용 파일(전체 사용량과 다를 수 있음)</dd></div>
+    </dl>
+  </details>
 </section>
 <script src="/static/lab-configuration.js" defer></script>
 <script src="/static/storage-usage.js" defer></script>

@@ -49,16 +49,27 @@
 {%- if image and image.startswith('sha256:') -%}<code translate="no">{{image[7:19]}}</code>{%- elif image -%}<code translate="no">{{image}}</code>{%- endif -%}
 {%- endmacro -%}
 
+{# Several names in a line. Each stays in one piece as long as it fits. #}
+{%- macro names(found) -%}
+{%- for name in found -%}<span class="part">{{name}}{{ ',' if not loop.last }}</span>{{ ' ' if not loop.last }}{%- endfor -%}
+{%- endmacro -%}
+
+{# Why a container that is off cannot be removed. cleanup.js says the same for everything Docker keeps. #}
+{%- macro kept_because(why) -%}
+{{ {'recovery':'서버를 다시 켤 때 사용', 'plan':'추가 중인 연구실에서 사용', 'lab_off':'꺼져 있는 연구실의 이전 컨테이너', 'policy':'조회만 하는 서버'}.get(why, '끝나지 않은 작업에서 사용') }}
+{%- endmacro -%}
+
 {# How a piece of work stands. #}
 {%- macro job_state(state) -%}
 <span class="state {{ {'running':'is-busy','complete':'is-done','failed':'is-bad','interrupted':'is-bad'}.get(state, '') }}">{{ {'running':'진행 중','complete':'완료','queued':'대기 중','failed':'실패','interrupted':'중단됨'}.get(state, state) }}</span>
 {%- endmacro -%}
 
 {# Past and running work of a lab, the newest first. console.js keeps the list up to date.
-   kind: gpu, layout, environment, account, provision or backup; a backup is written down without a kind. #}
+   kind: gpu, layout, environment, account, provision or backup; a backup is written down without a kind.
+   lab_id=none: work on the server itself, such as cleanup. #}
 {%- macro job_list(jobs, lab_id, kind='', limit=0, empty='작업 기록이 없습니다.') -%}
 {%- set ns = namespace(n=0) -%}
-<ul id="backup-jobs" class="job-list" data-lab="{{lab_id}}" data-kind="{{kind}}" data-limit="{{limit or ''}}">
+<ul id="backup-jobs" class="job-list" data-lab="{{lab_id or ''}}" data-kind="{{kind}}" data-limit="{{limit or ''}}">
 {%- for j in jobs if j.lab == lab_id and (not kind or (j.kind or 'backup') == kind) -%}
 {%- set ns.n = ns.n + 1 -%}
 {%- set words = j|job_words -%}
@@ -68,8 +79,8 @@
 {%- endmacro -%}
 
 {# The period of a list of records. The two dates show only when they are asked for. #}
-{%- macro record_period(period) -%}
-<select name="days" aria-label="기간">{% for key, text in [('7','최근 7일'), ('30','최근 30일'), ('90','최근 90일'), ('custom','날짜 선택')] %}<option value="{{key}}"{{ ' selected' if key == period.days else '' }}>{{text}}</option>{% endfor %}</select>
+{%- macro record_period(period, kept=none) -%}
+<select name="days" aria-label="기간">{% for key, text in [('7','최근 7일'), ('30','최근 30일'), ('90','최근 90일'), ('custom','날짜 선택')] if not kept or key in ('custom', period.days) or key|int <= kept %}<option value="{{key}}"{{ ' selected' if key == period.days else '' }}>{{text}}</option>{% endfor %}</select>
 <input class="record-date" type="date" name="start" value="{{period.start}}" min="2000-01-01" max="{{period.today}}" aria-label="시작 날짜">
 <input class="record-date" type="date" name="end" value="{{period.end}}" min="2000-01-01" max="{{period.today}}" aria-label="종료 날짜">
 {%- endmacro -%}

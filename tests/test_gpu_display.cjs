@@ -5,7 +5,7 @@ const path=require('node:path');
 class Element {
   constructor(){this.textContent='';this.children=[];}
   append(...items){this.children.push(...items)}
-  text(){return this.textContent+' '+this.children.map(c=>c.text()).join(' ')}
+  text(){return this.textContent+' '+this.children.map(c=>typeof c==='string'?c:c.text()).join(' ')}
 }
 const read=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
 const context={document:{createElement:()=>new Element(),documentElement:{lang:'ko'}},window:{}};
@@ -22,13 +22,13 @@ ui.renderAccount(box,[{index:7,status:'unattributed',memory_mib:null,sm_max_perc
 assert.match(box.text(),/소속을 알 수 없는 작업/);assert.doesNotMatch(box.text(),/0%|쓰지 않음/);
 box=new Element();
 ui.renderAccount(box,[{index:3,status:'ok',memory_mib:64,sm_max_percent:20,process_count:2}],{stale:true});
-assert.match(box.text(),/재지 못함.*3분 넘게/);assert.doesNotMatch(box.text(),/0\.1 GB/);
+assert.match(box.text(),/재지 못함\(새 값을 받지 못함\)/);assert.doesNotMatch(box.text(),/0\.1 GB/);
 box=new Element();ui.renderAccount(box,undefined);assert.match(box.text(),/재지 못함/);
 // What else an account uses stands below its GPUs, or alone.
 box=new Element();ui.renderAccount(box,[],{more:[['네트워크','받음 1 KB/s, 보냄 0 B/s']]});
 assert.match(box.text(),/현재 사용량.*네트워크.*받음 1 KB\/s, 보냄 0 B\/s/);assert.doesNotMatch(box.text(),/배정된 GPU 없음/);
-box=new Element();ui.renderAccount(box,[],{more:[['24시간 전송량','3 GB','일부만 잼'],['24시간 최고','1 KB/s',false]]});
-assert.match(box.text(),/24시간 전송량.*3 GB.*일부만 잼.*24시간 최고.*1 KB\/s/);
+box=new Element();ui.renderAccount(box,[],{more:[['전송량(24시간)','3 GB','일부만 잼'],['최고 속도(24시간)','1 KB/s',false]]});
+assert.match(box.text(),/전송량\(24시간\).*3 GB.*일부만 잼.*최고 속도\(24시간\).*1 KB\/s/);
 // Nothing running, a job that holds nothing yet, and a GPU that could not be read are three different things.
 box=new Element();ui.renderAccount(box,[{index:3,status:'ok',memory_mib:0,sm_max_percent:0,process_count:0}]);
 assert.match(box.text(),/쓰지 않음/);assert.doesNotMatch(box.text(),/재지 못함/);
@@ -119,7 +119,7 @@ const state=(known,opened)=>{
   for(const mb of [1,90,2]){
     own.orviaLabUsage({ts:Date.now()/1000,accounts:[{user:'u',running:true,gpu_usage:[],rates:{rx:mb*1e6,tx:0}}]},false);
     await new Promise(setImmediate);
-    assert.match(part.text(),new RegExp('받음 '+mb+' MB/s.*24시간 최고.*'+(mb===1?5:90)+' MB/s'));
+    assert.match(part.text(),new RegExp('받음 '+mb+' MB/s.*최고 속도\\(24시간\\).*'+(mb===1?5:90)+' MB/s'));
   }
   // A day without any traffic has no time either.
   own.orviaLabUsage({ts:Date.now()/1000,accounts:[{user:'u',running:false,gpu_usage:[]}]},false);
@@ -128,7 +128,7 @@ const state=(known,opened)=>{
   vm.runInNewContext(read('../app/static/account-gpu.js'),{window:still,document:{querySelectorAll:s=>s==='[data-account-usage]'?[quiet]:[],querySelector:()=>({replaceChildren(){}})},URLSearchParams,fetch:async()=>({ok:true,json:async()=>({total:{rx:0,tx:0,network_peak:0,network_peak_ts:60}})})});
   still.orviaLabUsage({ts:Date.now()/1000,accounts:[{user:'q',running:false,gpu_usage:[]}]},false);
   await new Promise(setImmediate);
-  assert.match(quiet.text(),/24시간 최고\s+0 B\/s\s*$/);
+  assert.match(quiet.text(),/최고 속도\(24시간\)\s+0 B\/s\s*$/);
   const later=Date.now()+60000;
   assert.equal(await state('',later),'실행 중');
   assert.equal(await state('stopped',later),'stopped');

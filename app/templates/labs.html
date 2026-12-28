@@ -17,7 +17,7 @@
         <td class="cell-title"><a href="/labs/{{lab.id}}">{{parts.lab_name(lab.title)}}</a>{% if not lab.writable %} <span class="tag">읽기 전용</span>{% endif %}</td>
         <td>{{parts.lab_state(lab)}}</td>
         <td><span class="on-phone">GPU </span>{{(lab.gpu_indices or [lab.gpu])|join(', ')}}</td>
-        <td><span class="with-bar"><span><span class="on-phone">디스크 </span><span class="nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</span></span>{{units.bar(disk_pct, '디스크 사용량')}}</span></td>
+        <td><span class="with-bar"><span><span class="on-phone">디스크 </span><span class="nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</span></span>{{units.bar(disk_pct, '디스크 사용량', full=(data.settings or {}).disk or 85)}}</span></td>
         <td class="num">{{parts.accounts(lab.users|length)}}</td>
         <td class="cell-go">{{parts.icon('next')}}</td>
       </tr>

@@ -1,6 +1,6 @@
 # Per-account GPU observations
 
-The existing minute-level collector adds read-only nvidia-smi process queries and one pmon sample. It does not execute anything inside a container, generate a GPU workload, change GPU settings, or collect process arguments/environment variables.
+With each of its samples the existing collector adds read-only nvidia-smi process queries and one pmon sample. It does not execute anything inside a container, generate a GPU workload, change GPU settings, or collect process arguments/environment variables.
 
 Attribution requires a stable host PID/start time, Docker cgroup identity, UID namespace mapping and exactly one matching configured account. Container identity and UID are both required; the owner of a dedicated container is not assumed to own every process inside it. Processes that appear/disappear during sampling or whose identity cannot be verified stay unassigned.
 

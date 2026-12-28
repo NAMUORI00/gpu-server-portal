@@ -55,6 +55,7 @@
   }
 
   /* ---------- what the server says ---------- */
+  const limit = (name) => data.settings?.[name] ?? 85; // from when on something is told (기록 설정)
   const pctOf = (used, total) => (Number(total) > 0 && !U.missing(used) ? (100 * Number(used)) / Number(total) : null);
   const gpus = () => [...data.gpus].sort((a, b) => a.index - b.index);
   const indices = (lab) => (lab.gpu_indices?.length ? lab.gpu_indices : [lab.gpu]).filter((n) => !U.missing(n)).map(Number);
@@ -85,19 +86,22 @@
       unknown = gpus().filter((gpu) => gpu.unresolved_work || (hasWork(gpu) && !isHeld(gpu)));
     if (unknown.length)
       add("gpu", "GPU " + unknown.map((gpu) => gpu.index).join(", "), "어느 연구실의 작업인지 알 수 없습니다.", "", "장치 상태", "/records/state#gpu-attribution");
-    for (const gpu of gpus()) if (gpu.temp >= 85) add("temp", "GPU " + gpu.index, "온도가 높습니다.", degrees(gpu), "장치 상태", "/records/state");
+    for (const gpu of gpus()) if (gpu.temp >= limit("temp")) add("temp", "GPU " + gpu.index, "온도가 높습니다.", degrees(gpu), "장치 상태", "/records/state");
     for (const lab of data.labs) {
       const off = offAccounts(lab),
         who = off.length === lab.users.length ? "" : off.length > 3 ? accounts(off.length) : off.map((u) => u.name).join(", "),
         pct = pctOf(lab.used_gb, lab.storage_gb);
       if (off.length) add("container", lab.title, "컨테이너가 꺼져 있습니다.", "", "컨테이너", "/containers/" + encodeURIComponent(lab.id), who);
       if (Live.state.unmounted.includes(lab.id)) add("disk", lab.title, "디스크 연결이 끊겼습니다.", "", "디스크", labPath(lab.id, "storage"));
-      else if (pct >= 85) add("disk", lab.title, "디스크가 거의 찼습니다.", U.diskPair(lab.used_gb, lab.storage_gb), "디스크 확장", labPath(lab.id, "storage"));
+      else if (pct >= limit("disk")) add("disk", lab.title, "디스크가 거의 찼습니다.", U.diskPair(lab.used_gb, lab.storage_gb), "디스크 확장", labPath(lab.id, "storage"));
     }
-    if (pctOf(data.memory_used_gib, data.memory_total_gib) >= 85)
+    const disk = data.docker_disk;
+    if (disk && pctOf(disk.used, disk.total) >= limit("disk"))
+      add("disk", "", disk.system ? "시스템 디스크가 거의 찼습니다." : "Docker 디스크가 거의 찼습니다.", U.diskPair(disk.used / 1e9, disk.total / 1e9), "디스크 정리", "/containers/docker/cleanup");
+    if (pctOf(data.memory_used_gib, data.memory_total_gib) >= limit("memory"))
       add("memory", "", "서버 메모리가 거의 찼습니다.", U.memoryPair(data.memory_used_gib, data.memory_total_gib), "사용량", "/records?hours=2&metric=memory");
-    const cpu = Live.steady("cpu");
-    if (cpu >= 85) add("cpu", "", "CPU가 매우 바쁩니다.", U.percent(cpu), "사용량", "/records?hours=2&metric=cpu");
+    // Its average decides, so that the line does not come and go. The figure of this moment stands in its own place below.
+    if (Live.steady("cpu") >= limit("cpu")) add("cpu", "", "CPU가 매우 바쁩니다.", "", "사용량", "/records?hours=2&metric=cpu");
     return list;
   }
   // The name and the sentence stay in one line where they fit, else the sentence begins the next one.
@@ -114,7 +118,7 @@
     const found = issues(),
       free = gpus().filter(isFree).map((gpu) => gpu.index),
       [kind, text] = late
-        ? ["is-bad", t("값을 받지 못했습니다")]
+        ? ["is-bad", t("새 값을 받지 못함")]
         : found.length
           ? ["is-warn", fill("확인할 일 {n}건", { n: found.length })]
           : ["is-ok", t("모두 정상")];
@@ -151,10 +155,10 @@
         setText(at.querySelector("[data-amount]"), pct === null ? "" : amount);
         return at;
       };
-    cell("gpu", Live.value("gpu"), fill("{n}장 평균", { n: data.gpus.length }));
+    cell("gpu", Live.value("gpu"), fill("{n}장(평균)", { n: data.gpus.length }));
     cell("cpu", cpu, U.coresPair((cpu * data.cpu_count) / 100, data.cpu_count));
     cell("memory", memoryPct(data.memory_used_gib), U.memoryPair(data.memory_used_gib, data.memory_total_gib));
-    P.setBar(cell("disk", disk, size ? U.diskPair(used, size) : "").querySelector(".bar"), disk);
+    P.setBar(cell("disk", disk, size ? U.diskPair(used, size) : "").querySelector(".bar"), disk, limit("disk"));
     for (const [key, top] of [["gpu", 100], ["cpu", 100], ["memory", data.memory_total_gib]]) Live.line("server-" + key, key, { top });
     $("live-failed").hidden = !Live.state.failed;
     for (const b of document.querySelectorAll("[data-live-span]")) b.setAttribute("aria-pressed", String(Number(b.dataset.liveSpan) === Live.minutes));
@@ -338,7 +342,7 @@
       axis = lasting("window-axis", "", () => el("div", "note", el("span", "live-axis", el("span"), el("span", "", t("지금"))))),
       disk = lasting("window-disk", "", () => el("div", "", el("span", "", t("디스크")), P.bar(0, "디스크 사용량"), el("span", "num")));
     setText(axis.firstChild.firstChild, t(SPANS[Live.minutes]));
-    P.setBar(disk.children[1], pctOf(lab.used_gb, lab.storage_gb));
+    P.setBar(disk.children[1], pctOf(lab.used_gb, lab.storage_gb), limit("disk"));
     setText(disk.lastChild, U.diskPair(lab.used_gb, lab.storage_gb));
     return [
       ...gpus().filter((gpu) => indices(lab).includes(gpu.index)).map((gpu) => row("GPU " + gpu.index, "gpu-" + gpu.index, 100, gpuThen(gpu), U.percent(gpu.util))),

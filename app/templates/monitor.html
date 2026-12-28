@@ -24,7 +24,7 @@
     </select>
     <a id="usage-reset" class="record-reset" href="/records" hidden>조건 지우기</a>
   </div>
-  <a id="usage-csv" class="button" href="/api/telemetry/usage.csv?hours=168" title="고른 기간의 모든 연구실과 항목이 들어갑니다.">{{parts.icon('save')}}CSV 저장</a>
+  <a id="usage-csv" class="button" href="/api/telemetry/usage.csv?hours=168" title="모든 연구실과 항목(고른 기간)">{{parts.icon('save')}}CSV 저장</a>
 </form>
 <p id="monitor-error" class="notice is-warn" role="status" hidden>{{parts.icon('warn')}}<span id="monitor-error-text"></span></p>
 <div id="usage-none" class="table-box" hidden><p class="empty">{{parts.icon('usage', 'is-large')}}<span id="usage-none-text"></span><a id="usage-none-way" href="/records">조건 지우기</a></p></div>
@@ -37,49 +37,17 @@
         <tbody id="usage-rows"><tr><td class="note">불러오는 중입니다.</td></tr></tbody>
       </table>
     </div>
-    <p id="usage-note" class="note" hidden></p>
+    <p id="usage-note" class="note meta-line" hidden></p>
   </div>
   <section class="section" aria-labelledby="server-trend-title">
     <div class="section-head"><h2 id="server-trend-title">서버 전체 추이</h2><p id="overview-time" class="note"></p></div>
     <div id="monitor-overview" class="trend-grid"></div>
   </section>
-  <details class="fold"><summary>측정 기준과 보관 기간</summary>
-    <dl class="facts is-wide">
-      <div><dt>측정 간격</dt><dd>1분마다</dd></div>
-      <div><dt>속도</dt><dd>1분 동안의 평균</dd></div>
-      <div><dt>상세 기록</dt><dd><span id="kept-raw"></span>, <span>1분 간격</span></dd></div>
-      <div><dt>요약 기록</dt><dd><span id="kept-all"></span>, <span>15분 간격</span></dd></div>
-      <div><dt>서버 알림</dt><dd>요약 기록과 같은 기간</dd></div>
-      <div><dt>메모리</dt><dd>프로그램이 실제로 쓴 양, 파일 캐시 제외</dd></div>
-      <div><dt>CPU</dt><dd>스레드 1개를 1코어로 계산</dd></div>
-      <div><dt>네트워크</dt><dd><span class="part">컨테이너가 받고 보낸 양</span>, <span class="part">공용 컨테이너의 계정은 TCP 연결의 합</span></dd></div>
-      <div><dt>개인 폴더</dt><dd>몇 시간마다 크기 측정</dd></div>
-      <div><dt>측정 중단</dt><dd>재지 못한 동안은 CPU, 메모리, GPU 합계에서 제외</dd></div>
-      <div><dt>단위</dt><dd><span class="part">디스크 1 TB = 1,000 GB</span>, <span class="part">메모리 1 GB = 1,024 MB</span></dd></div>
-      <div><dt>수집 제외</dt><dd>명령에 붙인 값, 파일 내용, 통신 내용과 상대 주소</dd></div>
-    </dl>
-    <button id="retention-open" type="button" class="btn-sm">보관 기간 변경</button>
-  </details>
 </div>
 
 <dialog id="monitor-detail" class="drawer record-window" aria-labelledby="detail-title">
   <div class="panel-head"><h2 id="detail-title" tabindex="-1" autofocus></h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
   <div id="detail-body"></div>
-</dialog>
-<dialog id="retention-dialog" aria-labelledby="retention-title">
-  <form id="retention-form">
-    <input type="hidden" name="csrf" value="{{session.csrf}}">
-    <h2 id="retention-title">보관 기간 변경</h2>
-    <label for="raw-days">상세 기록</label>
-    <select id="raw-days"><option value="1">1일</option><option value="3">3일</option><option value="7">7일</option></select>
-    <p class="hint"><span>1분마다 잰 값입니다.</span> <strong id="raw-change"></strong></p>
-    <label for="archive-days">요약 기록</label>
-    <select id="archive-days"><option value="30">30일</option><option value="60">60일</option><option value="90">90일</option><option value="180">180일</option></select>
-    <p class="hint"><span>15분마다 하나로 줄인 값입니다.</span> <span>서버 알림도 이 기간만 보관합니다.</span> <strong id="archive-change"></strong></p>
-    <p id="retention-shorter" class="notice is-warn" role="status" hidden>{{parts.icon('warn')}}<span>기간을 줄이면 지난 기록이 영구 삭제됩니다.</span></p>
-    <p id="retention-failed" class="notice is-bad" role="status" hidden>{{parts.icon('warn')}}<span>저장하지 못했습니다. 다시 시도하세요.</span></p>
-    <div class="form-actions"><button type="button" data-close>취소</button><button id="retention-save" class="primary" disabled>저장</button></div>
-  </form>
 </dialog>
 <script defer src="/static/visual-metrics.js"></script>
 <script defer src="/static/monitor.js"></script>

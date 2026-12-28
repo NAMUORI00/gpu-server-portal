@@ -16,6 +16,7 @@ from flask import (
     send_file,
 )
 from flask import has_request_context
+from jinja2 import pass_context
 from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
 
@@ -40,8 +41,38 @@ app.config.update(
         ","
     ),
 )
-for words_of in (i18n.day_name, i18n.moment, i18n.account_count, activity_view.job_words):
-    app.add_template_filter(words_of)
+
+
+def in_words(words_of):
+    """A filter whose result is in the language of the reader.
+
+    Jinja works out a filter with fixed values once, for the reader who opens the page first, and shows everybody that
+    result. A filter that takes the context is worked out for each page.
+    """
+    app.add_template_filter(pass_context(lambda context, *values, **places: words_of(*values, **places)), words_of.__name__)
+    return words_of
+
+
+for words_of in (i18n.day_name, i18n.moment, i18n.account_count, i18n.fill):
+    in_words(words_of)
+
+
+@in_words
+def job_words(job):
+    """A job in the words of the screens. A clean-up says too how far it is or what it brought."""
+    words = activity_view.job_words(job)
+    if job.get("kind") != "cleanup":
+        return words
+    said, removed, left = i18n.fill(words["said"]), len(job["removed"]), len(job["left"])
+    if job["state"] in ("queued", "running"):
+        said = i18n.fill("{n}/{total} 완료", n=job["done"], total=job["total"])
+    elif removed or left:
+        brought = "삭제 {n}개, 확보 {size}, 남음 {left}개" if left else "삭제 {n}개, 확보 {size}"
+        size = app.jinja_env.get_template("_units.html").module.disk(job["freed"] / 1e9)
+        said = (said + " " + i18n.fill(brought, n=removed, size=size, left=left)).strip()
+    return dict(words, said=said)
+
+
 attempts = {}
 lock = threading.Lock()
 notices, notices_lock = {}, threading.Lock()
@@ -408,6 +439,19 @@ def containers_page():
                            state=state, query=query)
 
 
+@in_words
+def set_to(value, name):
+    """The value of a setting of the records with its unit: 60 of "interval" is "1분"."""
+    return i18n.fill(activity_view.SETTINGS[name][1], n=value // 60 if name == "interval" else value)
+
+
+@app.template_filter()
+def whole(text):
+    """A text whose bracket goes to the next line in one piece: "네트워크 50 MB/s 이상(3분 연속)"."""
+    lead, bracket, rest = text.partition("(")
+    return Markup('{}<span class="part">{}{}</span>').format(lead, bracket, rest) if lead and rest.endswith(")") else text
+
+
 @app.template_filter()
 def path_parts(text):
     """A path or the name of an image for a narrow place: it goes on in the next line after "/" or ":" only.
@@ -433,6 +477,20 @@ def local_time(text):
         return at.astimezone().strftime("%Y-%m-%d %H:%M:%S") if at.year > 1 else ""
     except (OverflowError, ValueError):
         return ""
+
+
+@app.get("/containers/docker/cleanup")
+def cleanup_page():
+    """What Docker keeps on the server's disk, and removing what nobody needs any more."""
+    return render_template("cleanup.html", found=call(dict(action="docker_disk")), jobs=call({"action": "catalog"})["jobs"])
+
+
+@app.get("/api/docker/disk")
+def docker_disk():
+    try:
+        return jsonify(call(dict(action="docker_disk")))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 
 @app.get("/containers/docker/<cid>")
@@ -463,7 +521,7 @@ def docker_metrics(cid):
         item = call(dict(action="docker_detail", cid=cid))
     except ValueError as exc:
         return jsonify(error=str(exc)), 404
-    return jsonify({key: item[key] for key in ("stats", "state", "gpu_memory", "gpus", "processes", "started")})
+    return jsonify({key: item[key] for key in ("stats", "state", "gpu_memory", "gpus", "processes", "started", "memory_gib")})
 
 
 def container_rows(data, catalog):
@@ -488,7 +546,8 @@ def container_groups(data, catalog, inventory, state="all", query=""):
         eng = engine.get(reg["name"], {})
         lab = next((l for l in data["labs"] if l["id"] == reg["lab_id"]), {})
         rows_by_lab.setdefault(reg["lab_id"], []).append(dict(
-            name=reg["name"], id=eng.get("id"), image=eng.get("image") or reg["image"],
+            # An environment chosen here runs from an image that only has a number. The lab knows what it was made of.
+            name=reg["name"], id=eng.get("id"), image=lab.get("image") or eng.get("image") or reg["image"],
             state=eng.get("state") or reg["status"],
             gpus=eng.get("gpus") or [g for g in (lab.get("gpu_indices") or [lab.get("gpu")]) if g is not None],
             accounts=reg["accounts"], href="/containers/" + reg["lab_id"]))
@@ -537,7 +596,7 @@ def container_work(catalog, lab_id, limit=8):
     for job in catalog["jobs"]:
         if job["lab"] != lab_id or job.get("kind") not in {"layout", "environment", "gpu"} or not job.get("time"):
             continue
-        rows.append(dict(time=job["time"], state=job["state"], job=job["id"], user="", **activity_view.job_words(job)))
+        rows.append(dict(time=job["time"], state=job["state"], job=job["id"], user="", **job_words(job)))
     changes = [row for row in rows if row["name"] in {"개발환경 변경", "GPU 배정 변경"}]
     for record in catalog["maintenance"]:
         if record["lab"] != lab_id or not record["time"]:
@@ -700,6 +759,7 @@ def work_page():
         rows=rows,
         kinds=activity_view.KINDS,
         results={k: activity_view.OUTCOMES[k] for k in activity_view.RESULTS},
+        names=activity_view.SETTINGS,
     )
 
 
@@ -720,6 +780,22 @@ def alerts_page():
     return record_list(
         "alerts.html", period, choices, found, labs=labs, rows=activity_view.alerts(found["events"], labs)
     )
+
+
+@app.route("/records/settings", methods=["GET", "POST"])
+def record_settings():
+    """How often is measured, from when on something is told, and how long the records stay."""
+    if request.method == "POST":
+        # The page sends only what was changed on it, so that it does not undo what somebody else has set meanwhile.
+        values = {k: int(v) if v.isdecimal() else v for k, v in request.form.items() if k in activity_view.SETTINGS}
+        try:
+            call({"action": "telemetry_retention", "values": values})
+            tell("저장했습니다. 다음 측정부터 적용합니다.", "success")
+        except (OSError, ValueError) as e:
+            tell(why(e), "error")
+        return redirect("/records/settings")
+    found = call({"action": "telemetry", "settings": True})
+    return render_template("record_settings.html", found=found, names=activity_view.SETTINGS)
 
 
 @app.route("/labs/add/new", methods=["GET", "POST"])
@@ -814,7 +890,7 @@ def catalog_api():
     # A backup is written down without a kind.
     jobs = [j for j in found["jobs"] if wanted.items() <= {"lab": j.get("lab"), "kind": j.get("kind") or "backup"}.items()]
     return jsonify(dict(found, maintenance=found["maintenance"][:20],
-        jobs=[dict(job, **activity_view.job_words(job)) for job in jobs[:20]]))
+        jobs=[dict(job, **job_words(job)) for job in jobs[:20]]))
 
 
 @app.get("/api/images/<provider>")
@@ -867,6 +943,7 @@ def hot_action():
         "gpu_selection",
         "scope",
         "container_name",
+        "picks",
     ]
     req = {k: request.form.get(k) for k in fields}
     if req.get("action") == "gpu_reconfigure":
@@ -1212,7 +1289,7 @@ def telemetry_usage_csv():
 def telemetry_retention():
     try:
         return jsonify(
-            call({"action": "telemetry_retention", "values": request.get_json()})
+            call({"action": "telemetry_retention", "values": request.get_json()})["settings"]
         )
     except (ValueError, TypeError) as e:
         return jsonify(error=str(e)), 400
