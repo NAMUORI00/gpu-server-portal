@@ -295,6 +295,11 @@ class CleanupTests(unittest.TestCase):
         # A lab whose GPU may not be changed is kept from changes, too.
         self.config["write_labs"], self.config["labs"]["vision"]["gpu"] = ["robot", "vision"], 3
         self.assertEqual([self.why(one) for one in (name, copy)], ["protected"] * 2)
+        # So is one with several GPUs of which one may not be changed.
+        self.config["labs"]["vision"].update(gpu=0, gpus=[0, 3])
+        self.assertEqual([self.why(one) for one in (name, copy)], ["protected"] * 2)
+        self.config["labs"]["vision"]["gpus"] = [0]
+        self.assertEqual([self.why(one) for one in (name, copy)], ["", ""])
 
     def test_what_a_waiting_lab_or_a_restart_needs_stays(self):
         self.docker.image("cuda", ["nvidia/cuda:12.8.0-base"])

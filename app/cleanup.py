@@ -453,8 +453,9 @@ def key_of(numbers):
 
 
 def finished(rows, config):
-    # The labs that the policy keeps from every change.
-    protected = {lab for lab, spec in config["labs"].items() if lab not in config["write_labs"] or spec["gpu"] not in config["write_gpus"]}
+    # The labs that the policy keeps from changes: one of several GPUs is enough, as for all other work on a lab.
+    allowed = set(config["write_gpus"])
+    protected = {lab for lab, spec in config["labs"].items() if lab not in config["write_labs"] or not allowed.issuperset(spec.get("gpus", [spec["gpu"]]))}
     for row in rows:
         row["key"] = key_of(row["ids"])
         # Without a single GPU in the policy this console only watches the server.
