@@ -121,12 +121,12 @@ LEVELS = {"is-bad": "위험", "is-warn": "주의", "": "정보"}
 SETTINGS = {
     "interval": ("측정 간격", "{n}분"),
     "folder_hours": ("폴더 크기 측정 간격", "{n}시간"),
-    "disk": ("디스크 사용량", "{n}% 이상"),
-    "network": ("네트워크 사용량", "{n} MB/s 이상"),
+    "disk": ("디스크 사용률", "{n}% 이상"),
+    "network": ("네트워크 속도(연구실 합계)", "{n} MB/s 이상"),
     "network_minutes": ("네트워크 지속 시간", "{n}분 연속"),
     "temp": ("GPU 온도", "{n} °C 이상"),
     "cpu": ("서버 CPU 사용률", "{n}% 이상"),
-    "memory": ("서버 메모리 사용량", "{n}% 이상"),
+    "memory": ("서버 메모리 사용률", "{n}% 이상"),
     "raw_days": ("상세 기록", "{n}일"),
     "archive_days": ("요약 기록", "{n}일"),
     "event_days": ("서버 알림", "{n}일"),
@@ -339,7 +339,7 @@ def search(req, state, labs):
                     message=job.get("message"),
                     path=job.get("path") or job.get("backup"),
                     # What a clean-up took away and what had to stay.
-                    **{key: job[key] for key in ("removed", "left", "freed") if key in job},
+                    **{key: job[key] for key in ("removed", "left", "freed", "more") if key in job},
                 ),
             )
         )

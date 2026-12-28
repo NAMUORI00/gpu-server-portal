@@ -8,8 +8,9 @@ import storage_usage
 import traffic
 import usage_log
 
-# Heavy use of the network by a lab is noted once, and again only after it was quiet for so many minutes.
-QUIET_MINUTES = 10
+# Heavy use of the network by a lab is noted once, and again only after it was quiet for so many minutes. A disk is
+# noted once, too, and again only after its use was so many points below the limit: files come and go on it.
+QUIET_MINUTES, SLACK = 10, 2
 # What an alert is measured against is part of its sample. These are the limits from before they could be set, and
 # neither the samples nor the alerts of that time name them.
 OLD_LIMITS = dict(disk=90, network=50, network_minutes=3)
@@ -43,7 +44,7 @@ def settings():
 def docker_disk():
     """The disk that holds the images and containers. When it is full, nothing new can be made or written there."""
     try:
-        return __import__("cleanup").disk()
+        return __import__("cleanup").disk(2)
     except (OSError, ValueError, LookupError):
         return None
 
@@ -398,11 +399,13 @@ def sample(previous=None, processes=None):
         memory_used=mem["MemTotal"] - mem["MemAvailable"],
         memory_total=mem["MemTotal"],
         cpu_count=os.cpu_count(),
-        docker_disk=docker_disk(),
+        # Without an answer the last one holds, or the disk would count as full for the first time a minute later.
+        docker_disk=docker_disk() or (previous or {}).get("docker_disk"),
         interval=known["interval"],
         limits={name: known[name] for name in OLD_LIMITS},
     )
     result["network_heavy"] = heavy_network(previous or {}, result)
+    result["disks_high"] = high_disks(previous or {}, result)
     return result
 
 
@@ -421,13 +424,19 @@ def limits_of(data):
     return data.get("limits") or OLD_LIMITS
 
 
+def heavy_so_far(old, new):
+    """What the sample before says about heavy use. Minutes above another limit do not count for this one."""
+    same = all(limits_of(old)[name] == limits_of(new)[name] for name in ("network", "network_minutes"))
+    return (old.get("network_heavy") or {}) if same else {}
+
+
 def heavy_network(old, new):
     """How many minutes each lab has used the network heavily, and how many it has been quiet since that was noted."""
-    limits, result = limits_of(new), {}
+    limits, result, so_far = limits_of(new), {}, heavy_so_far(old, new)
     # A rate is the average since the sample before, so it counts for all the minutes in between.
     passed = max(1, round((new["ts"] - old["ts"]) / 60)) if old else 1
     for lab, (rate, _) in lab_traffic(new).items():
-        was = (old.get("network_heavy") or {}).get(lab) or dict(minutes=0, quiet=0, noted=False)
+        was = so_far.get(lab) or dict(minutes=0, quiet=0, noted=False)
         if rate >= limits["network"] * 10**6:
             minutes = was["minutes"] + passed
             now = dict(minutes=minutes, quiet=0, noted=was["noted"] or minutes >= limits["network_minutes"])
@@ -447,14 +456,33 @@ def disks_of(data):
     return found
 
 
+def full(disk, percent):
+    return bool(disk.get("capacity") and disk["used"] / disk["capacity"] >= percent / 100)
+
+
+def disks_noted(data):
+    """The disks this sample counts as too full. Samples from before that was written down tell it by their limit."""
+    if "disks_high" in data:
+        return data["disks_high"]
+    return [lab for lab, disk in disks_of(data).items() if full(disk, limits_of(data)["disk"])]
+
+
+def high_disks(old, new):
+    """The disks that are too full. One that was noted stays so until it is clearly below the limit."""
+    limit, noted = limits_of(new)["disk"], disks_noted(old)
+    lower = limit - SLACK if limit == limits_of(old)["disk"] else limit
+    # What cannot be read at the moment stays as it was.
+    return [lab for lab, disk in disks_of(new).items() if (full(disk, lower if lab in noted else limit) if disk.get("capacity") else lab in noted)]
+
+
 def changes(old, new):
     """What happened between two samples, as (whom it is about, what, which lab).
 
     An alert names the limit it was measured against behind its kind. Without one it is from before that could be set.
     """
-    events, limits, before = [], limits_of(new), limits_of(old)
+    events, limits, so_far = [], limits_of(new), heavy_so_far(old, new)
     for lab, state in (new.get("network_heavy") or {}).items():
-        if state["noted"] and not (old.get("network_heavy") or {}).get(lab, {}).get("noted"):
+        if state["noted"] and not so_far.get(lab, {}).get("noted"):
             rate, accounts = lab_traffic(new)[lab]
             # Who had a good part in it, the most first. Nobody where that cannot be told.
             most = sorted((user for user in accounts if accounts[user] >= rate / 5), key=accounts.get, reverse=True)
@@ -470,14 +498,13 @@ def changes(old, new):
             )
         elif p and p["started"] != a["started"] and a["running"]:
             events.append((a["user"], "restarted", a["lab"]))
-    prior = disks_of(old)
-    full = lambda disk, percent: bool(disk.get("capacity") and disk["used"] / disk["capacity"] >= percent / 100)
+    # The sample before counts by its own limit, so a lower one tells at once which disks are over it.
+    prior, noted = disks_of(old), disks_noted(old)
     for lab, d in disks_of(new).items():
         p = prior.get(lab)
         if not d["mounted"] and (not p or p["mounted"]):
             events.append((d["title"], "mount_missing", lab))
-        # The sample before counts by its own limit, so a lower one tells at once which disks are over it.
-        if full(d, limits["disk"]) and (not p or not full(p, before["disk"])):
+        if lab in disks_noted(new) and lab not in noted:
             events.append((d["title"], "storage_high" + ("" if limits["disk"] == OLD_LIMITS["disk"] else ":%d%%" % limits["disk"]), lab))
     return events
 

@@ -337,7 +337,7 @@
       deleted = data.usage.from_ts < Date.now() / 1000 - data.settings.archive_days * 86400,
       notes = [
         ...(item.notes || []),
-        item === ITEMS.network && members.length && "공용 컨테이너의 계정(시스템과 아주 짧은 연결 제외)",
+        item === ITEMS.network && members.length && "공용 컨테이너의 계정(TCP만, 시스템과 아주 짧은 연결 제외)",
         missing(metric, shown),
         !item.members && members.length && "공용 컨테이너(연구실 합계만)",
         !complete && (deleted ? "기간 앞부분 빠짐(보관 기간 지남)" : "기간 앞부분 빠짐(계정별 기록 시작 전)"),

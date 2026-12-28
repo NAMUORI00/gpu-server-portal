@@ -16,10 +16,10 @@
   <div id="cleanup-view" hidden>
     <section class="section">
       <div class="section-head"><h2 id="disk-name"></h2><p class="note" id="disk-time"></p></div>
-      <div class="lab-disk"><strong class="figure nowrap" id="disk-amount"></strong><span id="disk-share"></span><progress class="bar" id="disk-bar" max="100" aria-label="디스크 사용량"></progress></div>
+      <div class="lab-disk"><p class="figure-line"><strong class="figure nowrap" id="disk-amount"></strong><span class="note" id="disk-free"></span></p><span id="disk-share"></span><progress class="bar" id="disk-bar" max="100" aria-label="디스크 사용량"></progress></div>
       <div class="table-box">
         <table class="stack-phone disk-table" aria-label="디스크 사용량">
-          <thead><tr><th>이름</th><th class="is-bar">비중</th><th class="num">용량</th><th class="num">정리 가능</th></tr></thead>
+          <thead><tr><th>이름</th><th class="is-bar">비중(사용량 대비)</th><th class="num">용량</th><th class="num">정리 가능</th></tr></thead>
           <tbody id="disk-parts"></tbody>
         </table>
       </div>
@@ -33,13 +33,13 @@
       <form method="post" action="/hot-action" id="cleanup-form" data-review data-submit-label="삭제">
         <div class="table-box">
           <table class="stack-phone is-brief pick-table" aria-label="정리 항목">
-            <thead><tr><th><label id="pick-all"><input type="checkbox" aria-label="모두 선택"><span class="off-phone">이름</span><span class="on-phone">모두 선택</span></label><span id="name-head">이름</span></th><th>종류</th><th id="third-head"></th><th class="num" id="size-head"></th><th class="cell-go"></th></tr></thead>
+            <thead><tr><th><label id="pick-all"><input type="checkbox" aria-label="모두 선택"><span class="off-phone">이름</span><span class="on-phone">모두 선택</span></label><span id="name-head">이름</span></th><th>종류</th><th id="third-head"></th><th id="effect-head">삭제 시</th><th class="num" id="size-head"></th><th class="cell-go"></th></tr></thead>
             <tbody id="items"></tbody>
           </table>
           <p class="empty" id="no-items" hidden>{{parts.icon('check', 'is-large')}}<span>정리할 항목이 없습니다.</span></p>
         </div>
         <p class="note" id="more-items" hidden></p>
-        <div class="apply-bar" id="picked"><p role="status"></p><button type="button" disabled>선택 해제</button><button class="primary" disabled>{{parts.icon('delete')}}삭제</button></div>
+        <div class="apply-bar" id="picked"><p role="status"></p><button type="button" disabled>선택 해제</button><button class="danger" disabled>{{parts.icon('delete')}}삭제</button></div>
         <input type="hidden" name="csrf" value="{{session.csrf}}">
         <input type="hidden" name="action" value="disk_cleanup">
         <input type="hidden" name="picks">

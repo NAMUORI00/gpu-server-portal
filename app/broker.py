@@ -1,6 +1,6 @@
 """Root-owned management boundary. Policy precedes every mutation."""
 
-import json, os, pathlib, socketserver, subprocess, threading, time
+import errno, json, os, pathlib, socketserver, subprocess, threading, time
 
 ETC = pathlib.Path("/etc/h200-console")
 STATE = pathlib.Path("/var/lib/h200-console")
@@ -51,24 +51,29 @@ def audit(action, lab, user, result, changed=None):
     """One line in the log. `changed`: what was set before and what is now, by the name of the setting."""
     import syslog
     syslog.syslog(syslog.LOG_NOTICE, "orvia " + json.dumps(dict(actor=os.environ.get("SUDO_USER", "system"), actor_uid=os.environ.get("SUDO_UID"), action=action, lab=lab, target_user=user, result=result)))
-    STATE.mkdir(exist_ok=True)
-    with (STATE / "audit.jsonl").open("a") as f:
-        f.write(
-            json.dumps(
-                dict(
-                    time=time.strftime("%Y-%m-%d %H:%M:%S"),
-                    action=action,
-                    lab=lab,
-                    user=user,
-                    result=result,
-                    actor=os.environ.get("SUDO_USER", "system"),
-                    actor_uid=os.environ.get("SUDO_UID"),
-                    **(dict(changed=changed) if changed else {}),
-                ),
-                ensure_ascii=False,
+    try:
+        STATE.mkdir(exist_ok=True)
+        with (STATE / "audit.jsonl").open("a") as f:
+            f.write(
+                json.dumps(
+                    dict(
+                        time=time.strftime("%Y-%m-%d %H:%M:%S"),
+                        action=action,
+                        lab=lab,
+                        user=user,
+                        result=result,
+                        actor=os.environ.get("SUDO_USER", "system"),
+                        actor_uid=os.environ.get("SUDO_UID"),
+                        **(dict(changed=changed) if changed else {}),
+                    ),
+                    ensure_ascii=False,
+                )
+                + "\n"
             )
-            + "\n"
-        )
+    except OSError as error:
+        # On a disk without any room the line above is all there can be. Nobody could sign in to make room otherwise.
+        if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
 
 
 def checked_container(c, s, u):

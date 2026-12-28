@@ -113,7 +113,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(rows[2], /^사용 없음: +short *$/);
   assert.match(rows[3], /^재지 못함: +measured, user0/);
   assert.match(page.line('solo').text(), /3 MB 최고 속도 3 KB\/s/);
-  assert.match(page.notes(), /전송량\(받음 \+ 보냄\) 최고 속도\(1분 평균\) 공용 컨테이너의 계정\(시스템과 아주 짧은 연결 제외\)/);
+  assert.match(page.notes(), /전송량\(받음 \+ 보냄\) 최고 속도\(1분 평균\) 공용 컨테이너의 계정\(TCP만, 시스템과 아주 짧은 연결 제외\)/);
   assert.doesNotMatch(page.notes(), /재지 못함|합계만/);
   // A lab without a value is unknown, not zero.
   rows = page.choose('disk');

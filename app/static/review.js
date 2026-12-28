@@ -180,18 +180,25 @@
     };
 
     if (form.dataset.labTitle || fields.get("lab")) add("연구실", "", true).append(window.OrviaParts.labName(form.dataset.labTitle || fields.get("lab")));
+    const lists = [];
+    const addNames = (text, names) => {
+      const line = node("p", "", "note", true);
+      line.append(window.OrviaParts.names(names));
+      text.append(line);
+      lists.push(line);
+    };
     if (fields.get("scope") === "all") {
       add("#accounts", "모든 계정");
     } else if (form.dataset.affectedAccounts) {
       const names = form.dataset.affectedAccounts.split(",").map((n) => n.trim()),
         whom = add(names.length > 1 ? "#accounts" : "계정", names.length > 1 ? names.length : names[0], true);
-      if (names.length > 1) whom.append(node("p", names.join(", "), "note", true));
+      if (names.length > 1) addNames(whom, names);
     }
-    // What only the page knows: how many are chosen in a list, and their names.
-    for (const [name, value, names] of JSON.parse(form.dataset.facts || "[]")) {
+    // What only the page knows: how many are chosen in a list, and their names. Then its fields need not be read.
+    const facts = JSON.parse(form.dataset.facts || "[]");
+    for (const [name, value, names] of facts) {
       const text = add(name, value, true);
-      if (names) text.append(node("p", "", "note", true));
-      if (names) text.lastChild.append(window.OrviaParts.names(names));
+      if (names) addNames(text, names);
     }
     // Here "user" is not a person affected but whose port everybody will use from now on.
     if (action === "lab_share") {
@@ -210,7 +217,7 @@
       ["storage_name", "저장 폴더 이름"],
       ["storage_gb", "디스크"],
     ]) {
-      const val = fields.get(key);
+      const val = facts.length ? null : fields.get(key);
       // data-review-skip: this field names an account that the change does not touch.
       if (key === "user" && (WHOLE_LAB.includes(action) || fields.get("scope") === "all" || form.elements.user?.dataset?.sharedLayout === "yes" || form.elements.user?.dataset?.reviewSkip !== undefined)) continue;
       if (val === null || val === "") continue;
@@ -337,7 +344,11 @@
 
     document.body.append(dialog);
     dialog.showModal();
-    back.focus();
+    // A window taller than the screen is read from its title on, though the keyboard starts at the button.
+    back.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+    // A long list of names scrolls by itself. The keyboard has to get there, too.
+    for (const names of lists) if (names.scrollHeight > names.clientHeight) names.tabIndex = 0;
   }
 
   window.orviaBindReview = (root = document) => {

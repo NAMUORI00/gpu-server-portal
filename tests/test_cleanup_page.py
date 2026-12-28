@@ -62,13 +62,28 @@ class CleanupPages(unittest.TestCase):
             self.assertRegex(text, r'<input type="hidden" name="%s"' % name)
         # Nothing is agreed to beforehand, and without a script nothing can be sent.
         self.assertNotRegex(text, r'name="ack_delete"[^>]*value')
-        self.assertRegex(text, r'<button class="primary" disabled>')
+        self.assertRegex(text, r'<button class="danger" disabled>')
 
     def test_the_page_asks_again_by_itself_and_hears_why_not(self):
         self.assertEqual(self.client.get("/api/docker/disk").get_json(), self.disk)
         self.disk = ValueError("관리 기록을 읽지 못해 정리할 항목을 정할 수 없습니다.")
         answer = self.client.get("/api/docker/disk")
         self.assertEqual((answer.status_code, answer.get_json()["error"]), (400, str(self.disk)))
+
+    def test_the_page_says_why_it_cannot_open(self):
+        for language, words in (("ko", ("관리 기록을 읽지 못해 정리할 항목을 정할 수 없습니다.", "다시 시도")), ("en", ("Try again",))):
+            with self.client.session_transaction() as session:
+                session["language"] = language
+            self.disk = ValueError("관리 기록을 읽지 못해 정리할 항목을 정할 수 없습니다.")
+            page = self.client.get("/containers/docker/cleanup")
+            self.assertEqual(page.status_code, 500)
+            for one in words:
+                self.assertIn(one, page.get_data(as_text=True))
+            self.assertIn('href="/containers/docker/cleanup"', page.get_data(as_text=True))
+        # While another task keeps the server busy it says that, as every page does.
+        self.disk = ValueError(self.web.BUSY)
+        with patch.dict(self.web.app.config, PROPAGATE_EXCEPTIONS=False), self.assertLogs(self.web.app.logger, "ERROR"):
+            self.assertEqual(self.client.get("/containers/docker/cleanup").status_code, 503)
 
     def test_what_is_chosen_reaches_the_server_as_it_is(self):
         sent = lambda: next(one for one in self.calls if one["action"] == "disk_cleanup")
@@ -78,6 +93,9 @@ class CleanupPages(unittest.TestCase):
         answer = self.client.post("/hot-action", data=form)
         self.assertEqual((answer.status_code, answer.headers["Location"]), (302, "/containers/docker/cleanup"))
         self.assertEqual((sent()["picks"], sent()["ack_delete"]), (KEY + ".ffffffff", "yes"))
+        # It belongs to no lab, so without an address to go back to it leads to its own page.
+        del form["next"]
+        self.assertEqual(self.client.post("/hot-action", data=form).headers["Location"], "/containers/docker/cleanup")
         self.assertIn("정리를 시작했습니다.", self.client.get("/containers/docker/cleanup").get_data(as_text=True))
 
     # ------------------------------------------------------------ the page of one container
@@ -90,6 +108,10 @@ class CleanupPages(unittest.TestCase):
         self.assertIn('data-kinds="container"', form)
         self.assertIn("<dt>컨테이너 용량</dt><dd>80.2 GB</dd>", text)
         self.assertNotIn("삭제할 수 없는 이유", text)
+        # The window shows these words as they are, so they are in the language of the reader. Without a size there is none.
+        facts = lambda text: json.loads(html.unescape(re.search(r"data-facts='([^']*)'", text)[1]))[1:]
+        self.assertEqual(facts(self.show(self.line(bytes=2e6), language="en")), [["확보 용량", "under 0.1 GB"]])
+        self.assertEqual(facts(self.show(self.line(bytes=None))), [])
         # What a change put aside says that the way back goes.
         self.assertIn('data-kinds="before"', self.show(self.line(way="change", lab="alpha", title="Alpha")))
         # Several of them go together, from the list. One alone has no size of its own here.
@@ -104,6 +126,12 @@ class CleanupPages(unittest.TestCase):
             for one in words:
                 self.assertIn(one, text)
             self.assertNotIn('value="disk_cleanup"', text)
+        for why, words in (("lost", "연구실 컨테이너 확인 필요"), ("protected", "변경 보호 중인 연구실"), ("policy", "조회만 하는 서버")):
+            self.assertIn(words, self.show(self.line(why=why)))
+        # Where the records cannot be read, no more than the number is known of it.
+        text = self.show(dict(why="unread", ids=[BOX]))
+        self.assertIn("관리 기록 확인 필요", text)
+        self.assertNotIn('value="disk_cleanup"', text)
         for line, state, lab in ((None, "running", None), (None, "exited", "alpha")):
             self.assertNotIn('value="disk_cleanup"', self.show(line, state, lab))
 
@@ -111,10 +139,15 @@ class CleanupPages(unittest.TestCase):
     def test_a_clean_up_in_words(self):
         said = lambda one: self.web.job_words(one)["said"]
         cases = [
-            (job(), "삭제 3개, 확보 85.7 GB", "Deleted: 3, freed: 85.7 GB"),
+            (job(), "삭제 3개, 확보 85.7 GB", "3 deleted, 85.7 GB freed"),
+            # Containers and networks are counted one by one, though several stand in one line.
+            (job(removed=[dict(kind="container", names=["old-a", "old-b"]), dict(kind="network", names=["ov-1", "ov-2", "ov-3"])], freed=2e9, left=[dict(kind="network", names=["ov-4", "ov-5"])]), "삭제 5개, 확보 2 GB, 남음 2개", "5 deleted, 2 GB freed, 2 left"),
+            # What could not be measured comes on top. Without any size nothing is said about it.
+            (job(more=True), "삭제 3개, 확보 85.7 GB 이상", "3 deleted, 85.7 GB or more freed"),
+            (job(more=True, freed=0), "삭제 3개", "3 deleted"),
             (job("running", done=1, message="정리 중"), "1/4 완료", "1 of 4 done"),
-            (job(left=[dict(kind="network", names=["ov-1"])], freed=0), "삭제 3개, 확보 0 GB, 남음 1개", "Deleted: 3, freed: 0 GB, left: 1"),
-            (job("failed", removed=[], message="Docker가 삭제하지 못했습니다. 서버 로그를 확인하세요."), "Docker가 삭제하지 못했습니다. 서버 로그를 확인하세요.", "Docker could not delete it. Check the server log."),
+            (job(left=[dict(kind="network", names=["ov-1"])], freed=0), "삭제 3개, 확보 0 GB, 남음 1개", "3 deleted, 0 GB freed, 1 left"),
+            (job("failed", removed=[], left=[dict(kind="container", names=["trial"])], freed=0, message="Docker가 삭제하지 못했습니다."), "Docker가 삭제하지 못했습니다. 삭제 0개, 확보 0 GB, 남음 1개", "Docker could not delete it. 0 deleted, 0 GB freed, 1 left"),
         ]
         for language, column in (("ko", 1), ("en", 2)):
             with self.web.app.test_request_context("/"):
@@ -127,13 +160,20 @@ class CleanupPages(unittest.TestCase):
             self.assertEqual(activity_view.job_words(job())["name"], "디스크 정리")
 
     def test_the_window_of_a_record_lists_what_went_and_what_stayed(self):
-        done = job(left=[dict(kind="network", names=["ov-9"])])
+        done = job(left=[dict(kind="network", names=["ov-9"], said="network <ov-9> has active endpoints"), dict(kind="network", names=["ov-10"])])
         self.found = dict(events=[dict(time=done["time"], action="disk_cleanup", lab=None, user=None, actor="admin", state="done",
             job={key: done[key] for key in ("id", "message", "removed", "left", "freed")})], total=1, page=1, pages=1)
         text = self.client.get("/records/work").get_data(as_text=True)
         window = re.search(r"<dialog.*?</dialog>", text, re.S)[0]
         plain = " ".join(re.sub(r"<[^>]+>", " ", window).split())
-        self.assertIn("삭제한 항목 컨테이너 trial 이미지 tool:1, tool:latest 빌드 캐시 확보 용량 85.7 GB 남은 항목 네트워크 ov-9", plain)
+        self.assertIn("삭제한 항목 컨테이너 trial 이미지 tool:1, tool:latest 빌드 캐시 확보 용량 85.7 GB 남은 항목 네트워크 ov-9, ov-10 Docker 응답 network &lt;ov-9&gt; has active endpoints", plain)
+        # Without a word from Docker there is no line for it.
+        for one in done["left"]:
+            one.pop("said", None)
+        self.assertNotIn("Docker 응답", self.client.get("/records/work").get_data(as_text=True))
+        for freed, words in ((85.7e9, "85.7 GB 이상"), (0, "재지 못함")):
+            self.found["events"][0]["job"].update(more=True, freed=freed)
+            self.assertIn("<dt>확보 용량</dt><dd>%s</dd>" % words, self.client.get("/records/work").get_data(as_text=True))
 
     def test_places_in_a_text_are_filled_in_the_language_of_the_reader(self):
         with self.web.app.test_request_context("/"):

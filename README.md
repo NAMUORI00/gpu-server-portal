@@ -59,7 +59,7 @@ python3 -m unittest discover -s tests -v
 node --check app/static/console.js
 ```
 
-The control broker runs as root behind an owner-restricted Unix socket. The web process runs as a dedicated non-login account. Every live mutation checks both lab and GPU allowlists. No user-provided shell command is accepted. See [security notes](SECURITY.md) before extending control actions.
+The control broker runs as root behind an owner-restricted Unix socket. The web process runs as a dedicated non-login account. Every live mutation of a laboratory checks both lab and GPU allowlists. The disk cleanup removes only what nothing uses, and a stopped container outside the laboratories holds no GPU. No user-provided shell command is accepted. See [security notes](SECURITY.md) before extending control actions.
 
 ## Validation scope
 

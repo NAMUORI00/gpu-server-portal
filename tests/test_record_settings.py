@@ -1,6 +1,7 @@
 """기록 > 기록 설정: how often is measured, from when on something is told, how long records stay, and what a change
 does to the records that are there."""
 
+import errno
 import html
 import json
 import pathlib
@@ -30,10 +31,10 @@ class Settings(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for patched in (patch.object(hotops, "STATE", pathlib.Path(folder.name)), patch.dict(telemetry.KNOWN, history_store.DEFAULT)):
+        self.state = pathlib.Path(folder.name)
+        for patched in (patch.object(hotops, "STATE", self.state), patch.object(broker, "STATE", self.state), patch.dict(telemetry.KNOWN, history_store.DEFAULT)):
             patched.start()
             self.addCleanup(patched.stop)
-        self.state = pathlib.Path(folder.name)
 
     def store(self, text):
         with telemetry.database() as c:
@@ -79,7 +80,7 @@ class Settings(unittest.TestCase):
         self.assertLess(max(history_store.SETTINGS["raw_days"][1]), min(history_store.SETTINGS["archive_days"][1]))
 
     def test_the_log_has_what_was_set_before_and_now(self):
-        with patch.object(broker, "STATE", self.state), patch.object(broker, "config", return_value=dict(labs={})):
+        with patch.object(broker, "config", return_value=dict(labs={})):
             good = broker.process_request(dict(action="telemetry_retention", values=dict(interval=120, raw_days=7)))
             bad = broker.process_request(dict(action="telemetry_retention", values=dict(interval=1)))
         self.assertEqual((good["ok"], bad["ok"], bad["error"]), (True, False, "선택할 수 없는 값입니다. 화면을 새로 연 뒤 다시 하세요."))
@@ -87,6 +88,15 @@ class Settings(unittest.TestCase):
         self.assertEqual([(line["result"], line.get("changed")) for line in lines], [("ok", {"interval": [60, 120]}), ("failed", None)])
         row = activity_view.events(dict(events=[lines[0]]))[0]
         self.assertEqual((row["label"], row["changed"], bool(row["window"])), ("기록 설정 변경", [("interval", 60, 120)], True))
+
+    def test_a_disk_without_any_room_does_not_end_the_work_of_an_administrator(self):
+        full, broken = OSError(errno.ENOSPC, "No space left on device"), OSError(errno.EROFS, "Read-only file system")
+        with patch.object(broker, "config", return_value=dict(labs={})), patch("syslog.syslog") as log:
+            with patch.object(pathlib.Path, "open", side_effect=full):
+                broker.audit("linux_login", None, None, "ok")
+            log.assert_called_once()  # The system's log has the line all the same.
+            with patch.object(pathlib.Path, "open", side_effect=broken), self.assertRaises(OSError):
+                broker.audit("linux_login", None, None, "ok")
 
     # ------------------------------------------------------------ from when on something is told
     def test_a_lower_limit_tells_at_once_which_disks_are_over_it(self):
@@ -102,6 +112,51 @@ class Settings(unittest.TestCase):
         # It was told already. A higher limit does not tell it once more.
         self.assertEqual(kinds(full(96, 85), full(96, 95)), [])
         self.assertEqual(kinds(full(89, 90), full(90, 90)), both("storage_high"))
+
+    def test_a_disk_at_the_limit_is_told_once(self):
+        def told(uses, limits=(), before=None):
+            """At which of these uses, one sample after the other, something is told. None: the disk cannot be read."""
+            old, found = before or {}, []
+            for at, use in enumerate(uses):
+                disk = dict(lab="own", title="Own", mounted=use is not None, capacity=use and 1000, used=use)
+                new = dict(ts=60 * at, accounts=[], disks=[disk], docker_disk=dict(total=1000, used=100), limits=dict(telemetry.OLD_LIMITS, disk=dict(limits).get(at, 85) if at else 85))
+                if at and at not in dict(limits):
+                    new["limits"] = old["limits"]
+                new["disks_high"] = telemetry.high_disks(old, new)
+                found += [(at, kind) for _, kind, _ in telemetry.changes(old, new)]
+                old = json.loads(json.dumps(new))
+            return found
+
+        # Files come and go: the use swings around the limit for a while, and that is one alert.
+        self.assertEqual(told([840, 850, 849, 851, 845, 855, 831, 850, 860]), [(1, "storage_high:85%")])
+        # Somebody made room, and later it is full again.
+        self.assertEqual(told([850, 829, 849, 850]), [(0, "storage_high:85%"), (3, "storage_high:85%")])
+        # While it is not there nothing is known about its use.
+        self.assertEqual(told([850, None, None, 850]), [(0, "storage_high:85%"), (1, "mount_missing")])
+        # A higher limit is a new one: what was told below it does not count.
+        self.assertEqual(told([850, 860, 890, 899, 900, 890], {2: 90}), [(0, "storage_high:85%"), (4, "storage_high")])
+        # A sample from before this was kept, at its own limit of then.
+        old = dict(ts=0, accounts=[], disks=[dict(lab="own", title="Own", mounted=True, capacity=1000, used=870)])
+        self.assertEqual(told([870, 870], before=old), [(0, "storage_high:85%")])
+        self.assertEqual(told([900, 870], before=dict(old, disks=[dict(old["disks"][0], used=910)])), [])
+
+    def test_another_limit_of_the_network_starts_the_count_anew(self):
+        def told(rates, first, then, change):
+            """After how many minutes something is told, when the limits (rate, minutes) change at one of them."""
+            old, found = {}, []
+            for at, rate in enumerate(rates):
+                box = dict(lab="own", container="c", user="alice", running=True, started="one", rates=dict(rx=rate * 1e6, tx=0))
+                new = dict(ts=60 * at, accounts=[box], disks=[], limits=dict(zip(("disk", "network", "network_minutes"), (90, *(first if at < change else then)))))
+                new["network_heavy"] = telemetry.heavy_network(old, new)
+                found += [(at, kind.partition(":")[2].partition(":")[2]) for _, kind, _ in telemetry.changes(old, new)]
+                old = json.loads(json.dumps(new))
+            return found
+
+        # Nine minutes above the old limit are none above the new one.
+        self.assertEqual(told([22] * 9 + [66] * 20, (10, 10), (50, 10), 9), [(18, "50x10")])
+        # What was told under the old limit does not keep the new one silent, even where one minute is enough.
+        self.assertEqual(told([22] * 5 + [66] * 60, (10, 3), (50, 3), 5), [(2, "10x3"), (7, "")])
+        self.assertEqual(told([66] * 60, (10, 3), (25, 1), 5), [(2, "10x3"), (5, "25x1")])
 
     def test_minutes_in_a_row_are_minutes_whatever_the_interval(self):
         def noted(every, minutes, rate):
@@ -147,6 +202,26 @@ class Settings(unittest.TestCase):
         self.assertEqual({(p["gpu"], p["network"]) for p in line["points"]}, {(1000, 1000)})
         self.assertEqual((len(whole["history"]), whole["interval"], whole["usage"]["intervals"]), (25, 300, [300]))
         self.assertEqual((len(live["lines"]["ts"]), live["interval"]), (13, 300))
+
+    def test_a_line_is_as_high_as_what_was_moved_at_every_interval(self):
+        # At two minutes a quarter has seven samples or eight, and the first of them reaches back into the one before.
+        for every in (60, 120, 300):
+            samples = measured(every, 0, 7 * HOUR)
+            # Every third minute brings all of the traffic, so that no peak hides a line that is too high.
+            for s in samples:
+                s["accounts"] = [account(s["ts"], rx=2400 * (s["ts"] // (3 * every)) * every, gpu_mib=1000)]
+            pieces = []
+            for start in range(HOUR, 7 * HOUR, 900):
+                before = [s for s in samples if s["ts"] < start][-1:]
+                pieces.append((start, start + 900, usage_log.summarize(before + [s for s in samples if start <= s["ts"] < start + 900])))
+            for user in ("u", None):
+                for step in (900, 3600):
+                    line = usage_log.trend(pieces, "lab", user, step)
+                    moved = sum(p["network"] * step for p in line)
+                    whole = find(usage_log.report(usage_log.merge([p[2] for p in pieces], 0), 0, 6 * HOUR), "lab", "u")
+                    with self.subTest(every=every, user=user, step=step):
+                        self.assertEqual({p["gpu"] for p in line}, {1000})
+                        self.assertAlmostEqual(moved / (whole["rx"] + whole["tx"]), 1, delta=0.01)
 
     # ------------------------------------------------------------ how long records stay
     def test_a_longer_period_for_the_details_loses_no_quarter(self):
@@ -213,7 +288,7 @@ class SettingsPage(unittest.TestCase):
     def test_nothing_stays_korean_on_the_english_page(self):
         # The names in data- attributes are for the scripts, which translate them.
         page = re.sub(r' data-[a-z-]+="[^"]*"', "", self.page("en"))
-        for words in ("5 min (average)", "Every 5 min (single reading)", "85% or more", "1 day", "7 days"):
+        for words in ("5 min (average)", "Every 5 min (point in time)", "85% or higher", "1 day", "7 days"):
             self.assertIn(words, page)
         self.assertEqual(re.findall("[^<>]*[가-힣]+[^<>]*", page.replace("한국어", "")), [])
 
@@ -241,7 +316,7 @@ class SettingsPage(unittest.TestCase):
 
     def test_a_change_stands_in_the_log_with_both_values(self):
         self.found = dict(total=1, page=1, pages=1, events=[dict(time="2026-03-02 09:01:02", action="telemetry_retention", lab=None, user=None, actor="review", state="done", job=None, changed=dict(interval=[60, 300], raw_days=[7, 1], gone=[1, 2]))])
-        for language, expected in (("ko", ["측정 간격 1분 → 5분", "상세 기록 7일 → 1일"]), ("en", ["Interval 1 min → 5 min", "Detailed records 7 days → 1 day"])):
+        for language, expected in (("ko", ["측정 간격 1분 → 5분", "상세 기록 7일 → 1일"]), ("en", ["Measurement interval 1 min → 5 min", "Detailed records 7 days → 1 day"])):
             with self.client.session_transaction() as session:
                 session["language"] = language
             window = self.client.get("/records/work").get_data(as_text=True).split('id="change-0"')[1].split("</dialog>")[0]

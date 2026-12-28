@@ -22,18 +22,18 @@ class Element {
   scrollIntoView() {} focus() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); } remove() {}
 }
 
-const NAMES = { interval: '측정 간격', disk: '디스크 사용량', raw_days: '상세 기록', archive_days: '요약 기록', event_days: '서버 알림' };
+const NAMES = { interval: '측정 간격', disk: '디스크 사용량', cpu: '서버 CPU 사용률', raw_days: '상세 기록', archive_days: '요약 기록', event_days: '서버 알림' };
 // What the page offers: three choices or fewer stand side by side, more are a list.
-const OFFERED = { interval: [['60', '1분'], ['120', '2분'], ['300', '5분']], disk: [['80', '80% 이상'], ['85', '85% 이상'], ['90', '90% 이상'], ['95', '95% 이상']], raw_days: [['1', '1일'], ['3', '3일'], ['7', '7일']], archive_days: [['30', '30일'], ['60', '60일'], ['90', '90일'], ['180', '180일']], event_days: [['30', '30일'], ['60', '60일'], ['90', '90일'], ['180', '180일']] };
+const OFFERED = { interval: [['60', '1분'], ['120', '2분'], ['300', '5분']], disk: [['80', '80% 이상'], ['85', '85% 이상'], ['90', '90% 이상'], ['95', '95% 이상']], cpu: [['80', '80% 이상'], ['85', '85% 이상'], ['90', '90% 이상'], ['95', '95% 이상']], raw_days: [['1', '1일'], ['3', '3일'], ['7', '7일']], archive_days: [['30', '30일'], ['60', '60일'], ['90', '90일'], ['180', '180일']], event_days: [['30', '30일'], ['60', '60일'], ['90', '90일'], ['180', '180일']] };
 
 function open({ sample = 60000, quarter = 40000, english = false } = {}) {
-  const set = { interval: '60', disk: '85', raw_days: '3', archive_days: '90', event_days: '90' }, rooms = { 'raw-room': new Element('p'), 'archive-room': new Element('p') };
+  const set = { interval: '60', disk: '85', cpu: '85', raw_days: '3', archive_days: '90', event_days: '90' }, rooms = { 'raw-room': new Element('p'), 'archive-room': new Element('p') };
   const words = english ? JSON.parse(read('locales/en.json')) : {}, body = new Element('body'), sent = [];
   const say = text => words[text] || text;
   const controls = Object.entries(OFFERED).map(([key, offered]) => {
     const group = offered.length <= 3, control = new Element(group ? 'div' : 'select', { 'aria-label': say(NAMES[key]) });
     // The values come from the server with their words in the language of the reader.
-    const written = text => (english ? text.replace('분', ' min').replace('일', ' days').replace(' 이상', ' or more') : text);
+    const written = text => (english ? text.replace('분', ' min').replace('일', ' days').replace(' 이상', ' or higher') : text);
     const choices = offered.map(([value, text]) => (group ? new Element('input', { name: key, value, checked: value === set[key], defaultChecked: value === set[key], parentElement: { textContent: written(text) } }) : { value, text: written(text), selected: value === set[key], defaultSelected: value === set[key] }));
     if (group) control.querySelectorAll = () => choices;
     else Object.assign(control, { name: key, options: choices });
@@ -107,6 +107,11 @@ assert.match(effects.textContent, /새 보관 기간보다 오래된 기록을 �
 assert.deepEqual([buttons.children[1].className, page.sent.length], ['danger', 0]);
 buttons.children[1].fire('click');
 assert.deepEqual(page.sent, [{ csrf: 'x', action: 'telemetry_retention', interval: '120', raw_days: '1' }]);
+// A field that has the name of a limit of a lab is none here: the window says what the page says, and nothing else.
+page.choose('interval', '60');
+page.choose('cpu', '90');
+page.press();
+assert.deepEqual(page.window().children[1].children.map(row => row.children.map(cell => cell.textContent)), [['서버 CPU 사용률', '85% 이상 → 90% 이상'], ['상세 기록', '3일 → 1일']]);
 // Back at the period of before there is nothing to ask any more.
 page.choose('raw_days', '3');
 assert.equal(page.form.dataset.review, 'none');
@@ -119,6 +124,6 @@ page = open({ sample: 40000, english: true });
 page.choose('interval', '300');
 page.choose('event_days', '30');
 page.press();
-assert.deepEqual([page.room()[0], page.said()[0][0]], ['Every 5 min, under 0.1 GB', 'Interval 1 min → 5 min']);
+assert.deepEqual([page.room()[0], page.said()[0][0]], ['Every 5 min, under 0.1 GB', 'Measurement interval 1 min → 5 min']);
 assert.doesNotMatch([page.window(), ...page.said()[0]].map(part => part.textContent || part).join(), /[가-힣]/);
 console.log('History settings: room, changes said and taken back, only changes sent, the window before records go, no records yet, English: passed');

@@ -22,6 +22,10 @@ Each backup directory contains per-container rootfs TAR archives, a persistent-s
 
 These are live best-effort backups, not memory checkpoints or transaction-consistent snapshots. Verify the SHA-256 manifest and inspect TAR listings before relying on a copy. Preserve the image/runtime configuration in metadata when planning recovery. Restore into a separately reviewed maintenance workflow; this release deliberately provides no automatic restore that would recreate or replace a container.
 
+## Going back to an earlier version
+
+A version from before the history settings opens the same `telemetry.sqlite3`, but it knows only samples of about one minute and one period for summaries and alerts. Before going back, copy the file, set the interval to 1 minute (a day earlier, if the 24-hour views are to stay right) and note that its first maintenance deletes alerts that are older than the period of the summaries. The records of clean-ups are ignored by it.
+
 ## Network and administrator authentication
 
 The dashboard uses host Linux PAM authentication and the actual sudo policy. It does not maintain an administrator password hash. Management workers are launched by sudo under the authenticated account; audit records identify the administrator. See [Linux authentication](LINUX-AUTH.md). Use an SSH tunnel or a TLS reverse proxy when transport encryption is required. Configure exact trusted hostnames via `H200_TRUSTED_HOSTS`; do not use a wildcard.
@@ -45,11 +49,16 @@ Recreation pins the current image digest and preserves the inspected configurati
 The page Containers, Disk cleanup shows what Docker keeps on the server's own disk. The disks of the laboratories lie elsewhere and are not touched by it. The server decides what is offered (`app/cleanup.py`), and makes the list again right before each removal:
 
 - A container is offered when it is off, belongs to no laboratory and is named by no unfinished task, waiting laboratory or recovery manifest. The originals that a merge, split or change put aside are offered together once that task is recorded as complete and its laboratory runs.
-- An image is offered when no container uses it, running or not, and no other image is built on it.
+- While a registered container is missing under its name, every other container of that laboratory stays: one of them may be the one that is missing. Its label or its mounts below the laboratory's storage tell whose it is. This is what `docker rename` on the server leads to; give the container its registered name back.
+- An image is offered when no container uses it, running or not, no other image is built on it, and it does not hold a name that a laboratory's container was made with.
 - Networks that no container names and build cache that no image shares are offered as one line each.
-- Volumes, laboratory containers and running containers are never offered. A console without a GPU in `write_gpus` offers nothing.
+- Volumes, laboratory containers and running containers are never offered. What belongs to a laboratory is offered only while both allowlists authorize changes to it, and nothing at all is offered without a GPU in `write_gpus`. A stopped container outside the laboratories holds no GPU, so it is offered whatever GPU it was made for.
 
-Docker is never asked to use force and volumes are never removed along with a container, so Docker itself refuses whatever came into use in between. A removal cannot be undone. Its record under `/var/lib/h200-console/jobs` names everything that was removed or had to stay. The sizes of containers and volumes are measured in the background at most every 15 minutes; the size of an image counts only the layers that no other image shares.
+Docker is never asked to use force and volumes are never removed along with a container, so Docker itself refuses whatever came into use in between. An image that stays keeps all its names. A removal cannot be undone. Its record under `/var/lib/h200-console/jobs` names everything that was removed, had to stay or was not reached, with Docker's own words about it.
+
+The sizes of containers and volumes are measured in the background when the page is open and the last measurement is older than 15 minutes; a container that is new or was stopped since then is measured alone, and so is one on its own page and right before it is removed if its size is not known yet. Docker does not measure volumes with mount options of their own. The size of an image counts only the layers that no other image shares.
+
+A clean-up also works while the disk has no free byte. The audit line then stands in the system log only, and the record of the clean-up follows as soon as there is room.
 
 ## Operational scope
 

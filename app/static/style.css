@@ -1746,6 +1746,11 @@ dialog > h2 {
 dialog .facts > div {
   grid-template-columns: 112px minmax(0, 1fr);
 }
+/* Many names scroll in their own place, so the title and what will happen stay in sight. */
+.review-dialog dd > .note {
+  max-height: 108px;
+  overflow-y: auto;
+}
 dialog > .form-actions:last-child,
 dialog form > .form-actions:last-child {
   justify-content: flex-end;

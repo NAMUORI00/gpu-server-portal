@@ -64,6 +64,9 @@
 .disk-table .bar-num {
   grid-template-columns: 200px 72px;
 }
+.disk-table .cell-title > .note {
+  margin-left: 12px;
+}
 /* The same in the record of the work, by kind. */
 .removed + .removed {
   margin-top: 12px;
@@ -106,19 +109,59 @@
     table-layout: fixed;
   }
   .pick-table th:nth-child(2) {
-    width: 136px;
+    width: 128px;
   }
   .pick-table th:nth-child(3) {
-    width: 232px;
+    width: 176px;
   }
   .pick-table th:nth-child(4) {
+    width: 200px;
+  }
+  .pick-table th:nth-child(5) {
     width: 112px;
+  }
+  /* Nothing can be chosen there: the reason takes the place of the date and of what is lost. */
+  .pick-table tr:has(> [hidden]) > th:nth-child(3) {
+    width: 320px;
   }
   .pick-table .cell-go {
     width: 48px;
   }
   .pick-table tbody tr:has(input:not(:checked)):hover > td {
     background: var(--surface-2);
+  }
+}
+/* Between a phone and a full window every column gives way a little, or nothing would be left for the names. */
+@media (min-width: 801px) and (max-width: 1080px) {
+  .disk-table .bar-num {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .disk-table .is-bar {
+    width: 26%;
+  }
+  .disk-table .num {
+    width: 96px;
+  }
+  .pick-table :is(th, td) {
+    padding-inline: 8px;
+  }
+  .pick-table th:nth-child(2) {
+    width: 16%;
+  }
+  .pick-table th:nth-child(3) {
+    width: 17%;
+  }
+  .pick-table tr:has(> [hidden]) > th:nth-child(3) {
+    width: 30%;
+  }
+  .pick-table th:nth-child(4) {
+    width: 20%;
+  }
+  .pick-table th:nth-child(5) {
+    width: 12%;
+  }
+  .pick-table .cell-go {
+    width: 32px;
   }
 }
 @media (max-width: 800px) {
@@ -155,6 +198,10 @@
   .disk-table span:empty {
     display: none;
   }
+  .disk-table .cell-title > .note {
+    display: block;
+    margin: 4px 0 0 24px;
+  }
   /* The head has only the box that takes all. */
   .pick-table thead:has(label:not([hidden])) {
     display: block;
@@ -176,11 +223,43 @@
   .pick-table td:empty {
     display: none;
   }
+  .pick-table tr:has(:checked) {
+    background: var(--accent-soft);
+  }
+  /* The name with its size, then what it is and since when, then what is lost with it. */
+  .table-box > .pick-table tbody > tr {
+    position: relative;
+    padding-right: 48px;
+  }
+  .pick-table tbody .cell-title {
+    flex: 1 1 calc(100% - 112px);
+  }
+  .pick-table tbody > tr > td:not(.cell-title, .num, .cell-go) {
+    order: 1;
+  }
   .pick-table tr:has(input) > td:nth-child(2) {
     padding-left: 28px;
   }
-  .pick-table tr:has(:checked) {
-    background: var(--accent-soft);
+  .table-box > .pick-table .pick-effect {
+    flex: 1 1 100%;
+    padding: 0 0 4px 28px;
+    color: var(--muted);
+  }
+  /* The end of the line leads to the page of the container. All the rest of it chooses. */
+  .table-box > .pick-table .cell-go:has(> a) {
+    display: block;
+    position: absolute;
+    top: 50%;
+    right: 0;
+    width: auto;
+    padding: 0;
+    transform: translateY(-50%);
+  }
+  .pick-table .cell-go > a {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -866,7 +945,7 @@
   text-wrap: balance;
 }
 /* What was just changed or gets the focus stays above it. */
-:is(.gpu-choice, .limit-row) :is(input, select, button) {
+:is(.gpu-choice, .limit-row, .pick-table, #record-settings .rows) :is(a, button, input, select) {
   scroll-margin-bottom: 96px;
 }
 /* What will change, one value beside the other. */
@@ -955,7 +1034,14 @@
   max-width: 280px;
 }
 
-/* How full the disk is. */
+/* How full the disk is, and beside it how much of that may go. */
+.figure-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+}
 .lab-disk {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1037,7 +1123,7 @@
 }
 
 @media (max-width: 800px) {
-  :is(.gpu-choice, .limit-row) :is(input, select, button),
+  :is(.gpu-choice, .limit-row, .pick-table, #record-settings .rows) :is(a, button, input, select),
   .shell .environment-form :is(input, select) {
     scroll-margin-bottom: 176px;
   }

@@ -58,18 +58,27 @@ for words_of in (i18n.day_name, i18n.moment, i18n.account_count, i18n.fill):
 
 
 @in_words
+def freed(job):
+    """How much room a clean-up made, "" if nobody knows. What could not be measured comes on top of it."""
+    size = i18n.fill(app.jinja_env.get_template("_units.html").module.disk(job["freed"] / 1e9))
+    if not job.get("more"):
+        return size
+    return i18n.fill("{size} 이상", size=size) if job["freed"] >= 5e7 else ""
+
+
+@in_words
 def job_words(job):
     """A job in the words of the screens. A clean-up says too how far it is or what it brought."""
     words = activity_view.job_words(job)
     if job.get("kind") != "cleanup":
         return words
-    said, removed, left = i18n.fill(words["said"]), len(job["removed"]), len(job["left"])
+    # Several containers or networks can stand in one line. An image may have several names.
+    said, (removed, left) = i18n.fill(words["said"]), (sum(1 if line["kind"] in ("image", "cache") else len(line["names"]) for line in job[key]) for key in ("removed", "left"))
     if job["state"] in ("queued", "running"):
         said = i18n.fill("{n}/{total} 완료", n=job["done"], total=job["total"])
     elif removed or left:
-        brought = "삭제 {n}개, 확보 {size}, 남음 {left}개" if left else "삭제 {n}개, 확보 {size}"
-        size = app.jinja_env.get_template("_units.html").module.disk(job["freed"] / 1e9)
-        said = (said + " " + i18n.fill(brought, n=removed, size=size, left=left)).strip()
+        brought = [i18n.fill("삭제 {n}개", n=removed), i18n.fill("확보 {size}", size=freed(job)) if freed(job) else "", i18n.fill("남음 {n}개", n=left) if left else ""]
+        said = (said + " " + ", ".join(filter(None, brought))).strip()
     return dict(words, said=said)
 
 
@@ -220,6 +229,7 @@ def headers(res):
 
 BUSY = "다른 관리 작업이 진행 중입니다."  # linux_auth.py says so.
 GONE = {"컨테이너를 찾을 수 없습니다.", "유효하지 않은 컨테이너 ID입니다."}  # So does docker_console.py.
+UNREAD = {"Docker에서 목록을 읽지 못했습니다.", "관리 기록을 읽지 못해 정리할 항목을 정할 수 없습니다."}  # And cleanup.py.
 REFUSED = {
     403: ("info", "요청을 확인하지 못했습니다", "화면을 연 지 오래되었습니다. 화면을 새로 연 뒤 다시 하세요."),
     404: ("help", "화면을 찾을 수 없습니다", "주소가 잘못되었거나 이미 삭제된 항목입니다."),
@@ -482,7 +492,14 @@ def local_time(text):
 @app.get("/containers/docker/cleanup")
 def cleanup_page():
     """What Docker keeps on the server's disk, and removing what nobody needs any more."""
-    return render_template("cleanup.html", found=call(dict(action="docker_disk")), jobs=call({"action": "catalog"})["jobs"])
+    try:
+        found = call(dict(action="docker_disk"))
+    except ValueError as error:
+        if str(error) not in UNREAD:
+            raise
+        picture, title, _ = REFUSED[500]
+        return render_template("message.html", picture=picture, title=title, text=str(error), again=request.path), 500
+    return render_template("cleanup.html", found=found, jobs=call({"action": "catalog"})["jobs"])
 
 
 @app.get("/api/docker/disk")
@@ -957,6 +974,9 @@ def hot_action():
         from i18n import return_path
 
         return redirect(return_path(next_url, request.host))
+    # Work on the whole server has no page of a lab to go back to.
+    if req["action"] == "disk_cleanup":
+        return redirect("/containers/docker/cleanup")
     target = {
         "container_rename": "maintenance",
         "account_metadata": "accounts",

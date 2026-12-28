@@ -590,7 +590,7 @@ class UsageStorageTests(unittest.TestCase):
         system = dict(path="/var/lib/docker", system=True, total=100, used=40)
         with (
             patch.object(hotops, "cfg", return_value=config),
-            patch.object(telemetry, "docker_disk", return_value=system),
+            patch.object(telemetry, "docker_disk", side_effect=[system, None, None]),
             patch.object(hotops, "run", side_effect=run),
             patch.object(telemetry, "cgroup", return_value=exact),
             patch.object(telemetry, "network", side_effect=[None, dict(rx=1000, tx=90), dict(rx=1420, tx=90)]),
@@ -602,7 +602,7 @@ class UsageStorageTests(unittest.TestCase):
             result = telemetry.sample()
             first = telemetry.sample(dict(result, ts=result["ts"] - 120))
             second = telemetry.sample(dict(first, ts=first["ts"] - 60))
-        self.assertEqual(result["docker_disk"], system)
+        self.assertEqual((result["docker_disk"], second["docker_disk"]), (system, system))
         # Whose the traffic of the shared container is: nobody's yet, then counted, then with a rate.
         follow.assert_called_with({box: (42, {1001: "alice", 1002: "bob"})})
         read.assert_called_with(box, 42)

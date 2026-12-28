@@ -486,13 +486,15 @@ def trend(pieces, lab, user, step):
         measured = counted = 0
         mine = []
         for start, end, summary in group:
+            # A sample counts for the time since the one before, so the first may reach back over the start.
+            most = end - start + max(summary.get("intervals") or [INTERVAL])
             # Collecting may have paused for a part of it. No time at all means that nothing ran.
             entries = joined(summary["subjects"])
             ran = max((e["seconds"] for e in entries), default=0)
-            measured += min(ran, end - start) or end - start
+            measured += min(ran, most) or end - start
             # Counters also tell what was moved meanwhile. Older totals do not say for how long they counted.
             told = max((e["network_s"] for e in entries), default=0) or ran
-            counted += min(told, end - start) or end - start
+            counted += min(told, most) or end - start
             mine.append(only(summary, lab))
         whole = merge(mine, 0)
         totals = report(whole, 0, measured)

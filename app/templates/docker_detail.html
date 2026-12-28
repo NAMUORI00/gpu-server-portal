@@ -17,7 +17,7 @@
     {% if adoptable %}<a class="button" href="/labs/add/existing">{{parts.icon('link')}}연구실에 연결</a>{% endif %}
     {% if line and not line.why and line.ids|length > 1 %}<a class="button" href="/containers/docker/cleanup">{{parts.icon('disk')}}디스크 정리</a>
     {% elif line and not line.why %}
-    <form method="post" action="/hot-action" data-review data-submit-label="삭제" data-kinds="{{ 'before' if line.way else 'container' }}" data-facts='{{ ([['컨테이너', item.name]] + ([['확보 용량', size]] if size else []))|tojson }}'>
+    <form method="post" action="/hot-action" data-review data-submit-label="삭제" data-kinds="{{ 'before' if line.way else 'container' }}" data-facts='{{ ([['컨테이너', item.name]] + ([['확보 용량', size|fill]] if size else []))|tojson }}'>
       <input type="hidden" name="csrf" value="{{session.csrf}}">
       <input type="hidden" name="action" value="disk_cleanup">
       <input type="hidden" name="picks" value="{{line.key}}">

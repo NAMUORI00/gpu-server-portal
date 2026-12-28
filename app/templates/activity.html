@@ -58,8 +58,11 @@
     <div><dt>대상</dt><dd>{{target(r)}}</dd></div>
     <div><dt>관리자</dt><dd>{% if r.actor %}<span translate="no">{{r.actor}}</span>{% else %}알 수 없음{% endif %}</dd></div>
     {% if r.job.removed %}<div><dt>삭제한 항목</dt><dd>{{things(r.job.removed)}}</dd></div>
-    <div><dt>확보 용량</dt><dd>{{units.disk(r.job.freed / 1000000000)}}</dd></div>{% endif %}
+    <div><dt>확보 용량</dt><dd>{{r.job|freed or '재지 못함'}}</dd></div>{% endif %}
     {% if r.job.left %}<div><dt>남은 항목</dt><dd>{{things(r.job.left)}}</dd></div>{% endif %}
+    {# Why something stayed, in Docker's own words. #}
+    {% set said = r.job.left|default([])|selectattr('said', 'defined')|map(attribute='said')|unique|list %}
+    {% if said %}<div><dt>Docker 응답</dt><dd translate="no">{% for text in said %}<div class="removed"><span class="cell-wrap">{{text}}</span></div>{% endfor %}</dd></div>{% endif %}
     {% if r.job.path %}<div><dt>저장 경로</dt><dd><code translate="no">{{r.job.path}}</code></dd></div>{% endif %}
     {% if r.job %}<div><dt>작업 번호</dt><dd><code translate="no">{{r.job.id}}</code></dd></div>{% endif %}
   </dl>
