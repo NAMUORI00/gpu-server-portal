@@ -17,9 +17,30 @@ class LanguageTests(unittest.TestCase):
     def test_wrapped_paragraph_is_translated(self):
         from i18n import translate
 
-        source = "이어서 잰 시간만 더합니다. 다시 시작하거나 재지 못한 동안은 빠집니다.\n 속도는 1분 동안의 평균입니다."
-        self.assertIn("Only time measured without a gap", translate(source, "en"))
-        self.assertNotIn("속도", translate(source, "en"))
+        source = "새 연구실이 시작되면 교체 대상의 계정과 디스크를 지웁니다.\n 파일은 복구용으로 보관합니다."
+        self.assertIn("kept for recovery", translate(source, "en"))
+        self.assertNotRegex(translate(source, "en"), "[가-힣]")
+
+    def test_what_somebody_typed_is_never_translated(self):
+        page = LocalizedHTML("en")
+        page.feed('<label>메모</label><textarea name="notes" placeholder="메모">연구실 삭제</textarea><p>연구실</p>')
+        self.assertEqual("".join(page.parts), '<label>Notes</label><textarea name="notes" placeholder="Notes">연구실 삭제</textarea><p>Lab</p>')
+
+    def test_an_english_text_is_not_translated_once_more(self):
+        """The names of states ("created", "running") are entries too. They count as a whole text, not inside a sentence."""
+        from i18n import TRANSLATIONS, translate
+
+        for text in TRANSLATIONS["en"].values():
+            self.assertEqual(translate(text, "en"), text)
+        self.assertEqual(translate("created", "en"), "Created")
+        self.assertEqual(translate("The container was created.", "en"), "The container was created.")
+
+    def test_korean_pages_look_up_whole_sentences_only(self):
+        from i18n import translate
+
+        self.assertEqual(translate(" Invalid lab ID\n", "ko"), " 연구실 ID가 올바르지 않습니다.\n")
+        for text in ["Invalid lab ID 7", "running-1", "디스크 (running)", "연구실 목록"]:
+            self.assertEqual(translate(text, "ko"), text)
 
     def test_language_return_stays_on_site(self):
         from i18n import return_path

@@ -1,58 +1,101 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/containers">컨테이너</a><span class="crumb-sep" aria-hidden="true">/</span><span>{{item.name}}</span>{% endblock %}
+{% block title %}{{item.name}} | {% endblock %}
 {% block content %}
+{% set running = item.state == 'running' %}
 <section class="page-head">
-  <div>
-    <h1>{{item.name}}</h1>
-    <p class="meta-line">{{parts.container_state(item.state, item.lab)}} <span>{{ '연구실 컨테이너' if item.lab else '연구실에 속하지 않은 컨테이너' }}</span>{% if not item.lab %} <span>보기만 가능</span>{% endif %}</p>
-  </div>
-  {% if item.lab %}<div class="page-actions"><a class="button" href="/containers/{{item.lab}}">연구실 컨테이너 관리</a></div>{% endif %}
+  {{parts.up('/containers', '컨테이너', word='#containers')}}
+  <h1 translate="no">{{item.name}}</h1>
+  {% if item.lab %}
+  <div class="page-actions"><a class="button" href="/containers/{{item.lab}}">{{parts.icon('container')}}컨테이너 관리</a></div>
+  {% elif adoptable %}
+  <div class="page-actions"><a class="button" href="/labs/add/existing">{{parts.icon('link')}}연구실에 연결</a></div>
+  {% endif %}
+  <div class="meta-line">{{parts.container_state(item.state, item.lab)}}<span>{{ '연구실 컨테이너' if item.lab else '연구실 밖 컨테이너' }}</span>{% if not item.lab %}<span class="tag">읽기 전용</span>{% endif %}</div>
+</section>
+
+<div class="container-page">
+{# docker-console.js writes the values, now and every 10 seconds. The words stand here so that they are translated with the page. #}
+<div id="docker-live" data-cid="{{item.id}}" data-sample='{{ {"stats": item.stats, "state": item.state, "started": item.started, "gpus": item.gpus, "processes": item.processes}|tojson }}'{{ '' if running else ' hidden' }}>
+  <section class="section">
+    <div class="section-head"><h2>사용량</h2><p class="note" id="docker-time">재는 중</p></div>
+    <div class="strip is-three">
+      {% for key, name, picture in [('cpu', 'CPU', 'cpu'), ('memory', '메모리', 'memory'), ('network', '시작 후 전송량', 'network')] %}
+      <section data-use="{{key}}">
+        <h3>{{parts.icon(picture)}}{{name}}</h3>
+        {% if key == 'network' %}
+        <dl class="two-ways"><dt>받음</dt><dd>&nbsp;</dd><dt>보냄</dt><dd>&nbsp;</dd></dl>
+        {% else %}
+        <p class="amount"><strong>&nbsp;</strong><span></span></p>
+        {% if key != 'cpu' %}<progress class="bar" max="100" value="0" aria-label="{{name}}"></progress>{% endif %}
+        {% endif %}
+      </section>
+      {% endfor %}
+    </div>
+  </section>
+  {% if item.gpus %}
+  <section class="section" id="docker-gpus">
+    <div class="section-head"><h2>GPU</h2><p class="note lead">다른 작업이 쓰는 양까지 합한 값입니다.</p></div>
+    <div class="table-box">
+      <table class="stack-phone gpu-programs" aria-label="GPU">
+        <thead><tr><th>이름</th><th>사용률</th><th>GPU 메모리</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+
+<section class="section">
+  <div class="section-head"><h2>기본 정보</h2></div>
+  <dl class="facts is-wide">
+    <div><dt>이미지</dt><dd><code translate="no">{{item.image|path_parts}}</code></dd></div>
+    <div><dt>ID</dt><dd class="copy-value"><code translate="no">{{item.id[:12]}}</code><button type="button" class="icon-button" data-copy="{{item.id}}" aria-label="ID 복사" title="ID 복사">{{parts.icon('copy')}}</button></dd></div>
+    <div><dt>시작 시각</dt><dd>{% if started %}{{started|moment(false)}}{% else %}<span>켜진 적 없음</span>{% endif %}</dd></div>
+    <div><dt>다시 시작한 횟수</dt><dd>{{item.restarts}}</dd></div>
+    <div><dt>자동으로 다시 시작</dt><dd>{{ {'no':'안 함', 'always':'항상', 'unless-stopped':'직접 끈 경우 제외', 'on-failure':'오류로 꺼진 경우만'}.get(item.policy or 'no', item.policy) }}</dd></div>
+    <div><dt>네트워크</dt><dd translate="no">{{item.networks|join(', ')}}</dd></div>
+    {% if item.gpus and not running %}<div><dt>GPU 번호</dt><dd>{{item.gpus|map(attribute='index')|join(', ')}}</dd></div>{% endif %}
+  </dl>
 </section>
 
 <div class="columns">
-  <section class="panel" id="docker-metrics" data-cid="{{item.id}}" data-sample='{{ {"stats": item.stats, "state": item.state, "started": item.started, "gpu_memory": item.gpu_memory, "gpus": item.gpus, "processes": item.processes}|tojson }}' aria-labelledby="docker-usage-title">
-    <div class="panel-head">
-      <h2 id="docker-usage-title">지금 쓰는 양</h2>
-      <label class="choice"><input type="checkbox" checked id="docker-auto"><span>10초마다 다시 재기</span></label>
+  <section class="section">
+    <div class="section-head"><h2>포트 연결</h2></div>
+    <div class="table-box">
+      {% if item.ports %}
+      <table class="stack-phone" aria-label="포트 연결">
+        <thead><tr><th>서버</th><th>컨테이너</th></tr></thead>
+        <tbody>
+        {% for port, bindings in item.ports.items() %}
+        <tr><td class="cell-title">{% for bind in bindings or [] %}<code translate="no">{{ '[' ~ bind.HostIp ~ ']' if ':' in (bind.HostIp or '') else bind.HostIp or '0.0.0.0' }}:{{bind.HostPort}}</code>{{ '' if loop.last else ', ' }}{% else %}<span class="note">열지 않음</span>{% endfor %}</td><td><span class="cell-label">컨테이너</span><code translate="no">{{port}}</code></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">{{parts.icon('port', 'is-large')}}열린 포트가 없습니다.</p>{% endif %}
     </div>
-    <dl class="facts">
-      {% for key,label in [('cpu','CPU'),('memory','메모리'),('gpu_memory','GPU 메모리'),('network','네트워크'),('disk','디스크 읽기와 쓰기'),('processes','실행 중인 프로그램')] %}<div><dt>{{label}}</dt><dd data-metric="{{key}}">재는 중</dd></div>{% endfor %}
-    </dl>
-    <h3>연결된 GPU</h3>
-    <table class="stack-phone">
-      <thead><tr><th>GPU</th><th>사용률</th><th>GPU 메모리</th></tr></thead>
-      <tbody id="docker-devices"></tbody>
-    </table>
-    <p class="note">연결된 GPU 전체의 값입니다. 다른 작업이 쓰는 양도 들어 있습니다.</p>
-    <details class="fold"><summary>GPU를 쓰는 프로그램</summary><div id="docker-processes" class="job-list"></div></details>
-    <p id="docker-sample-status" class="note" role="status" aria-live="polite"></p>
   </section>
-
-  <section class="panel" aria-labelledby="docker-config-title">
-    <h2 id="docker-config-title">컨테이너 구성</h2>
-    <dl class="facts">
-      <div><dt>이미지</dt><dd><code>{{item.image}}</code></dd></div>
-      <div><dt>ID</dt><dd><code title="{{item.id}}">{{item.id[:12]}}</code></dd></div>
-      <div><dt>켜진 시각</dt><dd id="docker-started"></dd></div>
-      <div><dt>꺼졌을 때</dt><dd>{{ {'no':'자동으로 켜지 않음','always':'항상 다시 켬','unless-stopped':'직접 끄지 않았으면 다시 켬','on-failure':'오류로 꺼졌으면 다시 켬'}.get(item.policy or 'no', item.policy) }}</dd></div>
-      <div><dt>다시 시작한 횟수</dt><dd>{{item.restarts}}</dd></div>
-      <div><dt>네트워크</dt><dd>{{item.networks|join(', ')}}</dd></div>
-    </dl>
-    <h3>포트</h3>
-    <table class="stack-phone"><thead><tr><th>서버</th><th>컨테이너 안</th></tr></thead><tbody>
-      {% for port, bindings in item.ports.items() %}{% for bind in bindings or [] %}<tr><td class="cell-title"><code>{{bind.HostIp or '*'}}:{{bind.HostPort}}</code></td><td><span class="cell-label">컨테이너 안</span><code>{{port}}</code></td></tr>{% else %}<tr><td class="cell-title">서버에 열지 않음</td><td><span class="cell-label">컨테이너 안</span><code>{{port}}</code></td></tr>{% endfor %}{% else %}<tr><td colspan="2">열린 포트가 없습니다.</td></tr>{% endfor %}
-    </tbody></table>
-    <h3>연결된 폴더</h3>
-    <table class="stack-phone"><thead><tr><th>서버</th><th>컨테이너 안</th><th>권한</th></tr></thead><tbody>
-      {% for m in item.mounts %}<tr><td class="cell-title"><code>{{m.source}}</code></td><td class="cell-wrap"><span class="cell-label">컨테이너 안</span><code>{{m.destination}}</code></td><td><span class="cell-label">권한</span><span>{{ '읽기와 쓰기' if m.rw else '읽기만' }}</span></td></tr>{% else %}<tr><td colspan="3">연결된 폴더가 없습니다.</td></tr>{% endfor %}
-    </tbody></table>
+  <section class="section">
+    <div class="section-head"><h2>폴더 연결</h2></div>
+    <div class="table-box">
+      {% if item.mounts %}
+      <table class="stack-phone" aria-label="폴더 연결">
+        <thead><tr><th>서버</th><th>컨테이너</th></tr></thead>
+        <tbody>
+        {% for m in item.mounts %}
+        <tr><td class="cell-title"><code translate="no">{{m.source|path_parts}}</code></td><td><span class="cell-label">컨테이너</span><span><code translate="no">{{m.destination|path_parts}}</code>{% if not m.rw %} <span class="tag">읽기 전용</span>{% endif %}</span></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">{{parts.icon('folder', 'is-large')}}연결된 폴더가 없습니다.</p>{% endif %}
+    </div>
   </section>
 </div>
 
-<section class="panel" aria-labelledby="docker-log-title">
-  <div class="panel-head"><h2 id="docker-log-title">로그</h2><button type="button" class="btn-sm" id="docker-logs">최근 100줄 보기</button></div>
-  <pre id="docker-log-output" class="log-text" tabindex="0" hidden></pre>
+<section class="section">
+  <div class="section-head"><h2>로그</h2><div class="page-actions"><button type="button" class="icon-button" id="docker-copy" data-copy="" aria-label="로그 복사" title="로그 복사" hidden>{{parts.icon('copy')}}</button><button type="button" class="btn-sm" id="docker-logs">로그 보기</button></div></div>
+  <div class="table-box log-frame" id="docker-log" hidden><pre tabindex="0" translate="no"></pre></div>
 </section>
+</div>
 <script src="/static/docker-console.js" defer></script>
 {% endblock %}

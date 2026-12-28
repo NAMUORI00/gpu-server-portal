@@ -36,7 +36,7 @@ The dashboard uses host Linux PAM authentication and the actual sudo policy. It 
 
 ## Environment maintenance
 
-The laboratory Advanced > Environment management page supports an explicitly confirmed single-user restart and same-configuration recreation. Both interrupt running work, SSH sessions, memory and temporary files. Persistent storage bindings remain unchanged. GPU reassignment and official image replacement have separate review screens. Storage paths are displayed without migration.
+The page of a laboratory's container (Containers, then its row) supports an explicitly confirmed single-user restart and same-configuration recreation. Both interrupt running work, SSH sessions, memory and temporary files. Persistent storage bindings remain unchanged. GPU reassignment and official image replacement have separate review screens. Storage paths are displayed without migration.
 
 Recreation pins the current image digest and preserves the inspected configuration, ports, GPU, mounts and resource limits. Writable roots are snapshotted before same-image or GPU recreation. Volumes outside the lab storage, multi-user containers and static IP configurations require a separate migration. The old container is stopped and retained with a rollback suffix; it is excluded from registration candidates. Creation or verification failure triggers rollback. Root-only records under `/var/lib/h200-console/maintenance` retain the original configuration. If the broker or host itself fails mid-operation, inspect these records; crash recovery is not automatic. Retained containers share persistent files and do not constitute backups.
 

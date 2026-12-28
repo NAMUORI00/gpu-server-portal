@@ -1,31 +1,94 @@
 {# Pieces several screens show the same way. #}
 
+{# A picture from _icons.html. It stands beside words; where it stands alone, its button carries the name. #}
+{%- macro icon(name, more='') -%}<svg class="icon{{ ' ' ~ more if more else '' }}" aria-hidden="true"><use href="#i-{{name}}"/></svg>{%- endmacro -%}
+
+{# The name of a lab. What stands in brackets moves to the next line as one. #}
+{%- macro lab_name(title) -%}
+{%- set at = title.find(' (') -%}
+<span translate="no">{% if at > 0 and title.endswith(')') %}{{title[:at]}} <span class="part">{{title[at + 1:]}}</span>{% else %}{{title}}{% endif %}</span>
+{%- endmacro -%}
+
+{# How many accounts, in a column with that head: a phone has no heads and says what the number is. #}
+{%- macro accounts(n) -%}<span class="off-phone">{{n}}</span><span class="on-phone" translate="no">{{n|account_count}}</span>{%- endmacro -%}
+
+{# What the accounts of a lab may do. users: the accounts of the catalog. #}
+{%- macro rights(users) -%}
+{%- set known = users|map(attribute='permissions')|select('mapping')|list -%}
+{%- set admins = known|selectattr('container_sudo')|list|length -%}
+{%- if known|rejectattr('status', 'equalto', 'configured')|list -%}<span class="state is-warn">확인 필요</span>
+{%- elif not admins -%}일반 사용자
+{%- elif admins == known|length -%}컨테이너 관리자
+{%- else -%}<span class="nowrap"><span>일반 사용자</span> {{known|length - admins}},</span> <span class="nowrap"><span>컨테이너 관리자</span> {{admins}}</span>
+{%- endif -%}
+{%- endmacro -%}
+
+{# One line to copy, such as the command that opens a connection. #}
+{%- macro copy_line(text, name) -%}
+<div class="copy-line"><code translate="no">{{text}}</code><button type="button" class="icon-button" data-copy="{{text}}" aria-label="{{name}}" title="{{name}}">{{icon('copy')}}</button></div>
+{%- endmacro -%}
+
+{# The way back up, above the name of a page. own=true: the name belongs to a lab or a container and is not translated. #}
+{%- macro up(href, name, own=false, word='') -%}
+<nav class="crumbs" aria-label="상위 화면"><a href="{{href}}">{{icon('back')}}<span{% if own %} translate="no"{% elif word %} data-word="{{word}}"{% endif %}>{{name}}</span></a></nav>
+{%- endmacro -%}
+
 {# A container's state in one mark. A stopped container of a lab needs a look; one outside the labs does not. #}
 {%- macro container_state(status, of_lab=true) -%}
 <span class="state {{ {'running':'is-ok','paused':'is-warn','restarting':'is-warn','dead':'is-bad'}.get(status, 'is-warn' if of_lab else 'is-idle') }}">{{ {'running':'실행 중','exited':'꺼져 있음','created':'만들어만 둠','paused':'잠시 멈춤','restarting':'다시 시작하는 중','dead':'오류로 멈춤','removing':'지우는 중'}.get(status, status) }}</span>
 {%- endmacro -%}
 
-{# Past and running work of a lab. console.js keeps the list up to date. #}
-{%- macro job_list(jobs, lab_id, kind='', empty='작업 기록이 없습니다.') -%}
-<div id="backup-jobs" class="job-list" data-lab="{{lab_id}}" data-kind="{{kind}}">{% for j in jobs if j.lab==lab_id and (not kind or j.kind==kind) %}<p{% if j.state == 'failed' %} class="is-bad"{% endif %}>{{j.time}} · {{ {'running':'진행 중','complete':'완료','queued':'대기 중','failed':'실패'}.get(j.state, j.state) }} · {{j.message}}{% if j.path %} <code>{{j.path}}</code>{% endif %}</p>{% else %}<p>{{empty}}</p>{% endfor %}</div>
+{# A lab in one mark: whether its containers run. #}
+{%- macro lab_state(lab) -%}
+{%- set running = lab.users|selectattr('status','equalto','running')|list|length -%}
+{%- if not lab.users -%}<span class="state">계정 없음</span>{%- elif running == lab.users|length -%}<span class="state is-ok">실행 중</span>{%- elif running -%}<span class="state is-warn">일부 꺼져 있음</span>{%- else -%}<span class="state is-warn">꺼져 있음</span>{%- endif -%}
+{%- endmacro -%}
+
+{# An image by its name, or by the first twelve signs of its number when it has none. #}
+{%- macro image_name(image) -%}
+{%- if image and image.startswith('sha256:') -%}<code translate="no">{{image[7:19]}}</code>{%- elif image -%}<code translate="no">{{image}}</code>{%- endif -%}
+{%- endmacro -%}
+
+{# How a piece of work stands. #}
+{%- macro job_state(state) -%}
+<span class="state {{ {'running':'is-busy','complete':'is-done','failed':'is-bad','interrupted':'is-bad'}.get(state, '') }}">{{ {'running':'진행 중','complete':'완료','queued':'대기 중','failed':'실패','interrupted':'중단됨'}.get(state, state) }}</span>
+{%- endmacro -%}
+
+{# Past and running work of a lab, the newest first. console.js keeps the list up to date.
+   kind: gpu, layout, environment, account, provision or backup; a backup is written down without a kind. #}
+{%- macro job_list(jobs, lab_id, kind='', limit=0, empty='작업 기록이 없습니다.') -%}
+{%- set ns = namespace(n=0) -%}
+<ul id="backup-jobs" class="job-list" data-lab="{{lab_id}}" data-kind="{{kind}}" data-limit="{{limit or ''}}">
+{%- for j in jobs if j.lab == lab_id and (not kind or (j.kind or 'backup') == kind) -%}
+{%- set ns.n = ns.n + 1 -%}
+{%- set words = j|job_words -%}
+{%- if not limit or ns.n <= limit -%}<li><time>{% if j.time %}{{j.time|moment(false)}}{% endif %}</time><span>{{words.name}}{% if words.said %}<span class="note">{{words.said}}</span>{% endif %}{% if j.path %}<code>{{j.path}}</code>{% endif %}</span>{{job_state(j.state)}}</li>{%- endif -%}
+{%- else -%}<li class="note">{{empty}}</li>{%- endfor -%}
+</ul>
 {%- endmacro -%}
 
 {# The period of a list of records. The two dates show only when they are asked for. #}
 {%- macro record_period(period) -%}
-<div><label for="record-days">기간</label><select id="record-days" name="days">{% for key, text in [('7','최근 7일'), ('30','최근 30일'), ('90','최근 90일'), ('custom','날짜 선택')] %}<option value="{{key}}"{{ ' selected' if key == period.days else '' }}>{{text}}</option>{% endfor %}</select></div>
-<div class="record-date"><label for="record-start">시작 날짜</label><input id="record-start" type="date" name="start" value="{{period.start}}" max="{{period.today}}"></div>
-<div class="record-date"><label for="record-end">종료 날짜</label><input id="record-end" type="date" name="end" value="{{period.end}}" max="{{period.today}}"></div>
+<select name="days" aria-label="기간">{% for key, text in [('7','최근 7일'), ('30','최근 30일'), ('90','최근 90일'), ('custom','날짜 선택')] %}<option value="{{key}}"{{ ' selected' if key == period.days else '' }}>{{text}}</option>{% endfor %}</select>
+<input class="record-date" type="date" name="start" value="{{period.start}}" min="2000-01-01" max="{{period.today}}" aria-label="시작 날짜">
+<input class="record-date" type="date" name="end" value="{{period.end}}" min="2000-01-01" max="{{period.today}}" aria-label="종료 날짜">
 {%- endmacro -%}
 {%- macro record_lab(labs, chosen) -%}
-<div><label for="record-lab">연구실</label><select id="record-lab" name="lab"><option value="">모든 연구실</option>{% for l in labs %}<option value="{{l.id}}"{{ ' selected' if l.id == chosen else '' }}>{{l.title}}</option>{% endfor %}</select></div>
+<select name="lab" aria-label="연구실"><option value="">모든 연구실</option>{% for l in labs %}<option value="{{l.id}}"{{ ' selected' if l.id == chosen else '' }} translate="no">{{l.title}}</option>{% endfor %}</select>
 {%- endmacro -%}
 
-{%- macro record_time(at) -%}<time datetime="{{at}}">{{at[:10]|day_name}} {{at[11:16]}}</time>{%- endmacro -%}
+{# "오늘 14:02"; its title has the whole date. #}
+{%- macro record_time(at) -%}<time datetime="{{at}}" title="{{at[:16]}}">{{at|moment}}</time>{%- endmacro -%}
 
-{# What the list holds: its days and how many lines there are. #}
-{%- macro record_head(title, period, found) -%}
-<div class="panel-head"><h2 id="records-title">{{title}}</h2><span class="note"><span>{{period.start|day_name(false)}} ~ {{period.end|day_name(false)}}</span>, <span>찾은 기록</span> {{found.total}}</span></div>
+{# Nothing found: with choices the way back to all records, without them only that there is nothing. #}
+{%- macro record_none(picture, text, filtered) -%}
+<p class="empty">{{icon(picture, 'is-large')}}<span>{{ '고른 조건에 맞는 기록이 없습니다.' if filtered else text }}</span>{% if filtered %}<a href="{{request.path}}">조건 지우기</a>{% endif %}</p>
 {%- endmacro -%}
+
+{# Below a list: how many records there are, and the way through the pages of a long one. #}
 {%- macro record_pages(found, newer, older) -%}
-{% if found.pages > 1 %}<nav class="form-actions" aria-label="기록 넘기기">{% if newer %}<a class="button btn-sm" href="{{newer}}">더 최근 기록</a>{% endif %}<span>{{found.page}} / {{found.pages}}</span>{% if older %}<a class="button btn-sm" href="{{older}}">더 오래된 기록</a>{% endif %}</nav>{% endif %}
+<div class="record-foot">
+  <p class="note"><span>{{ '{:,}'.format(found.total) }}</span><span data-word="{{ '#record' if found.total == 1 else '#records' }}">건</span></p>
+  {% if found.pages > 1 %}<nav aria-label="기록 넘기기">{% if newer %}<a class="button btn-sm" href="{{newer}}" data-word="#previous">이전</a>{% else %}<button type="button" class="btn-sm" data-word="#previous" disabled>이전</button>{% endif %}<span class="nowrap">{{found.page}} / {{found.pages}}</span>{% if older %}<a class="button btn-sm" href="{{older}}">다음</a>{% else %}<button type="button" class="btn-sm" disabled>다음</button>{% endif %}</nav>{% endif %}
+</div>
 {%- endmacro -%}

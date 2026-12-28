@@ -1,0 +1,45 @@
+{% import '_units.html' as units %}
+{% import '_gpu.html' as gpus %}
+{% import '_parts.html' as parts %}
+<form method="post" action="/hot-action" class="section lab-change" data-gpu-form data-review data-submit-label="배정 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-current="{{lab_idxs|join(', ')}}">
+  <input type="hidden" name="csrf" value="{{session.csrf}}">
+  <input type="hidden" name="action" value="gpu_reconfigure">
+  <input type="hidden" name="lab" value="{{lab.id}}">
+  <input type="hidden" name="confirm" value="{{lab.id}}">
+  <input type="hidden" name="ack_downtime" value="yes">
+  <input type="hidden" name="ack_recreate" value="yes">
+  <input type="hidden" name="ack_shared" value="">
+  <input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
+  <div class="section-head"><h2>GPU 선택</h2><p class="note">{% if ns.free %}<span>빈 GPU</span> {{ns.free|join(', ')}}{% else %}빈 GPU 없음{% endif %}</p>{% if lab.writable %}<p class="note section-lead">적용하면 컨테이너를 다시 만듭니다. 연구실 전체의 접속과 실행 중인 작업이 끊기지만 저장한 파일은 남습니다.</p>{% endif %}</div>
+  <div class="table-box">
+    <table class="stack-phone gpu-choice" aria-label="GPU 선택">
+      <thead><tr><th>GPU</th><th>배정</th><th class="is-bar">사용률</th><th class="num">GPU 메모리</th><th class="num">온도</th></tr></thead>
+      <tbody>
+      {% for g in data.gpus %}
+      {% set mine = g.index in lab_idxs %}
+      {% set others = [gpus.labs_of(g, data.labs|rejectattr('id','equalto',lab.id))|string, gpus.outside_of(g)|string]|select|join(', ') %}
+      {% set busy = others or g.external_containers or g.unresolved_work or g.util > 0 or g.used > 32 %}
+        <tr>
+          <td class="cell-title"><label><input type="checkbox" name="gpu_selection" value="{{g.index}}" data-owner-title="{{others}}" data-gpu-busy="{{ 'yes' if busy and not mine else 'no' }}"{{ ' checked' if mine else '' }}{{ ' disabled' if not lab.writable or (g.external_containers and not mine) else '' }}>GPU {{g.index}}</label></td>
+          <td class="gpu-who">
+            {%- if mine %}<span>이 연구실</span>{% endif -%}
+            {%- for l in data.labs if l.id != lab.id and g.index in (l.gpu_indices or [l.gpu]) %}{{ ', ' if mine or not loop.first else '' }}{{parts.lab_name(l.title)}}{% endfor -%}
+            {%- if g.external_containers %}{{ ', ' if mine or others != gpus.outside_of(g)|string else '' }}<span translate="no">{{gpus.outside_of(g)}}</span> <span class="tag">연구실 밖 컨테이너</span>{% endif -%}
+            {%- if not mine and not others %}{% if busy %}<span class="state is-warn">소속을 알 수 없는 작업</span>{% else %}<span class="note">비어 있음</span>{% endif %}{% endif -%}
+          </td>
+          <td class="is-bar"><span class="bar-num">{{units.bar(g.util, 'GPU 사용률', full=false)}}<span>{{units.percent(g.util)}}</span></span></td>
+          <td class="num nowrap">{{units.memory_pair(g.used/1024, g.total/1024)}}</td>
+          <td class="num nowrap">{{g.temp}} °C</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if lab.writable %}<div class="apply-bar"><p role="status"></p><button type="button" disabled>변경 취소</button><button class="primary" disabled>배정 적용</button></div>{% endif %}
+</form>
+
+<section class="section">
+  <div class="section-head"><h2>배정 기록</h2><a href="/records/work?lab={{lab.id|urlencode}}">전체 보기</a></div>
+  {{parts.job_list(catalog.jobs, lab.id, 'gpu', 5)}}
+</section>
+<script src="/static/lab-configuration.js" defer></script>

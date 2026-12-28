@@ -8,7 +8,7 @@ GPU memory is the sum of the driver's per-process memory observations for verifi
 
 MPS server detection conservatively excludes all process observations on that GPU from individual totals for that sample. MPS accounting can represent shared resources, so those rows remain **Shared / unattributed** and are not summed together. Root, unknown or ambiguous UIDs and unverified PIDs also remain unassigned. MIG memory observations may be shown if available, but per-process SM activity is unavailable. These distinctions describe observation confidence, not access control or enforcement.
 
-The operations page shows per-account values and a global unassigned list, including processes outside registered laboratories. The account page filters unassigned rows to the lab's GPU allocation. Shared-container CPU, system-memory and network per-user statistics remain unavailable; GPU attribution is a separate path.
+The operations page shows per-account values and a global unassigned list, including processes outside registered laboratories. The account page filters unassigned rows to the lab's GPU allocation. Shared-container CPU and disk I/O per-user statistics remain unavailable; GPU attribution is a separate path. How memory and network use are told apart is described in [OBSERVABILITY.md](OBSERVABILITY.md).
 
 Existing history requires no schema migration. Old samples without this field display unavailable. Archived views show the snapshot retained for the selected time, not a reconstructed per-account GPU history. Collection failures do not turn historical values into current values.
 

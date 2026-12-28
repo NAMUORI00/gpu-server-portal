@@ -1,238 +1,263 @@
+/* Adding a lab: the forms of both ways, the three steps of a new lab, and the work on it. */
 (() => {
-  document.querySelectorAll("[data-storage-root]").forEach((input) => {
-    const preview = input.form.querySelector("[data-storage-preview]");
-    input.addEventListener("input", () => {
-      preview.textContent = /^[a-z][a-z0-9_-]{1,31}$/.test(input.value)
-        ? input.dataset.storageRoot.replace(/\/$/, "") + "/" + input.value
-        : typeof tr === "function"
-          ? tr("유효한 폴더명을 입력하세요.")
-          : "유효한 폴더명을 입력하세요.";
-    });
-  });
-  const form = document.getElementById("create-lab-form");
-  if (form) {
+  const byId = (id) => document.getElementById(id);
+
+  /* What is wrong stands under its field, in the words of its rule, not in a bubble of the browser.
+     check() marks the fields of a part of a form and puts the keyboard into the first wrong one. */
+  const mark = (input) => {
+    const wrong = !input.checkValidity();
+    if (wrong) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+    return wrong;
+  };
+  const check = (part) => {
+    const wrong = [...part.querySelectorAll("input, select")].filter(mark);
+    for (const input of wrong) input.closest("details")?.setAttribute("open", "");
+    wrong[0]?.focus();
+    return !wrong.length;
+  };
+  const again = (event) => event.target.matches("[aria-invalid]") && mark(event.target);
+  document.addEventListener("input", again);
+  document.addEventListener("change", again);
+
+  // Pressing Enter in a field presses the button of the form as well, so its click is the one place to look at.
+  document.querySelectorAll("form[data-checked]").forEach((form) => {
     form.noValidate = true;
+    form.querySelector("button:not([type=button])").addEventListener("click", (event) => check(form) || event.preventDefault());
+  });
+
+  // The window of a container whose form was refused opens again, with what was typed.
+  document.querySelector("dialog[data-again]")?.showModal();
+
+  // The folder of a waiting plan, with the whole path under it.
+  document.querySelectorAll("[data-storage-root]").forEach((input) =>
+    input.addEventListener("input", () => {
+      if (input.checkValidity()) input.form.querySelector("[data-storage-preview]").textContent = input.dataset.storageRoot.replace(/\/$/, "") + "/" + input.value;
+    }),
+  );
+
+  // One filled button at a time: that of the waiting plan, or that of the form for another lab.
+  const another = byId("another-lab"),
+    filled = document.querySelector("#provision-plans .primary");
+  another?.addEventListener("toggle", () => filled?.classList.toggle("primary", !another.open));
+
+  /* ---------- the three steps ---------- */
+  const form = byId("create-lab-form");
+  if (form) {
+    const field = form.elements,
+      steps = [...form.querySelectorAll("[data-wizard-step]")],
+      labels = [...form.querySelectorAll("[data-step-label]")],
+      last = steps.length - 1,
+      back = byId("wizard-back"),
+      next = byId("wizard-next"),
+      submit = byId("wizard-submit"),
+      tag = byId("provision-tag"),
+      note = byId("provision-catalog-status"),
+      source = byId("new-source"),
+      bases = JSON.parse(tag.dataset.bases);
     let step = 0;
-    const panes = [...form.querySelectorAll("[data-wizard-step]")];
-    const id = form.elements.id;
-    id.value =
-      "lab-" +
-      Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) =>
-        n.toString(16).padStart(2, "0"),
-      ).join("");
-    function blueprint() {
-      const official = form.elements.image_mode.value === "official";
-      const providerValue = form.elements.image_provider.value;
-      const image = official
-        ? (providerValue === "cuda" ? "NVIDIA CUDA" : "NVIDIA PyTorch") + " · " + (form.elements.image_tag.value || tr("이미지 버전 선택"))
-        : form.querySelector("[name=source_container]:checked")?.closest("label").querySelector("strong").textContent || tr("이미지 선택");
-      const values = {
-        title: form.elements.title.value || tr("이름 입력"),
-        image,
-        gpu: form.elements.gpu_index.value ? "GPU " + form.elements.gpu_index.value : tr("고르지 않음"),
-        storage: OrviaUnits.disk(form.elements.storage_gb.value),
-        user: form.elements.new_user.value || tr("계정 입력"),
-      };
-      for (const [key, value] of Object.entries(values)) document.getElementById("blueprint-" + key).textContent = value;
-    }
-    form.addEventListener("input", blueprint);
-    form.addEventListener("change", blueprint);
-    function valid() {
-      if (
-        step === 0 &&
-        form.elements.image_mode.value === "official" &&
-        (form.elements.image_tag.disabled || !form.elements.image_tag.value)
-      ) {
-        document.getElementById("provision-catalog-status").textContent =
-          tr("사용할 이미지 버전을 선택하세요.");
-        return false;
-      }
-      for (const input of panes[step].querySelectorAll("input,select")) {
-        if (!input.checkValidity()) {
-          const detail = input.closest("details");
-          if (detail) detail.open = true;
-          input.reportValidity();
-          return false;
-        }
-      }
-      return true;
-    }
-    function show(move = false) {
-      blueprint();
-      if (move) form.closest(".wizard").scrollIntoView({ block: "start" });
-      panes.forEach((p, i) => (p.hidden = i !== step));
-      document.querySelectorAll("[data-step-label]").forEach((p, i) => {
-        p.classList.toggle("is-done", i < step);
-        p.setAttribute("aria-current", i === step ? "step" : "false");
+    form.noValidate = true;
+    field.id.value = "lab-" + Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => n.toString(16).padStart(2, "0")).join("");
+
+    const go = (to, scroll = true) => {
+      step = to;
+      steps.forEach((part, i) => (part.hidden = i !== step));
+      labels.forEach((label, i) => {
+        label.classList.toggle("is-done", i < step);
+        if (i === step) label.setAttribute("aria-current", "step");
+        else label.removeAttribute("aria-current");
       });
-      document.getElementById("wizard-back").hidden = step === 0;
-      document.getElementById("wizard-next").hidden = step === 2;
-      document.getElementById("wizard-submit").hidden = step !== 2;
-    }
-    document.getElementById("wizard-next").onclick = () => {
-      if (valid()) {
-        step++;
-        show(true);
-      }
+      back.hidden = !step;
+      next.hidden = step === last;
+      submit.hidden = step !== last;
+      if (scroll && form.getBoundingClientRect().top < 0) form.scrollIntoView({ block: "start" });
+      const first = steps[step].querySelector("input");
+      ((first.type === "radio" && steps[step].querySelector(":checked")) || first).focus({ preventScroll: true });
     };
-    document.getElementById("wizard-back").onclick = () => {
-      step--;
-      show(true);
-    };
-    form.addEventListener("submit", (e) => {
-      if (step !== 2) {
-        e.preventDefault();
-        if (valid()) {
-          step++;
-          show(true);
-        }
-      } else if (!valid()) e.preventDefault();
+    const forward = () => check(steps[step]) && step < last && go(step + 1);
+    next.addEventListener("click", forward);
+    back.addEventListener("click", () => go(step - 1));
+    submit.addEventListener("click", (event) => {
+      if (step === last && check(steps[step])) return;
+      event.preventDefault();
+      if (step < last) forward();
     });
-    form.querySelectorAll("[data-size]").forEach(
-      (button) =>
-        (button.onclick = () => {
-          form.elements.storage_gb.value = button.dataset.size;
-          document.getElementById("storage-range").value = button.dataset.size;
-          syncSizes();
-          blueprint();
-        }),
-    );
-    const slider = document.getElementById("storage-range"),
-      storage = form.elements.storage_gb;
-    form
-      .querySelectorAll("[data-size]")
-      .forEach(
-        (button) =>
-          (button.disabled = Number(button.dataset.size) > Number(storage.max)),
-      );
-    const syncSizes = () =>
-      form.querySelectorAll("[data-size]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.size === storage.value)));
-    slider.oninput = () => (storage.value = slider.value);
-    storage.oninput = () => (slider.value = storage.value);
-    form.addEventListener("input", syncSizes);
-    syncSizes();
-    const provider = document.getElementById("provision-provider"),
-      tag = document.getElementById("provision-tag"),
-      catalogStatus = document.getElementById("provision-catalog-status");
-    let catalogRequest = 0;
-    let preferredTag =
-      form.querySelector("[data-base-tag]")?.dataset.baseTag || "";
-    function selectedImage() {
-      const repo = provider.value === "cuda" ? "nvidia/cuda" : "nvcr.io/nvidia/pytorch";
-      blueprint();
-      document.getElementById("selected-official-image").textContent =
-        repo + (tag.value ? ":" + tag.value : " · " + tr("이미지 버전 선택"));
-      form.querySelectorAll("[data-base-tag]").forEach((button) => {
-        const active = button.dataset.baseProvider === provider.value && button.dataset.baseTag === tag.value;
-        button.setAttribute("aria-pressed", String(active));
-      });
-    }
-    tag.onchange = () => { preferredTag = tag.value; selectedImage(); };
-    async function loadTags() {
-      const seq = ++catalogRequest;
-      tag.replaceChildren();
-      tag.disabled = true;
-      selectedImage();
-      catalogStatus.textContent = tr("공식 목록 조회 중");
-      try {
-        const res = await fetch("/api/images/" + provider.value);
-        if (!res.ok) throw Error();
-        const data = await res.json();
-        if (seq !== catalogRequest) return;
-        const items = data.tags.filter(
-          (x) =>
-            provider.value !== "cuda" || x.tag.toLowerCase().includes("ubuntu"),
-        );
-        form.querySelectorAll("[data-base-tag]").forEach((button) => {
-          if (
-            button.dataset.baseProvider === provider.value &&
-            !items.some((x) => x.tag === button.dataset.baseTag)
-          )
-            items.unshift({ tag: button.dataset.baseTag });
-        });
-        for (const item of items) {
-          const o = document.createElement("option");
-          o.value = item.tag;
-          o.textContent = item.tag;
-          tag.append(o);
-        }
-        tag.disabled =
-          form.elements.image_mode.value !== "official" || !items.length;
-        if ([...tag.options].some((o) => o.value === preferredTag))
-          tag.value = preferredTag;
-        selectedImage();
-        catalogStatus.textContent =
-          tr(data.error || (data.stale ? "캐시된 목록" : "공식 목록")) +
-          " · " +
-          items.length;
-      } catch (_) {
-        if (seq !== catalogRequest) return;
-        selectedImage();
-        catalogStatus.textContent = tr("공식 목록 조회 실패");
-      }
-    }
-    function imageMode() {
-      const official = form.elements.image_mode.value === "official";
-      document.getElementById("registered-images").hidden = official;
-      document.getElementById("official-images").hidden = !official;
-      form.querySelectorAll("[name=source_container]").forEach((r) => {
-        r.disabled = official;
-        r.required = !official;
-      });
-      provider.disabled = !official;
-      tag.disabled = !official;
-      tag.required = official;
-      if (official) loadTags();
-      else catalogRequest++;
-    }
-    form
-      .querySelectorAll("[name=image_mode]")
-      .forEach((r) => (r.onchange = imageMode));
-    provider.onchange = () => {
-      preferredTag = "";
-      loadTags();
+
+    /* What was chosen so far. The version of an image is one word. */
+    const word = (text) => {
+      const span = document.createElement("span");
+      span.className = "nowrap";
+      span.textContent = text;
+      return span;
     };
-    form.querySelectorAll("[data-base-tag]").forEach(
-      (button) =>
-        (button.onclick = () => {
-          preferredTag = button.dataset.baseTag;
-          provider.value = button.dataset.baseProvider;
-          loadTags();
-        }),
-    );
-    document
-      .getElementById("advanced-images")
-      .addEventListener("toggle", (e) => {
-        if (!e.target.open && form.elements.image_mode.value === "registered") {
-          form.querySelector("[name=image_mode][value=official]").checked =
-            true;
-          imageMode();
-        }
-      });
-    imageMode();
-    show();
-  }
-  async function update() {
-    if (!document.hidden) {
-      try {
-        const response = await fetch("/api/provision");
-        if (response.ok) {
-          const data = await response.json();
-          const root = document.getElementById("provision-jobs");
-          if (data.jobs.length) root.replaceChildren(
-            ...data.jobs.map((job) => {
-              const line = document.createElement("p");
-              line.textContent = job.lab + " · " + tr(job.state) + " · " + tr(job.message);
-              if (job.state === "failed") line.className = "is-bad";
-              return line;
-            }),
-          );
-        }
-      } catch (_) {
-        /* Keep the last visible result on transient failure. */
+    const summary = () => {
+      const title = field.title.value.trim(),
+        own = source?.value && source.selectedOptions[0].dataset;
+      const values = {
+        title: [title && OrviaParts.labName(title)],
+        image: own ? [own.image, OrviaParts.labName(own.lab)] : [field.image_provider.value === "cuda" ? "NVIDIA CUDA" : "NVIDIA PyTorch", tag.value && word(tag.value)],
+        gpu: [form.querySelector("[name=gpu_index]:checked")?.value],
+        storage: [field.storage_gb.value && OrviaUnits.disk(field.storage_gb.value)],
+        user: [field.new_user.value],
+      };
+      for (const [name, lines] of Object.entries(values)) {
+        const told = lines.filter(Boolean);
+        byId("blueprint-" + name).replaceChildren(
+          ...(told.length ? told : [tr("미입력")]).map((part) => {
+            const line = document.createElement("span");
+            if (!told.length) line.className = "note";
+            line.append(part);
+            return line;
+          }),
+        );
       }
+    };
+    form.addEventListener("input", summary);
+    form.addEventListener("change", summary);
+
+    /* The versions of the chosen image: those other labs use at once, then the list of NVIDIA. */
+    const lists = new Map();
+    let wanted = bases[0]?.tag || "",
+      asked = 0;
+    const option = (value, text = value) => new Option(text, value);
+    const group = (name, tags) => {
+      const node = document.createElement("optgroup");
+      node.label = tr(name);
+      node.append(...tags.map((t) => option(t)));
+      return node;
+    };
+    const say = (text, retry = false) => {
+      note.textContent = tr(text);
+      if (!retry) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "link-button";
+      button.textContent = tr("다시 시도");
+      // The button is gone while the list is on its way. Whoever waits goes on from the list, or from the next button.
+      button.addEventListener("click", async () => {
+        await versions();
+        if (document.activeElement === document.body) (note.querySelector("button") || tag).focus();
+      });
+      note.append(" ", button);
+    };
+    const offer = (provider, tags) => {
+      const used = bases.filter((base) => base.provider === provider).map((base) => base.tag),
+        others = tags.filter((t) => !used.includes(t) && (provider !== "cuda" || t.toLowerCase().includes("ubuntu")));
+      tag.replaceChildren(...(used.length && others.length ? [group("다른 연구실에서 사용 중", used), group("NVIDIA 공식 버전", others)] : [...used, ...others].map((t) => option(t))));
+      if (used.concat(others).includes(wanted)) tag.value = wanted;
+      if (tag.hasAttribute("aria-invalid")) mark(tag);
+      summary();
+      return used.length + others.length;
+    };
+    async function versions() {
+      const provider = field.image_provider.value,
+        turn = ++asked;
+      say("");
+      if (!offer(provider, lists.get(provider) || [])) tag.replaceChildren(option("", tr("목록을 불러오는 중")));
+      if (lists.has(provider)) return;
+      let answer = {};
+      try {
+        const response = await fetch("/api/images/" + provider);
+        if (response.ok) answer = await response.json();
+      } catch (_) {
+        /* The words below say it. */
+      }
+      if (turn !== asked) return;
+      const tags = (answer.tags || []).map((item) => item.tag);
+      if (tags.length && !answer.stale) lists.set(provider, tags);
+      const found = offer(provider, tags);
+      if (!tags.length) say("NVIDIA의 버전 목록을 불러오지 못했습니다.", true);
+      else if (answer.stale) say("최신 목록을 불러오지 못해 이전 목록을 표시합니다.");
+      if (!found) tag.replaceChildren(option("", tr("선택할 수 있는 버전이 없습니다.")));
     }
-    setTimeout(update, 5000);
+    form.querySelectorAll("[name=image_provider]").forEach((radio) => radio.addEventListener("change", versions));
+    tag.addEventListener("change", () => (wanted = tag.value));
+
+    // The image of a registered container takes the place of the two above.
+    const image = () => {
+      const own = Boolean(source?.value);
+      field.image_mode.value = own ? "registered" : "official";
+      for (const input of [...form.querySelectorAll("[name=image_provider]"), tag]) input.disabled = own;
+      if (own) {
+        asked++;
+        mark(tag);
+        say("고급 설정에서 고른 이미지를 사용합니다.");
+      } else versions();
+    };
+    source?.addEventListener("change", image);
+
+    /* The server can still refuse: a name that is taken, a full disk. Then what was typed comes back, but never the password. */
+    const KEPT = "add-lab-form",
+      kinds = ["title", "image_provider", "source_container", "id", "storage_name", "gpu_index", "storage_gb", "new_user", "display_name", "student_id"];
+    form.addEventListener("submit", (event) => {
+      if (event.defaultPrevented) return;
+      try {
+        sessionStorage.setItem(KEPT, JSON.stringify({ tag: tag.value, ...Object.fromEntries(kinds.map((name) => [name, field[name]?.value || ""])) }));
+      } catch (_) {
+        /* Without it the form is empty again. */
+      }
+    });
+    let kept = null;
+    try {
+      kept = document.querySelector("main > .notice.is-bad") && JSON.parse(sessionStorage.getItem(KEPT));
+      sessionStorage.removeItem(KEPT);
+    } catch (_) {
+      /* Nothing was kept. */
+    }
+
+    window.orviaTrReady.finally(() => {
+      if (kept) {
+        for (const name of kinds) if (field[name] && kept[name]) field[name].value = kept[name];
+        byId("storage-range").value = field.storage_gb.value;
+        wanted = kept.tag;
+        if (another) another.open = true;
+        go(last, false);
+        field.password.focus({ preventScroll: true });
+      }
+      image();
+    });
   }
-  setTimeout(update, 5000);
+
+  /* ---------- the work on a new lab ---------- */
+  const list = byId("provision-jobs");
+  if (!list) return;
+  const names = JSON.parse(list.dataset.names),
+    plans = [...document.querySelectorAll("[data-plan]")],
+    running = (job) => ["queued", "running"].includes(job.state);
+  const line = (job) => {
+    const item = document.createElement("li"),
+      words = document.createElement("span"),
+      name = window.OrviaParts.labName(names[job.lab] || job.lab);
+    words.dataset.message = "";
+    if (job.state === "interrupted") words.textContent = tr("연구실을 만드는 작업이 중간에 멈췄습니다. 서버에 남은 컨테이너나 디스크가 있는지 확인한 뒤 다시 시도하세요.");
+    else if (["running", "failed"].includes(job.state)) words.textContent = tr(job.message);
+    let title = name;
+    if (job.state === "complete") {
+      title = document.createElement("a");
+      title.href = "/labs/" + encodeURIComponent(job.lab);
+      title.append(name);
+    }
+    item.append(title, words, window.OrviaParts.jobState(job.state));
+    return item;
+  };
+  // Only while something is being made. A plan leaves the list of the waiting ones with its lab and comes back when the work fails.
+  let last = "";
+  const follow = async () => {
+    const response = !document.hidden && (await fetch("/api/provision").catch(() => null));
+    if (response?.ok) {
+      const { jobs, plans: left } = await response.json(),
+        open = new Set(left.map((plan) => plan.id)),
+        busy = new Set(jobs.filter(running).map((job) => job.lab));
+      for (const plan of plans) plan.hidden = !open.has(plan.dataset.plan) || busy.has(plan.dataset.plan);
+      byId("provision-plans").hidden = plans.every((plan) => plan.hidden);
+      const shown = jobs.filter((job) => running(job) || open.has(job.lab) || Number(job.id.split("-").pop()) > Number(list.dataset.since)),
+        text = JSON.stringify(shown);
+      if (text !== last) list.replaceChildren(...shown.map(line));
+      last = text;
+      byId("provision-progress").hidden = !shown.length;
+      if (!busy.size) return;
+    }
+    setTimeout(follow, 5000);
+  };
+  if ("busy" in list.dataset) setTimeout(follow, 5000);
 })();

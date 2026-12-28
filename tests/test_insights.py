@@ -36,6 +36,64 @@ class StorageTests(unittest.TestCase):
                 result["nodes"]["sparse"]["bytes"], f.stat().st_blocks * 512
             )
 
+    def test_a_name_that_is_no_text_does_not_stop_the_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "file").write_bytes(b"x" * 4096)
+            empty = storage_usage.scan(folder)["measured"]
+            odd = os.fsencode(folder) + b"/\xba\xb8\xb0\xed"
+            os.makedirs(odd + b"/data")
+            with open(odd + b"/data/set", "wb") as large:
+                large.write(b"x" * 1048576)
+            result = storage_usage.scan(folder)
+            self.assertEqual(list(result["nodes"]), ["file"])
+            # It cannot be listed, but what it takes is counted.
+            self.assertGreaterEqual(result["measured"] - empty, 1048576)
+            self.assertFalse(result["partial"])
+            json.dumps(result, ensure_ascii=False).encode()
+
+    def test_too_many_names_are_counted_although_they_are_not_listed(self):
+        real = storage_usage.scan
+        with tempfile.TemporaryDirectory() as folder:
+            data = pathlib.Path(folder) / "u" / "data"
+            data.mkdir(parents=True)
+            for i in range(20050):
+                (data / str(i)).touch()
+            (data / "0").write_bytes(b"x" * 4096)
+            (pathlib.Path(folder) / "v" / "project" / "src").mkdir(parents=True)
+            result = real(folder)
+            self.assertFalse(result["partial"])
+            self.assertGreaterEqual(result["nodes"]["u"]["bytes"], 4096)
+            # The files are many. The folders are what leads to them, those of the other accounts too, whatever comes first.
+            folders = sorted(path for path, node in result["nodes"].items() if node["directory"])
+            self.assertEqual(folders, ["u", "u/data", "v", "v/project", "v/project/src"])
+            self.assertIn(len(result["nodes"]) - len(folders), range(9995, 10001))
+
+    def test_what_is_not_listed_is_part_of_the_rest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            nodes = {"u": dict(bytes=10**9, directory=True), "u/seen": dict(bytes=4 * 10**8, directory=True), "u/small": dict(bytes=8192, directory=True), "u/small/f": dict(bytes=4096, directory=False)}
+            scanned = dict(scanned_at=storage_usage.time.time(), partial=False, measured=10**9, used=10**9, capacity=10**12, nodes=nodes)
+            spec = dict(storage=folder, users=[dict(name="u")])
+            with patch.object(hotops, "STATE", pathlib.Path(folder)), patch.object(hotops, "cfg", return_value=dict(labs=dict(lab=spec))), patch.object(storage_usage.os.path, "ismount", return_value=True):
+                storage_usage.cache_path(str(pathlib.Path(folder).resolve())).write_text(json.dumps(scanned))
+                rest = [storage_usage.get(dict(lab="lab", path=path))["remaining"] for path in ("u", "u/small")]
+        # A folder itself takes a little. That is no row of its own.
+        self.assertEqual(rest, [6 * 10**8 - 8192, 0])
+
+    def test_a_file_that_is_deleted_meanwhile_is_not_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("gone", "kept"):
+                (pathlib.Path(folder) / name).mkdir()
+            opened = os.open
+
+            def open_(path, *rest, **more):
+                if path == "gone":
+                    os.rmdir(os.path.join(folder, "gone"))
+                return opened(path, *rest, **more)
+
+            with patch.object(storage_usage.os, "open", side_effect=open_):
+                result = storage_usage.scan(folder)
+            self.assertEqual((result["partial"], list(result["nodes"])), (False, ["kept"]))
+
     def test_budget_marks_partial(self):
         with tempfile.TemporaryDirectory() as folder:
             (pathlib.Path(folder) / "file").touch()
@@ -130,6 +188,39 @@ class TelemetryTests(unittest.TestCase):
         )
         self.assertEqual(telemetry.changes(new, new), [])
 
+    def test_heavy_network_use_is_noted_once_with_its_accounts(self):
+        def minutes(*rates):
+            """Megabytes a second of each minute: those of a shared container and of its accounts."""
+            noted, old = [], {}
+            for minute, (rate, alice, bob) in enumerate(rates):
+                part = lambda n: None if n is None else dict(rx=0, tx=0, since=1, rates=dict(rx=n * 9e5, tx=n * 1e5))
+                new = dict(
+                    accounts=[dict(lab="box", container="box", user=u, running=True, started="one", network=None, rates=None, sockets=part(n)) for u, n in (("alice", alice), ("bob", bob))],
+                    shared_totals=dict(box=dict(container="box", rates=dict(rx=rate * 9e5, tx=rate * 1e5, errors=9))),
+                    disks=[],
+                )
+                new["network_heavy"] = telemetry.heavy_network(old, new)
+                noted += [(minute, *event) for event in telemetry.changes(old or new, new)]
+                old = json.loads(json.dumps(new))
+            return noted
+
+        heavy = "network_heavy:%d" % 90e6
+        # Two minutes are a copy, three are heavy use. The one who had little to do with it is not named.
+        self.assertEqual(minutes(*[(90, 80, 5)] * 2, (1, 1, 0)), [])
+        self.assertEqual(minutes(*[(90, 80, 5)] * 5), [(2, "alice", heavy, "box")])
+        self.assertEqual(minutes(*[(90, 40, 45)] * 5), [(2, "bob", heavy, "box"), (2, "alice", heavy, "box")])
+        # Whose it is cannot always be told.
+        self.assertEqual(minutes(*[(90, None, None)] * 5), [(2, "", heavy, "box")])
+        # A short pause belongs to the same use, a long one does not.
+        self.assertEqual(len(minutes(*[(90, 80, 5)] * 3, *[(1, 1, 0)] * 9, *[(90, 80, 5)] * 9)), 1)
+        self.assertEqual([m for m, *_ in minutes(*[(90, 80, 5)] * 3, *[(1, 1, 0)] * 10, *[(90, 80, 5)] * 9)], [2, 15])
+
+    def test_heavy_network_use_of_containers_of_their_own_is_added_up(self):
+        own = lambda user, rate: dict(lab="own", container=user, user=user, running=True, started="one", rates=dict(rx=rate, tx=0, drops=1))
+        data = dict(accounts=[own("alice", 30e6), own("bob", 25e6), dict(own("carol", 0), rates=None)], disks=[])
+        self.assertEqual(telemetry.lab_traffic(data), dict(own=(55e6, dict(alice=30e6, bob=25e6, carol=0))))
+        self.assertEqual(telemetry.heavy_network({}, data), dict(own=dict(minutes=1, quiet=0, noted=False)))
+
     def test_history_no_samples(self):
         with (
             tempfile.TemporaryDirectory() as folder,
@@ -151,10 +242,16 @@ class LatestUsageTests(unittest.TestCase):
             self.assertEqual([a["user"] for a in result["accounts"]],["alice"])
             self.assertEqual(result["accounts"][0]["cpu"],125)
             self.assertNotIn("processes",result["accounts"][0])
+            self.assertIsNone(result["accounts"][0]["rates"])
             self.assertIsNone(result["cpu_util"])
             with telemetry.database() as c:
                 c.execute("INSERT INTO samples VALUES(?,?)", (3, json.dumps({"ts":3, "cpu_count":32, "cpu_util":75, "accounts":[{"lab":"a", "user":"alice", "cpu":125}]})))
             self.assertEqual(telemetry.latest_lab("a")["cpu_util"],75)
+            # What an account sends and receives, by its own container or by its connections in a shared one.
+            for ts, how in ((4, {"rates": {"rx": 1, "tx": 2}}), (5, {"rates": None, "sockets": {"rx": 9, "tx": 9, "since": 1, "rates": {"rx": 1, "tx": 2}}})):
+                with telemetry.database() as c:
+                    c.execute("INSERT INTO samples VALUES(?,?)", (ts, json.dumps({"ts":ts, "accounts":[{"lab":"a", "user":"alice", **how}]})))
+                self.assertEqual(telemetry.latest_lab("a")["accounts"][0]["rates"], {"rx": 1, "tx": 2})
             with self.assertRaises(ValueError):telemetry.latest_lab("unknown")
 
     def test_missing_sample_remains_unknown(self):

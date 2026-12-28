@@ -1,56 +1,115 @@
-/* Before and after of the GPU or disk change being made on the page. Nothing is sent from here. */
-(() => {
-  const root = document.querySelector(".lab-configuration");
-  if (!root) return;
-  const t = (s) => (typeof tr === "function" ? tr(s) : s),
-    byNumber = (a, b) => Number(a) - Number(b),
-    before = JSON.parse(root.dataset.gpus).map(String).sort(byNumber),
-    size = Number(root.dataset.storage),
-    gpus = [...document.querySelectorAll('input[name="gpu_selection"]')],
-    storage = document.querySelector('input[name="size_gb"]'),
-    slider = document.querySelector('[data-pair="storage-value"]'),
-    steps = [...document.querySelectorAll("[data-storage-delta]")],
-    form = (gpus[0] || storage)?.form;
-  if (!form) return;
+/* Why a number cannot be applied. */
+function faultOf({ min, max, step, validity, nextElementSibling: unit }) {
+  const count = (n) => Number(n).toLocaleString("en-US");
+  if (validity.stepMismatch && !validity.rangeUnderflow && !validity.rangeOverflow) return tr("{step} 단위로 입력하세요.").replace("{step}", (step || 1) + " " + unit.textContent);
+  return tr("{low}부터 {high}까지 입력할 수 있습니다.").replace("{low}", count(min)).replace("{high}", count(max));
+}
 
-  function render() {
-    const changes = [];
-    let valid;
-    if (gpus.length) {
-      const after = gpus.filter((i) => i.checked).map((i) => i.value).sort(byNumber);
-      valid = after.length > 0;
-      root.querySelector("[data-proposed-gpus]").textContent = valid ? "GPU " + after.join(", ") : t("하나 이상 골라야 합니다");
-      const added = after.filter((x) => !before.includes(x)),
-        removed = before.filter((x) => !after.includes(x));
-      if (added.length) changes.push(t("더함") + ": GPU " + added.join(", "));
-      if (removed.length) changes.push(t("뺌") + ": GPU " + removed.join(", "));
-    } else {
-      const amount = Number(storage.value);
-      valid = storage.value !== "" && storage.validity.valid;
-      root.querySelector("[data-proposed-storage]").textContent = valid ? amount.toLocaleString("en-US") + " GB" : t("입력값 확인 필요");
-      if (valid && amount !== size) changes.push((amount > size ? "+" : "") + Math.round(amount - size).toLocaleString("en-US") + " GB");
-      steps.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.baseGb || size) + Number(b.dataset.storageDelta) === amount)));
-    }
-    root.querySelector("[data-change-items]").textContent = changes.join(" / ");
-    root.querySelector("[data-change-status]").textContent = t(
-      !valid ? "입력값 확인 필요" : !changes.length ? "바뀌는 것이 없습니다." : gpus.length ? "컨테이너를 새로 만들어 접속과 작업이 끊깁니다." : "다시 시작하지 않고 늘립니다.",
-    );
+/* The forms that change what a lab may use. Once something was changed, the bar at their foot says what holds now and what
+   will hold then, and its two buttons work. Nothing is sent from here: review.js asks first. */
+window.OrviaChange = (form, { read, restore }) => {
+  const bar = form.querySelector(".apply-bar");
+  if (!bar) return () => {};
+  const [text, undo, apply] = bar.children;
+
+  // "GPU 3, 4 → GPU 1, 3". Each side stays whole when the line is too short for both.
+  function change({ name = "", from, to }) {
+    const line = document.createElement("span"),
+      before = document.createElement("span"),
+      after = document.createElement("strong");
+    line.className = "part";
+    before.className = after.className = "nowrap";
+    before.textContent = (name && name + " ") + from + " →";
+    after.textContent = to;
+    line.append(before, " ", after);
+    return line;
   }
 
-  steps.forEach((button) =>
-    button.addEventListener("click", () => {
-      const wanted = Number(button.dataset.baseGb || size) + Number(button.dataset.storageDelta);
-      storage.value = String(Math.min(Number(storage.max || wanted), wanted));
-      if (slider) slider.value = storage.value;
-      storage.dispatchEvent(new Event("input", { bubbles: true }));
-    }),
-  );
+  // read() gives the changes and in `mark` what they cost. `wrong` says why they cannot be applied: a sentence, or the
+  // field with the wrong number.
+  function render(event) {
+    const { changes = [], wrong = null, mark = null } = read(),
+      resting = undo.disabled;
+    form.querySelectorAll("input[type=number]").forEach((field) => field.setAttribute("aria-invalid", String(field === wrong)));
+    if (wrong) text.textContent = wrong.validity ? faultOf(wrong) : wrong;
+    else if (changes.length) text.replaceChildren(...changes.map(change), ...(mark ? [mark] : []));
+    else text.replaceChildren();
+    text.classList.toggle("is-bad", Boolean(wrong));
+    undo.disabled = !wrong && !changes.length;
+    apply.disabled = Boolean(wrong) || !changes.length;
+    // From here on the bar covers the lower edge of the window. What was just changed must not lie behind it.
+    if (resting && !undo.disabled) event?.target.scrollIntoView({ block: "nearest" });
+  }
+
+  undo.addEventListener("click", () => {
+    restore();
+    render();
+    // The button that was pressed is off again: the keyboard goes on from the first control.
+    form.querySelector("input:not([type=hidden]):enabled, select:enabled, .toggle")?.focus({ preventScroll: true });
+  });
   form.addEventListener("input", render);
   form.addEventListener("change", render);
-  root.querySelector("[data-reset-comparison]").onclick = () => {
-    form.reset();
-    render();
-  };
   (window.orviaTrReady || Promise.resolve()).finally(render);
   render();
+  return render;
+};
+
+/* The GPUs of a lab: a row can be pressed anywhere. ?add=1 in the address ticks GPU 1 in addition. */
+(() => {
+  const form = document.querySelector("[data-gpu-form]");
+  if (!form) return;
+  const boxes = [...form.querySelectorAll('input[name="gpu_selection"]')],
+    names = (chosen) => (chosen.length ? "GPU " + chosen.map((box) => box.value).join(", ") : ""),
+    before = names(boxes.filter((box) => box.defaultChecked)),
+    wanted = new URLSearchParams(location.search).get("add"),
+    added = boxes.find((box) => box.value === wanted && !box.disabled);
+  if (added) added.checked = true;
+
+  form.querySelector("tbody").addEventListener("click", (event) => {
+    if (event.target.closest("label") || String(getSelection())) return;
+    event.target.closest("tr").querySelector("input:enabled")?.click();
+  });
+  window.OrviaChange(form, {
+    read() {
+      const after = names(boxes.filter((box) => box.checked));
+      if (!after) return { wrong: tr("GPU를 하나 이상 고르세요.") };
+      return { changes: after === before ? [] : [{ from: before, to: after }] };
+    },
+    restore: () => form.reset(),
+  });
+})();
+
+/* The size of a lab's disk: the amount to add and the size after it follow each other. */
+(() => {
+  const form = document.querySelector("[data-grow-form]");
+  if (!form) return;
+  const size = form.elements.size_gb,
+    more = form.querySelector("[data-grow-by]"),
+    next = form.querySelector(".primary"),
+    rule = document.getElementById("grow-rule"),
+    said = rule.textContent,
+    now = Number(form.dataset.growForm);
+  function check() {
+    const same = Number(size.value) === now && size.value !== "",
+      wrong = !same && !size.validity.valid;
+    size.setAttribute("aria-invalid", String(wrong));
+    rule.textContent = wrong ? faultOf(size) : said;
+    rule.classList.toggle("is-bad", wrong);
+    next.disabled = same || wrong;
+  }
+  more.addEventListener("change", () => {
+    if (more.value === "other") size.select();
+    else size.value = now + Number(more.value);
+    check();
+  });
+  size.addEventListener("input", () => {
+    more.value = String(Number(size.value) - now);
+    if (more.selectedIndex < 0) more.value = "other";
+    check();
+  });
+  form.closest("dialog").addEventListener("close", () => {
+    form.reset();
+    check();
+  });
+  check();
 })();

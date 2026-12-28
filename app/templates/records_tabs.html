@@ -1,10 +1,7 @@
-{# The three records share one place, one question each. #}
-{% set records = [
-  ('/records', '사용량', '누가 얼마나 썼는지 많이 쓴 순서로 보여 줍니다.'),
-  ('/records/work', '관리 작업', '누가 언제 무엇을 바꿨는지 최근 것부터 보여 줍니다.'),
-  ('/records/alerts', '서버 알림', '컨테이너와 디스크에 무슨 일이 있었는지 최근 것부터 보여 줍니다.')] %}
-<section class="page-head"><div><h1>기록</h1>{% for path, name, question in records if path == request.path %}<p>{{question}}</p>{% endfor %}</div></section>
-<nav class="tabs" aria-label="기록 종류">
-  {% for path, name, question in records %}<a href="{{path}}"{{ ' class="active" aria-current="page"'|safe if path == request.path else '' }}>{{name}}</a>
+{# The records share one place and answer one question each. In English the short names fit beside each other on a phone. #}
+{% import '_parts.html' as parts %}
+<section class="page-head"><h1>기록</h1><div class="page-actions"></div></section>
+<nav class="tabs record-tabs" aria-label="기록 종류">
+  {% for path, name, short, picture in [('/records', '사용량', '', 'usage'), ('/records/state', '장치 상태', '#devices', 'server'), ('/records/work', '작업 기록', '#activity', 'work'), ('/records/alerts', '서버 알림', '#alerts', 'bell')] %}<a href="{{path}}"{{ ' class="active" aria-current="page"'|safe if path == request.path else '' }}>{{parts.icon(picture)}}<span{% if short %} data-word="{{short}}"{% endif %}>{{name}}</span></a>
   {% endfor %}
 </nav>

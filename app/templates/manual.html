@@ -1,53 +1,93 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>이용 안내서</span>{% endblock %}
+{% import '_parts.html' as parts %}
+{% block title %}이용 안내서 | {% endblock %}
+
+{# Put together below, so nobody finds them by searching: the words A4 1쪽, A4 2쪽, A4 3쪽, A4 4쪽, A4 5쪽, A4 6쪽 (whole entries of the
+   locale files) and the classes is-close-1, is-close-2, is-close-3, is-id, is-display_name, is-port, is-command. #}
+
+{# A few lines of the guide. What is typed as it stands has the type of a terminal. #}
+{%- macro said(lines) -%}
+{%- for line in lines %}<span>{% for text, typed in line %}{% if typed %}<code>{{text}}</code>{% else %}{{text}}{% endif %}{% endfor %}</span>{% endfor -%}
+{%- endmacro -%}
+
 {% block content %}
-<section class="page-head"><div><h1>이용 안내서</h1><p>연구실과 계정을 고르면 접속 방법을 담은 PDF를 만들 수 있습니다.</p></div></section>
-
-<section class="panel" aria-labelledby="manual-lab-title">
-  <h2 id="manual-lab-title">1. 연구실</h2>
-  <nav class="switch is-wrap" aria-label="연구실 선택">
-    {% for item in data.labs %}<a href="/manual?lab={{item.id}}"{% if item.id==lab.id %} class="active" aria-current="true"{% endif %}>{{item.title}}</a>
-    {% endfor %}
-  </nav>
+<section class="page-head">
+  <h1>이용 안내서</h1>
+  {% if lab %}<div class="page-actions"><button type="submit" form="manual-form" class="primary" data-guide="save"{% if not chosen %} disabled{% endif %}>{{parts.icon('save')}}PDF 저장</button></div>{% endif %}
 </section>
-
-<section class="panel" aria-labelledby="manual-accounts-title">
-  <h2 id="manual-accounts-title">2. 계정</h2>
-  <p>고른 계정만 문서에 들어갑니다. 계정은 바뀌지 않습니다.</p>
-  <fieldset class="check-list"><legend class="sr-only">문서에 넣을 계정</legend>{% for u in lab.users %}<label class="choice"><input type="checkbox" name="selected_account" value="{{u.name}}" form="manual-form" {% if u.name in selected_accounts %}checked{% endif %}><span>{{u.name}}</span></label>{% endfor %}</fieldset>
-  <button type="submit" form="manual-form" formaction="/manual">고른 계정으로 미리보기</button>
-</section>
-
-<section class="panel" aria-labelledby="manual-preview-title">
-  <h2 id="manual-preview-title">3. 미리보기</h2>
-  <dl class="facts">
-    <div><dt>연구실</dt><dd>{{document.title}}</dd></div>
-    <div><dt>접속 주소</dt><dd><code>{{document.host}}</code></dd></div>
-    {% for r in document.resources %}<div><dt>{{r.label}}</dt><dd class="lines">{{r.value}}</dd></div>
-    {% endfor %}
-  </dl>
-  <h3>계정과 접속 명령</h3>
-  <table class="stack-phone">
-    <thead><tr><th>계정 ID</th><th>이름</th><th>SSH 포트</th><th>접속 명령</th></tr></thead>
-    <tbody>
-      {% for u in document.accounts %}<tr><td class="cell-title">{{u.id}}</td><td><span class="cell-label">이름</span><span>{{u.display_name}}</span></td><td><span class="cell-label">SSH 포트</span><span>{{u.port}}</span></td><td class="cell-wrap"><span class="cell-label">접속 명령</span><code>{{u.command}}</code></td></tr>
-      {% else %}<tr><td colspan="4">등록된 계정이 없습니다.</td></tr>{% endfor %}
-    </tbody>
-  </table>
-  <p class="note">N/A는 아직 등록하지 않은 항목입니다. PDF에도 그대로 나옵니다.</p>
-</section>
-
-<section class="panel" aria-labelledby="manual-pdf-title">
-  <h2 id="manual-pdf-title">4. PDF 저장</h2>
-  <form method="post" action="/manual/pdf" class="form-narrow" id="manual-form">
-    <input type="hidden" name="account_selection" value="explicit">
+{% if not lab %}
+<div class="empty">{{parts.icon('lab', 'is-large')}}<p>등록된 연구실이 없습니다.</p><a class="button" href="/labs/add">{{parts.icon('add')}}연구실 추가</a></div>
+{% else %}
+<div class="guide">
+  <form id="manual-form" class="guide-settings" method="post" action="/manual/pdf" autocomplete="off">
     <input type="hidden" name="csrf" value="{{session.csrf}}">
-    <input type="hidden" name="lab" value="{{lab.id}}">
-    <label for="document-language">문서 언어</label>
-    <select id="document-language" name="document_language"><option value="ko" {% if locale=='ko' %}selected{% endif %}>한국어</option><option value="en" {% if locale=='en' %}selected{% endif %}>English</option></select>
-    <label for="note">추가 안내 (선택)</label>
-    <textarea id="note" name="note" rows="3" maxlength="600">{{document.note}}</textarea>
-    <button type="submit" class="primary">PDF 다운로드</button>
+    <input type="hidden" name="account_selection" value="explicit">
+    <div>
+      <label for="manual-lab">연구실</label>
+      <select id="manual-lab" name="lab" translate="no">{% for item in data.labs %}<option value="{{item.id}}"{% if item.id == lab.id %} selected{% endif %}>{{item.title}}</option>{% endfor %}</select>
+    </div>
+    <fieldset>
+      <legend data-word="#accounts">계정</legend>
+      {% if lab.users %}
+      <div class="guide-accounts">
+        <div class="guide-all" data-guide="all" hidden><label class="choice"><input type="checkbox"><span>전체 선택</span></label><span class="note" translate="no" data-guide="count"></span></div>
+        {% if lab.users|length >= 8 %}<label class="search-field" data-guide="search" hidden><span class="sr-only">계정 찾기</span>{{parts.icon('search')}}<input type="search" placeholder="계정 ID, 이름"></label>{% endif %}
+        <div class="guide-lines">
+          {% for u in lab.users %}{% set name = (u.profile or {}).display_name %}<label class="choice" translate="no"><input type="checkbox" name="selected_account" value="{{u.name}}"{% if u.name in chosen %} checked{% endif %}><span>{{u.name}}</span>{% if name %}<span class="note" title="{{name}}">{{name}}</span>{% endif %}</label>
+          {% endfor %}
+          <p class="note" data-guide="nothing" hidden>찾는 계정이 없습니다.</p>
+        </div>
+      </div>
+      <p class="hint is-bad" role="alert" data-guide="none"{% if chosen %} hidden{% endif %}>계정을 1개 이상 선택하세요.</p>
+      {% else %}
+      <p class="hint">등록된 계정이 없습니다.</p>
+      {% endif %}
+    </fieldset>
+    <fieldset>
+      <legend>문서 언어</legend>
+      <div class="switch" translate="no">{% for code, name in languages.items() if code in ('ko', 'en') %}<label lang="{{code}}"><input type="radio" name="document_language" value="{{code}}"{% if code == document.language %} checked{% endif %}>{{name}}</label>{% endfor %}</div>
+    </fieldset>
+    <div>
+      <div class="guide-note"><label for="manual-note">추가 안내</label><span class="hint" translate="no" data-guide="length" hidden></span></div>
+      <textarea id="manual-note" name="note" rows="4" maxlength="600" placeholder="예: 서버 점검 일정, 공유 폴더 안내">{{document.note}}</textarea>
+    </div>
+    <p class="hint is-bad" role="alert" data-guide="failed" hidden>미리보기를 새로 만들지 못했습니다. 잠시 후 다시 시도하세요.</p>
+    <noscript><button type="submit" formaction="/manual">미리보기</button></noscript>
   </form>
-</section>
+  <section class="guide-view" aria-label="미리보기">
+    <p class="hint" role="status" data-guide="pages">A4 {{sheet.pages|length}}쪽</p>
+    <div class="guide-sheet{% if not chosen %} is-old{% endif %}" data-guide="sheet" data-theme="light" lang="{{document.language}}" translate="no">
+      {% for page in sheet.pages %}
+      <article class="paper{% if sheet.setting %} is-close-{{sheet.setting}}{% endif %}">
+        {% for part in page %}
+        {% if part.id == 'head' %}
+        <header class="paper-head"><p>{{document.kind}}</p><p>{{document.issued}}</p><h2>{{parts.lab_name(document.title)}}</h2></header>
+        {% elif part.id == 'way' %}
+        <ol class="paper-way">{% for s in document.way %}<li>{{parts.icon(s.icon, 'is-picture')}}<b>{{s.name}}</b>{{said(s.lines)}}</li>{% endfor %}</ol>
+        {% else %}
+        <section>
+          {% if part.titled %}<h3>{{document.headings[part.id]}}</h3>{% endif %}
+          {% if part.id == 'steps' %}
+          <ol class="paper-rows">{% for step in part.rows %}<li><b>{{loop.index}}</b><span>{{step.name}}</span><p>{{said(step.lines)}}</p></li>{% endfor %}</ol>
+          {% elif part.id == 'accounts' %}
+          <table class="paper-accounts">
+            <thead><tr>{% for column in document.columns %}<th class="is-{{column.id}}">{{column.label}}</th>{% endfor %}</tr></thead>
+            <tbody>{% for u in part.rows %}<tr>{% for column in document.columns %}<td{% if column.id == 'port' %} data-label="{{column.label}}"{% endif %}>{% if column.id == 'command' %}<code>{{u.command}}</code>{% else %}{{u[column.id]}}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+          </table>
+          {% elif part.id == 'resources' %}
+          <ul class="paper-rows">{% for r in part.rows %}<li>{% if r.icon %}{{parts.icon(r.icon)}}{% endif %}<span>{{r.label}}</span><p>{{said(r.lines)}}</p></li>{% endfor %}</ul>
+          {% else %}
+          <p class="paper-note">{% for line in part.rows[0].split('\n') %}<span>{{line}}</span>{% endfor %}</p>
+          {% endif %}
+        </section>
+        {% endif %}
+        {% endfor %}
+        <footer><span>{{document.product}}</span><span>{{document.title}}</span>{% if sheet.pages|length > 1 %}<b>{{loop.index}} / {{sheet.pages|length}}</b>{% endif %}</footer>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+<script src="/static/manual.js"></script>
+{% endif %}
 {% endblock %}

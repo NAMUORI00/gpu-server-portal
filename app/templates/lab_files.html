@@ -1,0 +1,33 @@
+{% import '_units.html' as units %}
+{% import '_parts.html' as parts %}
+{% set path = files.path if files else request.args.get('path', '') %}
+{% set steps = path.split('/')|select|list %}
+{# A long name goes on in the next line after one of its underscores. #}
+{%- macro label(entry) -%}{{parts.icon('folder' if entry.directory else 'file')}}<span translate="no">{{entry.name|replace('_', '_<wbr>'|safe)}}</span>{% if entry.directory %} <span class="sr-only">폴더</span>{% endif %}{%- endmacro -%}
+<section class="section">
+  <div class="section-head"><h2>파일</h2><p class="note section-lead">읽기 전용입니다. 텍스트 파일은 64 KB까지 보이며, 숨긴 파일은 나오지 않습니다.</p></div>
+  <nav class="crumbs folder-path" aria-label="폴더 경로">
+    {%- if steps %}<a href="{{url_for('lab_page', lab_id=lab.id, section='files')}}"><code translate="no">{{lab.storage_path}}</code></a>{% else %}<code translate="no" aria-current="page">{{lab.storage_path}}</code>{% endif %}
+    {%- for step in steps %}<span>{{parts.icon('next')}}{% if loop.last %}<span translate="no" aria-current="page">{{step}}</span>{% else %}<a href="{{url_for('lab_page', lab_id=lab.id, section='files', path=steps[:loop.index]|join('/'))}}" translate="no">{{step}}</a>{% endif %}</span>{% endfor -%}
+  </nav>
+  {% if file_error %}<div class="table-box"><p class="empty" role="alert">{{parts.icon('file', 'is-large')}}{{file_error}}</p></div>{% endif %}
+  {% if files and files.kind == 'directory' %}
+  <div class="table-box">
+    {% if files.entries %}
+    <table class="file-table" aria-label="파일">
+      <thead><tr><th>이름</th><th class="num">크기</th></tr></thead>
+      <tbody>{% for entry in files.entries %}
+        {% if entry.directory or entry.size <= 65536 -%}
+        <tr class="row-link"><td class="cell-title cell-wrap"><a class="with-icon" href="{{url_for('lab_page', lab_id=lab.id, section='files', path=entry.path)}}">{{label(entry)}}</a></td>
+        {%- else -%}
+        <tr><td class="cell-wrap"><span class="with-icon">{{label(entry)}}</span></td>
+        {%- endif %}<td class="num nowrap">{% if not entry.directory %}{{units.file_size(entry.size)}}{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">{{parts.icon('folder', 'is-large')}}표시할 파일이 없습니다.</p>{% endif %}
+  </div>
+  {% if files.truncated %}<p class="note">일부만 보여 줍니다. 전체 목록은 SFTP로 접속해 확인하세요.</p>{% endif %}
+  {% elif files %}
+  <div class="table-box"><div class="file-text" role="region" aria-label="파일 내용" tabindex="0">{% for line in files.text.split('\n') %}<div><span aria-hidden="true">{{loop.index}}</span><code translate="no">{{line or ' '}}</code></div>{% endfor %}</div></div>
+  {% endif %}
+</section>

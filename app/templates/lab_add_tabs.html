@@ -1,4 +1,8 @@
+{% import '_parts.html' as parts %}
+{# The switch between the two ways to a lab. A form that was refused is shown again under its old address, too. #}
 <nav class="tabs" aria-label="연구실 추가 방식">
-  <a href="/labs/add/new" class="{{ 'active' if request.path.endswith('/new') else '' }}"{{ ' aria-current="page"'|safe if request.path.endswith('/new') else '' }}>새 환경 만들기</a>
-  <a href="/labs/add/existing" class="{{ 'active' if request.path.endswith('/existing') else '' }}"{{ ' aria-current="page"'|safe if request.path.endswith('/existing') else '' }}>기존 환경 연결</a>
+  {% for href, old, name, picture in [('/labs/add/new', '/provision', '새 연구실 만들기', 'add'), ('/labs/add/existing', '/register', '기존 컨테이너 연결', 'link')] %}
+  {% set on = request.path in (href, old) %}
+  <a href="{{href}}" class="{{ 'active' if on else '' }}"{% if on %} aria-current="page"{% endif %}>{{parts.icon(picture)}}<span>{{name}}</span></a>
+  {% endfor %}
 </nav>

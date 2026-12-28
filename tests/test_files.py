@@ -44,6 +44,13 @@ class Files(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.read(p)
 
+    def test_a_name_that_is_no_text_is_passed_over(self):
+        """Archives from Windows leave names in CP949. No answer can carry them."""
+        (self.root / "file.txt").write_text("hello")
+        with open(os.fsencode(self.root) + b"/\xba\xb8\xb0\xed.txt", "w"):
+            pass
+        self.assertEqual([e["name"] for e in self.read()["entries"]], ["file.txt"])
+
     def test_symlinks_and_hardlinks(self):
         (self.root / "link").symlink_to("/etc/passwd")
         with self.assertRaises(ValueError):

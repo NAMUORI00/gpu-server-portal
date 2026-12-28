@@ -104,12 +104,9 @@ window.OrviaLive = (() => {
     let one = lines.get(key);
     if (!one) {
       const sheet = V.sheet([0, 100]),
-        dot = document.createElementNS("http://www.w3.org/2000/svg", "path"),
         about = label ? { role: "img", tabindex: 0, "aria-label": label, "data-key": key } : { "aria-hidden": true };
-      dot.setAttribute("class", "chart-end");
-      sheet.node.append(dot);
       for (const [attribute, value] of Object.entries(about)) sheet.node.setAttribute(attribute, value);
-      lines.set(key, (one = { name, sheet, dot }));
+      lines.set(key, (one = { name, sheet }));
     }
     if (color) one.sheet.node.style.setProperty("--line", color);
     const to = end(),
@@ -117,7 +114,7 @@ window.OrviaLive = (() => {
       now = known(value(name)) ? [{ ts: Math.max(last(fresh)?.ts || 0, last(past.ts) || 0), value: value(name) }] : [],
       tip = one.sheet.draw([...own.filter((p) => !now.length || p.ts < now[0].ts), ...now], { from: to - minutes * 60, to, top, gap: minutes > 60 ? 3 * GAP : GAP });
     // The dot is the newest value, the same as the figure beside the line. It goes when no new one comes.
-    one.dot.setAttribute("d", now.length && to - now[0].ts < 90 ? "M" + tip + "h0" : "");
+    one.sheet.dot.setAttribute("d", now.length && to - now[0].ts < 90 ? "M" + tip + "h0" : "");
     one.sheet.point(moment);
     return one.sheet.node;
   }
@@ -129,10 +126,10 @@ window.OrviaLive = (() => {
     if (ts === null) V.hide();
     else V.show((minutes === 10 ? U.clock : U.when)(ts * 1000) + (minutes > 60 ? ", " + say("5분 평균") : "") + "\n" + tell((name) => valueAt(name, ts)), host, place);
   }
+  const leave = () => drawing || moment === null || pointAt(null);
   // host takes the pointer and the keys: the drawing itself, or the button or row around it.
   function follow(host, key, tell) {
     const { name, sheet } = lines.get(key),
-      leave = () => drawing || moment === null || pointAt(null),
       atPointer = (event) => {
         const area = sheet.node.getBoundingClientRect(),
           all = points(name);
@@ -146,8 +143,8 @@ window.OrviaLive = (() => {
       };
     host.addEventListener("pointermove", atPointer);
     host.addEventListener("pointerleave", leave);
-    // A finger does not hover. On a button it does what the button says.
-    if (host.tagName !== "BUTTON") host.addEventListener("click", atPointer);
+    // A finger does not hover. Where pressing leads somewhere, it does only that.
+    if (!host.matches("a, button, .row-link")) host.addEventListener("click", atPointer);
     host.addEventListener("focusin", (event) => {
       if (!drawing && event.target === sheet.node && points(name).length) atPoint(last(points(name)));
     });
@@ -161,6 +158,8 @@ window.OrviaLive = (() => {
         event.preventDefault();
         atPoint(all[Math.max(0, Math.min(all.length - 1, next))]);
       } else if (event.key === "Escape" && moment !== null) {
+        // Only the words go, not the window the line stands in.
+        event.preventDefault();
         event.stopPropagation();
         pointAt(null);
       }
@@ -174,6 +173,7 @@ window.OrviaLive = (() => {
     load,
     line,
     follow,
+    leave, // takes the words away, such as before a window covers the line
     value,
     steady,
     peak,

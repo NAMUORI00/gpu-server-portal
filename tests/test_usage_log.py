@@ -130,11 +130,170 @@ class UsageSummaryTests(unittest.TestCase):
         self.assertEqual((bob["gpu_avg"], bob["gpu_busy"]), (0, 0))
         self.assertEqual((box["gpu_avg"], box["gpu_busy"]), (None, None))
 
+    def shared(self, ts, rx=0, used=(), cpu=100.0, gpu_mib=0):
+        """A lab on one container. used: {account: (since, bytes)} of the connections that were counted."""
+        members = []
+        for name in ("alice", "bob"):
+            m = account(ts, lab="s", user=name, gpu_mib=gpu_mib)
+            counted = dict(used).get(name)
+            m.update(scope="shared_container", container="s-alice", cpu=None, memory=None, io=None, network=None)
+            m["sockets"] = counted and dict(since=counted[0], rx=counted[1], tx=counted[1] // 2)
+            members.append(m)
+        disk = dict(lab="s", used=0, capacity=10**12)
+        return sample(ts, members, shared=dict(s=account(ts, lab="s", user="alice", cpu=cpu, rx=rx)), disks=[disk])
+
+    def test_accounts_of_a_shared_container_have_the_traffic_of_their_connections(self):
+        # The connections are counted from second 30 on. The broker was started again before second 150: what was
+        # counted until then says nothing about what is counted now, and what moved in between is not known.
+        samples = [
+            self.shared(0),
+            self.shared(60, 600, dict(alice=(30000, 100), bob=(30000, 0))),
+            self.shared(120, 9000, dict(alice=(30000, 6100), bob=(30000, 0))),
+            self.shared(180, 9600, dict(alice=(150000, 60), bob=(150000, 0))),
+            self.shared(240, 9900, dict(alice=(150000, 90), bob=(150000, 300))),
+        ]
+        summary = usage_log.summarize(samples)
+        alice, bob = (find(summary, "s", name) for name in ("alice", "bob"))
+        self.assertEqual([(r["rx"], r["tx"], r["network_s"], r["seconds"]) for r in (alice, bob)], [(6190, 3095, 180, 240), (300, 150, 180, 240)])
+        self.assertEqual((alice["network_peak"], alice["network_peak_ts"]), (150, 120))
+        report = usage_log.report(summary, 0, 240)
+        self.assertEqual((find(report, "s", "alice")["rx"], report["labs"][0]["rx"]), (6190, 9900))
+        # The line shows the rate while it was counted, not less because it was counted for a part of the time.
+        points = usage_log.trend([(0, 240, summary)], "s", "alice", 240)
+        self.assertAlmostEqual(points[0]["network"], 9285 / 180)
+        # That it was a part only is told, also when nothing at all was collected while the container went on.
+        self.assertTrue(find(report, "s", "alice")["network_partly"])
+        whole = [self.shared(ts, 10 * ts, dict(alice=(0, ts), bob=(0, 0))) for ts in range(0, 1201, 60)]
+        partly = lambda samples: [r["network_partly"] for r in usage_log.report(usage_log.summarize(samples), 0, 1200)["subjects"]]
+        self.assertEqual(partly(whole), [False] * 3)
+        self.assertEqual(partly(whole[:5] + [dict(self.shared(1200, 12000, dict(alice=(1190000, 9), bob=(1190000, 0))))]), [False, True, True])
+
+    def test_a_pause_of_the_broker_does_not_lower_the_line_of_an_account(self):
+        """A steady 15 bytes a second. The broker was off from second 300 to 640 and counts anew from 640 on."""
+        used = lambda ts: dict(alice=(640000, 10 * (ts - 640)) if ts > 640 else (0, 10 * ts), bob=(640000, 0))
+        samples = [self.shared(ts, 100 * ts, used(ts)) for ts in (*range(0, 301, 60), *range(600, 901, 60))]
+        samples[6]["accounts"][0]["sockets"] = None  # In second 600 nothing is counted yet.
+        summary = usage_log.summarize(samples)
+        points = usage_log.trend([(0, 900, summary)], "s", "alice", 900)
+        self.assertAlmostEqual(points[0]["network"], 15)
+        self.assertAlmostEqual(usage_log.trend([(0, 900, summary)], "s", None, 900)[0]["network"], 125)
+
+    def test_a_long_pause_does_not_make_a_peak_of_the_line(self):
+        """A steady 15 bytes a second and one minute of 1,500, half an hour after the broker came back."""
+        begun, moved = 7300, lambda ts: 10 * (ts - begun) + (59400 if ts > 9000 else 0)
+        used = lambda ts: dict(alice=(begun * 1000, moved(ts)) if ts > begun else (0, 10 * ts), bob=(begun * 1000, 0))
+        samples = [self.shared(ts, 100 * ts, used(ts)) for ts in (*range(0, 121, 60), *range(7320, 9361, 60))]
+        pieces = [(a["ts"], b["ts"], usage_log.summarize([a, b])) for a, b in zip(samples, samples[1:])]
+        alice = [p["network"] for p in usage_log.trend(pieces, "s", "alice", 5400)]
+        self.assertLess(max(alice), 90)
+        self.assertGreater(min(alice), 14)
+
+    def test_a_clock_that_was_wrong_when_counting_began(self):
+        """It was an hour ahead. Each later minute still counts what was moved in it, not all since the beginning."""
+        samples = [self.shared(ts, 100 * ts, dict(alice=(3600000, 10 * ts), bob=(3600000, 0))) for ts in range(60, 5401, 60)]
+        alice = find(usage_log.summarize(samples), "s", "alice")
+        self.assertEqual((alice["rx"], alice["network_s"]), (10 * 5340, 5340))
+
+    def test_an_account_never_moves_more_than_its_container(self):
+        """Its connections were read late, so that a minute seems to have less and the next one more. The sum is right."""
+        samples = [self.shared(ts, 125 * ts, dict(alice=(0, moved), bob=(0, 0))) for ts, moved in ((0, 0), (60, 4000), (120, 4000), (180, 12000))]
+        report = usage_log.report(usage_log.summarize(samples), 0, 180)
+        alice, box = (find(report, "s", name) for name in ("alice", ""))
+        self.assertEqual((alice["rx"], alice["tx"], alice["network_peak"], box["network_peak"]), (12000, 6000, 156.25, 156.25))
+
+    def test_the_highest_minute_is_not_that_of_a_few_seconds(self):
+        """After a restart the broker looks at once, here four seconds after the last time."""
+        disk = [dict(lab="lab", used=0, capacity=1)]
+        samples = [sample(ts, [account(ts, rx=rx)], disks=disk) for ts, rx in ((0, 0), (60, 4800), (64, 28800), (124, 28800))]
+        report = usage_log.report(usage_log.summarize(samples), 0, 124)
+        self.assertEqual((report["subjects"][0]["network_peak"], report["labs"][0]["network_peak"], report["labs"][0]["rx"]), (500, 500, 28800))
+        # Never counted is not the same as nothing.
+        empty = usage_log.report(usage_log.summarize([self.shared(0), self.shared(60)]), 0, 60)
+        self.assertEqual({find(empty, "s", "bob")[k] for k in ("rx", "tx", "network_peak")}, {None})
+
+    def test_a_lab_whose_containers_were_joined_or_split_is_counted_once(self):
+        disk = dict(lab="s", used=0, capacity=10**12)
+        own = lambda ts, rx: sample(ts, [account(ts, lab="s", user=name, identity="own-" + name, rx=n * rx) for n, name in ((1, "alice"), (2, "bob"))], disks=[disk])
+        box = lambda ts, rx: self.shared(ts, 10 * rx, dict(alice=(0, 4 * rx), bob=(0, 5 * rx)))
+        for samples in ([box(0, 0), box(60, 800), own(120, 0), own(180, 800)], [own(0, 0), own(60, 800), box(120, 0), box(180, 800)]):
+            pieces = [(a["ts"], b["ts"], usage_log.summarize([a, b])) for a, b in zip(samples, samples[1:])]
+            for summary in (usage_log.summarize(samples), usage_log.merge([p[2] for p in pieces], 0)):
+                report = usage_log.report(summary, 0, 180)
+                # The shared container carried 8000, those of the accounts 800 and 1600.
+                self.assertEqual((report["labs"][0]["rx"], report["labs"][0]["tx"]), (10400, 2600))
+                self.assertEqual([(r["user"], r["rx"]) for r in report["subjects"]], [("", 8000), ("alice", 4000), ("bob", 5600)])
+                self.assertEqual({r["scope"] for r in report["subjects"][1:]}, {"account" if samples[-1]["shared_totals"] == {} else "shared_member"})
+            for user, moved in ((None, 13000), ("alice", 3200 * 1.5 + 1000)):
+                # The minute in which the containers were exchanged is not known.
+                self.assertAlmostEqual(sum(p["network"] or 0 for p in usage_log.trend(pieces, "s", user, 60)) * 60, moved)
+
+    def test_what_was_not_counted_is_told_after_the_containers_were_split_too(self):
+        """The accounts of the shared container were counted for the last ten of its forty minutes."""
+        disk = dict(lab="s", used=0, capacity=10**12)
+        box = lambda ts: self.shared(ts, 100 * ts, dict(alice=(1800000, 10 * (ts - 1800)), bob=(1800000, 0)) if ts > 1800 else dict(alice=(0, 0), bob=(0, 0)))
+        own = lambda ts: sample(ts, [account(ts, lab="s", user="alice", identity="own", rx=10 * ts)], disks=[disk])
+        shared = [box(ts) for ts in range(0, 2401, 60)]
+        for one in shared[: 1800 // 60 + 1]:
+            for a in one["accounts"]:
+                a["sockets"] = None
+        split = shared + [own(ts) for ts in range(2460, 3601, 60)]
+        for samples in (shared, split):
+            alice = find(usage_log.report(usage_log.summarize(samples), 0, samples[-1]["ts"]), "s", "alice")
+            self.assertEqual((alice["network_missed"], alice["network_partly"]), (1800, True))
+        # Three quarters of an hour are told in a long period too, though they are a small part of it. A few minutes are not.
+        late = lambda missed: [self.shared(ts, ts, dict(alice=(missed * 1000, 0), bob=(missed * 1000, 0)) if ts >= missed else ()) for ts in range(0, 40000, 60)]
+        partly = lambda missed: find(usage_log.report(usage_log.summarize(late(missed)), 0, 40000), "s", "alice")["network_partly"]
+        self.assertEqual((partly(2700), partly(300)), (True, False))
+        self.assertEqual((alice["scope"], alice["network_s"]), ("account", 600 + 1140))
+
+    def test_an_account_that_was_off_says_nothing_about_the_others(self):
+        disk = dict(lab="lab", used=0, capacity=10**12)
+        at = lambda ts, on: sample(ts, [account(ts, user="a", memory=None, running=on), account(ts, user="b", memory=None, running=False)], disks=[disk])
+        lab = lambda on: usage_log.report(usage_log.summarize([at(0, on), at(60, on)]), 0, 60)["labs"][0]
+        # One ran and its memory is not known. Then that of the lab is not known either.
+        self.assertEqual((lab(True)["memory_avg"], lab(True)["cpu_avg"]), (None, 100))
+        self.assertEqual((lab(False)["memory_avg"], lab(False)["cpu_avg"]), (0, 0))
+
+    def test_the_peak_of_a_lab_is_what_its_containers_used_at_the_same_time(self):
+        def at(ts, *use):
+            disk = dict(lab="lab", used=0, capacity=10**12)
+            return sample(ts, [account(ts, user=name, cpu=cpu, rx=rx, gpu_mib=gpu) for name, cpu, rx, gpu in use], disks=[disk])
+
+        samples = [at(0, ("a", 0, 0, 0), ("b", 0, 0, 0)), at(60, ("a", 900, 48000, 10), ("b", 100, 0, 10)), at(120, ("a", 600, 48000, 30), ("b", 700, 48000, 0))]
+        lab = usage_log.report(usage_log.summarize(samples), 0, 120)["labs"][0]
+        self.assertEqual((lab["cpu_peak"], lab["cpu_peak_ts"]), (1300, 120))
+        self.assertEqual((lab["gpu_peak"], lab["gpu_peak_ts"]), (30, 120))
+        self.assertEqual((lab["network_peak"], lab["network_peak_ts"]), (1000, 60))
+        # A shared container is measured as a whole. Only the GPUs are added up from its accounts.
+        samples = [self.shared(0), self.shared(60, 4800, dict(alice=(1, 5)), cpu=250, gpu_mib=100), self.shared(120, 4800, dict(alice=(1, 9)), cpu=50, gpu_mib=50)]
+        lab = usage_log.report(usage_log.summarize(samples), 0, 120)["labs"][0]
+        self.assertEqual([lab[p + "_peak"] for p in ("cpu", "network", "gpu")], [250, 100, 200])
+
+    def test_peaks_of_a_lab_from_older_archives(self):
+        def older(samples):
+            stored = usage_log.summarize(samples)
+            stored["version"] = 2
+            stored["labs"] = [{k: v for k, v in lab.items() if "peak" not in k} for lab in stored["labs"]]
+            return stored
+
+        disk = [dict(lab="lab", used=0, capacity=1)]
+        now = usage_log.summarize([self.shared(120), self.shared(180, 60, cpu=80)])
+        lab = usage_log.merge([older([self.shared(0), self.shared(60, 600, cpu=250)]), now], 0)["labs"][0]
+        self.assertEqual((lab["cpu_peak"], lab["cpu_peak_ts"], lab["network_peak"], lab["gpu_peak"]), (250, 60, 12.5, 0))
+        # How much was used at one time cannot be told afterwards from accounts with containers of their own,
+        # nor from GPU work in a shared one.
+        lab = usage_log.merge([older([self.shared(0), self.shared(60, gpu_mib=9)]), now], 0)["labs"][0]
+        self.assertEqual((lab["gpu_peak"], lab["gpu_peak_ts"], lab["cpu_peak"]), (None, None, 100))
+        own = [sample(ts, [account(ts, cpu=70)], disks=disk) for ts in (0, 60, 120, 180)]
+        lab = usage_log.merge([older(own[:2]), usage_log.summarize(own[2:])], 0)["labs"][0]
+        self.assertEqual({lab[k] for k in usage_log.no_peaks()}, {None})
+
     def test_merged_buckets_equal_one_summary(self):
         samples = [
-            sample(ts, [account(ts, cpu=ts % 7 * 10, rx=ts * 10, read=ts * 3, gpu_mib=ts % 3 * 100)])
+            sample(ts, [account(ts, cpu=ts % 7 * 10, rx=ts * 10, read=ts * 3, gpu_mib=ts % 3 * 100)], disks=[dict(lab="lab", used=ts, capacity=10**12)])
             for ts in range(0, 1860, 60)
         ]
+        self.assertEqual(usage_log.merge([usage_log.summarize(samples[:9]), usage_log.summarize(samples[8:])], 0)["labs"], usage_log.summarize(samples)["labs"])
         whole = find(usage_log.summarize(samples), "lab", "u")
         groups = []
         for start in (0, 900, 1800):
@@ -172,6 +331,20 @@ class UsageSummaryTests(unittest.TestCase):
         first["subjects"][0].update(storage_first=3, storage_first_ts=day - 37 * day)
         merged = usage_log.merge([first, second], day)
         self.assertEqual(usage_log.report(merged, day, day + 180)["subjects"][0]["storage_change"], -10)
+
+    def test_a_folder_size_tells_that_some_folders_were_left_out(self):
+        def at(ts, size, partly):
+            return sample(ts, [account(ts)], disks=[dict(lab="lab", used=0, capacity=10**12, scanned_at=ts, accounts=dict(u=size), scan_partial=partly)])
+
+        told = lambda *samples: usage_log.report(usage_log.merge([usage_log.summarize(samples[i : i + 2]) for i in range(len(samples) - 1)], 0), 0, 180)["subjects"][0]
+        whole = told(at(0, 9, True), at(60, 8, False), at(120, 7, False))
+        self.assertEqual((whole["storage_last"], whole["storage_change"], whole["storage_partly"]), (7, -1, False))
+        # Either end of a change counts, and what the older totals do not say is not claimed.
+        self.assertEqual([told(at(0, 9, False), at(60, 8, a), at(120, 7, b))["storage_partly"] for a, b in ((True, False), (False, True))], [True, True])
+        old = usage_log.summarize([at(0, 9, True), at(60, 8, True)])
+        for e in old["subjects"]: del e["storage_last_partly"], e["storage_first_partly"]
+        self.assertFalse(usage_log.report(usage_log.merge([old], 0), 0, 60)["subjects"][0]["storage_partly"])
+        self.assertEqual([p["storage"] for p in usage_log.trend([(0, 60, old)], "lab", "u", 60)], [8])
 
     def test_memory_that_included_file_cache_counts_as_not_recorded(self):
         def old(ts, block_io):
@@ -272,6 +445,9 @@ class UsageSummaryTests(unittest.TestCase):
             self.assertAlmostEqual(p["cpu"], 100)
             self.assertAlmostEqual(p["memory"], 2**30)
             self.assertAlmostEqual(p["network"], 100)
+        # The time in which nothing was collected is not taken for quiet time either.
+        for point in usage_log.trend([piece(0, 900, samples[:3])], "lab", None, 900):
+            self.assertAlmostEqual(point["network"], 100)
         # Stopped is a measured zero.
         off = [sample(ts, [account(ts, running=False)]) for ts in (0, 60, 120)]
         point = usage_log.trend([piece(0, 900, off)], "lab", "u", 900)[0]
@@ -312,6 +488,20 @@ class UsageStorageTests(unittest.TestCase):
             history_store.maintain(c, 200 * 86400, telemetry.network_summary, usage_log)
             self.assertEqual(c.execute("SELECT count(*) FROM usage_rollups").fetchone()[0], 0)
 
+    def test_a_day_has_the_minute_that_ends_in_it(self):
+        """A chosen day begins in the middle of a minute. The table, the line and the days added up agree."""
+        with telemetry.database() as c, patch.object(history_store.time, "time", return_value=3 * 86400):
+            for ts in range(86400 - 3570, 86400 + 3600, 60):
+                self.insert(c, ts)
+            told = lambda since, until: find(history_store.query(c, since, until, telemetry.network_summary, usage_log)["usage"], "lab", "u")["rx"]
+            days = [told(0, 86400), told(86400, 2 * 86400)]
+            self.assertEqual(sum(days), told(0, 2 * 86400))
+            self.assertEqual([history_store.trend(c, at, at + 86400, "lab", "u", usage_log)["total"]["rx"] for at in (0, 86400)], days)
+            # While the broker was off nobody counted. What moved then does not all belong to the period in which it is back.
+            c.execute("DELETE FROM samples WHERE ts>=? AND ts<?", (86400 - 1200, 86400 + 1200))
+            minutes = [json.loads(r[0]) for r in c.execute("SELECT payload FROM samples WHERE ts>86400 ORDER BY ts")]
+            self.assertEqual(told(86400, 2 * 86400), find(usage_log.summarize(minutes), "lab", "u")["rx"])
+
     def test_long_window_uses_archives_without_double_counting(self):
         with telemetry.database() as c:
             for ts in range(0, 4 * 86400, 900):
@@ -339,6 +529,13 @@ class UsageStorageTests(unittest.TestCase):
             self.assertEqual((day["step"], len(day["points"])), (900, 96))
             self.assertEqual({round(p["cpu"]) for p in day["points"]}, {100})
             self.assertEqual({round(p["network"]) for p in day["points"][1:]}, {125})
+            # The totals of the same time, for the account and for its lab.
+            self.assertEqual((round(day["total"]["network_peak"]), day["total"]["cpu_peak"]), (125, 100))
+            self.assertAlmostEqual(day["total"]["rx"], 100 * 86400, delta=100 * 1000)
+            self.assertTrue(now - 86400 <= day["total"]["network_peak_ts"] < now)
+            self.assertFalse(day["total"]["network_partly"])
+            nobody = history_store.trend(c, now - 86400, now + 1, "lab", "nobody", usage_log)["total"]
+            self.assertEqual(set(nobody.values()), {None})
             hour = history_store.trend(c, now - 3600, now + 1, "lab", None, usage_log)
             self.assertEqual((hour["step"], len(hour["points"])), (60, 59))
             month = history_store.trend(c, now - 31 * 86400, now, "lab", None, usage_log)
@@ -394,12 +591,31 @@ class UsageStorageTests(unittest.TestCase):
             patch.object(hotops, "cfg", return_value=config),
             patch.object(hotops, "run", side_effect=run),
             patch.object(telemetry, "cgroup", return_value=exact),
-            patch.object(telemetry, "network", return_value=None),
-            patch.object(telemetry.gpu_usage, "collect", return_value=dict(accounts=[])),
+            patch.object(telemetry, "network", side_effect=[None, dict(rx=1000, tx=90), dict(rx=1420, tx=90)]),
+            patch.object(telemetry.gpu_usage, "collect", side_effect=lambda *_: dict(accounts=[])),
             patch.object(telemetry, "member_memory", return_value=dict(alice=7 * 2**30)) as member,
+            patch.object(telemetry.connections, "follow") as follow,
+            patch.object(telemetry.connections, "read", side_effect=[None, dict(alice=dict(rx=900, tx=60, since=1)), dict(alice=dict(rx=1500, tx=60, since=1), bob=dict(rx=0, tx=0, since=1))]) as read,
         ):
             result = telemetry.sample()
-        member.assert_called_once_with("box", box, users, 12 * 2**30)
+            first = telemetry.sample(dict(result, ts=result["ts"] - 120))
+            second = telemetry.sample(dict(first, ts=first["ts"] - 60))
+        # Whose the traffic of the shared container is: nobody's yet, then counted, then with a rate.
+        follow.assert_called_with({box: (42, {1001: "alice", 1002: "bob"})})
+        read.assert_called_with(box, 42)
+        self.assertEqual([a["sockets"] for a in result["accounts"]], [None, None])
+        self.assertEqual([a["sockets"] for a in first["accounts"]], [dict(rx=900, tx=60, since=1), None])
+        alice, bob = (a["sockets"] for a in second["accounts"])
+        # Her 600 bytes were read late: the container moved no more than 420 in the same minute.
+        self.assertAlmostEqual(alice["rates"]["rx"], 7, delta=0.5)
+        self.assertEqual((alice["rates"]["tx"], "rates" in bob), (0, False))
+        # The clock was put back after the counting had begun: what was counted before does not belong to this minute.
+        put_back = dict(rx=1500, tx=60, since=9_000_000)
+        telemetry.with_rates(put_back, dict(rx=900, tx=60, since=9_000_000), 1060, 60, None)
+        self.assertEqual(put_back["rates"], dict(rx=10, tx=0))
+        # It is part of what the container used, so it must not be added to it.
+        self.assertEqual({(a["network"], a["rates"]) for a in second["accounts"]}, {(None, None)})
+        member.assert_called_with("box", box, users, 12 * 2**30)
         shared = result["shared_totals"]["s"]
         self.assertEqual((shared["memory"], shared["memory_used"]), ("13GiB / 1.968TiB", 13 * 2**30))
         self.assertEqual([(a["memory"], a["memory_used"]) for a in result["accounts"]], [(None, 7 * 2**30), (None, None)])
@@ -498,8 +714,8 @@ class UsageCsvTests(unittest.TestCase):
     def test_csv_lists_accounts_and_lab_totals(self):
         summary = usage_log.summarize(
             [
-                sample(0, [account(0, user="=cmd", rx=0)]),
-                sample(60, [account(60, user="=cmd", rx=4000)]),
+                sample(ts, [account(ts, user="=cmd", rx=rx)], disks=[dict(lab="lab", used=0, capacity=1)])
+                for ts, rx in ((0, 0), (60, 4000))
             ]
         )
         usage = usage_log.report(summary, 0, 60)
@@ -524,6 +740,10 @@ class UsageCsvTests(unittest.TestCase):
         self.assertTrue(lines[1].startswith("Lab A,'=cmd,개별 컨테이너,"))
         self.assertIn(",4000,1000,", lines[1])
         self.assertTrue(lines[2].startswith("Lab A,연구실 합계,연구실 합계,"))
+        # The most the lab used at one time, and when.
+        lab = dict(zip(self.web.USAGE_COLUMNS, lines[2].split(",")))
+        self.assertEqual((lab["네트워크 최고(바이트/초)"], lab["CPU 최고(코어)"]), ("83", "1.0"))
+        self.assertRegex(lab["네트워크 최고 시각"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
 
     def test_csv_leaves_unmeasured_cells_empty(self):
         def at(ts):
@@ -543,6 +763,17 @@ class UsageCsvTests(unittest.TestCase):
         self.assertEqual([box[c] for c in personal], [""] * 2)
         self.assertEqual([lab[c] for c in personal], [member[c] for c in personal])
         self.assertEqual((member["GPU 점유 시간(시간)"], member["저장 공간 변화(바이트)"]), (0.02, ""))
+        # How long the network use of an account was counted, which may be less than it ran.
+        self.assertEqual([r["계정별 네트워크를 잰 시간(시간)"] for r in (box, member, lab)], ["", 0, ""])
+        # Also when it has a container of its own by now.
+        later = dict(usage, subjects=[dict(r, scope="account", network_s=1800) if r["user"] else r for r in usage["subjects"]])
+        self.assertEqual([dict(zip(self.web.USAGE_COLUMNS, row))["계정별 네트워크를 잰 시간(시간)"] for row in self.web.usage_rows(later, {}, lambda text: text)], ["", 0.5, ""])
+        self.assertEqual([r["저장 공간 조사 범위"] for r in (box, member, lab)], ["", "", ""])
+        words = importlib.import_module("i18n").TRANSLATIONS["ko"].get
+        usage["subjects"][1].update(storage_last=5, storage_partly=True)
+        usage["labs"][0].update(used_last=9)
+        told = [dict(zip(self.web.USAGE_COLUMNS, row))["저장 공간 조사 범위"] for row in self.web.usage_rows(usage, {}, lambda text: words(text, text))]
+        self.assertEqual(told, ["", "일부", "전체"])
         self.assertNotIn("", [r["메모리 기간 평균(바이트)"] for r in (box, member, lab)])
 
 

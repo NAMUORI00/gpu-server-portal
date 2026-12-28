@@ -53,7 +53,7 @@ class PermissionTests(unittest.TestCase):
             lang="en",
         )
         text = next(r["value"] for r in d["resources"] if r["id"] == "permissions")
-        self.assertIn("Container sudo permitted", text)
+        self.assertEqual(text, "Container admin, can install system packages with sudo")
         self.assertNotIn("OUTDATED", text)
 
     def test_activity_distinguishes_acceptance_and_result(self):

@@ -1,0 +1,36 @@
+{% import '_parts.html' as parts %}
+{% set found = namespace(list=[], busy=false, told=false) %}
+{% for j in catalog.jobs if j.lab == lab.id and (j.kind or 'backup') == 'backup' %}
+  {% set found.list = found.list + [j] %}
+  {% if j.state in ('queued', 'running') %}{% set found.busy = true %}{% endif %}
+  {% if j.state != 'complete' %}{% set found.told = true %}{% endif %}
+{% endfor %}
+<section class="section">
+  <div class="section-head"><h2>백업 목록</h2>
+    {% if lab.writable %}<form method="post" action="/hot-action" class="form-row" data-review data-submit-label="백업 시작" data-lab-title="{{lab.title}}">
+      <input type="hidden" name="csrf" value="{{session.csrf}}">
+      <input type="hidden" name="action" value="backup">
+      <input type="hidden" name="lab" value="{{lab.id}}">
+      <input type="hidden" name="confirm" value="{{lab.id}}">
+      <input type="hidden" name="consistency" value="live">
+      <input type="hidden" name="user" value="{{lab.users[0].name if lab.users else ''}}">
+      <button class="primary"{{ ' disabled' if found.busy else '' }}>{{parts.icon('backup')}}백업 시작</button>
+    </form>{% endif %}
+    <p class="note section-lead">컨테이너를 멈추지 않고 저장한 파일까지 함께 백업합니다.</p>
+  </div>
+  <div class="table-box">
+    {% if found.list %}
+    <table class="stack-phone backup-table" aria-label="백업 목록">
+      <thead><tr><th>시각</th><th>상태</th><th>저장한 곳</th>{% if found.told %}<th>내용</th>{% endif %}</tr></thead>
+      <tbody>{% for j in found.list %}
+        <tr{% if j.state in ('queued', 'running') %} data-job="{{j.id}}"{% endif %}>
+          <td class="cell-title nowrap">{% if j.time %}<time datetime="{{j.time}}">{{j.time|moment(false)}}</time>{% endif %}</td>
+          <td>{{parts.job_state(j.state)}}</td>
+          <td>{% if j.path %}<code translate="no">{{j.path|path_parts}}</code>{% endif %}</td>
+          {% if found.told %}<td data-job-message>{% if j.state != 'complete' %}{{j.message}}{% endif %}</td>{% endif %}
+        </tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">{{parts.icon('backup', 'is-large')}}백업이 없습니다.</p>{% endif %}
+  </div>
+</section>

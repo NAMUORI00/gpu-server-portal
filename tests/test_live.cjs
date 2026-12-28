@@ -10,6 +10,7 @@ class Element {
   setAttribute(name, value) { this[name] = value; }
   addEventListener(name, run) { this.on[name] = run; }
   closest() { return null; }
+  matches(list) { return list.split(', ').some(one => one === '.' + this.className || one === this.tagName.toLowerCase()); }
   getBoundingClientRect() { return { left: 0, right: 400, top: 0, bottom: 24, width: 400, height: 24 }; }
 }
 // NOW is the time of the first answer of the server. Records are one minute apart and end 30 seconds before it.
@@ -36,7 +37,7 @@ function open() {
     live.take({ ts: NOW + seconds, memory_used_gib: 100, cpu_ticks: { total: counted, idle }, gpus: [{ index: 0, util, used: 2048 }, { index: 1, util: null, used: 0 }] });
   };
   const drawn = (key, name, options) => {
-    const [area, line, guide, dot] = live.line(key, name, options).children.slice(2);
+    const [area, line, dot, guide] = live.line(key, name, options).children.slice(2);
     const pieces = line.d.split('M').filter(Boolean).map(piece => piece.split('L').map(p => p.split(' ').map(parseFloat)));
     return { pieces, dot: dot.d, guide };
   };
@@ -130,6 +131,14 @@ function open() {
   assert.match(page.tip.textContent, /GPU 1, 1$/);
   assert.ok(press('Escape'));
   assert.equal(page.tip.hidden, true);
+  // A window that opens over the lines takes the words away.
+  row.on.pointermove({ clientX: 200, clientY: 10 });
+  assert.equal(page.tip.hidden, false);
+  live.leave();
+  assert.deepEqual([page.tip.hidden, first.guide.visibility], [true, 'hidden']);
+  // Where pressing leads somewhere it does only that; on anything else a finger asks for the values.
+  const asks = (tag, className) => { const host = Object.assign(new Element(tag), { className }); live.follow(host, 'a', () => ''); return Boolean(host.on.click); };
+  assert.deepEqual([asks('button'), asks('a'), asks('tr', 'row-link'), asks('div'), asks('svg')], [false, false, false, true, true]);
 
   // Records that cannot be read: what was read before stays, and nothing is missing while the page's own answers go on.
   page.answer.down = true;
@@ -145,5 +154,5 @@ function open() {
   page.status(0, 50);
   await live.load();
   assert.deepEqual([live.state.failed, live.value('gpu-0'), page.drawn('a', 'gpu-0').pieces.length], [true, 50, 1]);
-  console.log('Live lines: first answer, records, newest value, silence, gaps, ten minutes, six hours, one pointer, keys, failed reading passed');
+  console.log('Live lines: first answer, records, newest value, silence, gaps, ten minutes, six hours, one pointer, keys, pressing, failed reading passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

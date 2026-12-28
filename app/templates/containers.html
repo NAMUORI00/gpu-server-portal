@@ -1,74 +1,36 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><span>컨테이너</span>{% endblock %}
+{% block title %}컨테이너 목록 | {% endblock %}
 {% block content %}
-{% macro gpus_of(row) %}{% if row.gpus %}GPU {{ row.gpus|join(', ') if row.gpus|length < 8 else '0-7' }}{% else %}<span>없음</span>{% endif %}{% endmacro %}
-{% macro image_of(row) %}{% if row.image and row.image.startswith('sha256:') %}<span>이미지 번호</span> {{row.image[7:19]}}{% else %}{{row.image or '-'}}{% endif %}{% endmacro %}
-<section class="page-head">
-  <div><h1>컨테이너</h1><p>이름을 누르면 자세한 내용을 볼 수 있습니다. 연구실 컨테이너는 다시 시작하거나 초기화할 수도 있습니다.</p></div>
-  <div class="page-actions"><a class="button" href="/labs/add">연구실 추가</a></div>
-</section>
+<section class="page-head"><h1 data-word="#containers">컨테이너</h1><div class="page-actions"></div></section>
 
 <form method="get" class="list-tools">
-  <div class="switch" role="group" aria-label="상태로 거르기">
-    {% for key, label in [('running', '실행 중'), ('stopped', '꺼져 있음'), ('all', '전체')] %}<a href="?state={{key}}{{ '&q=' ~ query|urlencode if query else '' }}"{% if key == state %} class="active" aria-current="true"{% endif %}><span>{{label}}</span> {{counts[key]}}</a>{% endfor %}
-  </div>
+  <nav class="switch" aria-label="상태로 거르기">
+    {% for key, label in [('running', '실행 중'), ('stopped', '꺼져 있음'), ('all', '전체')] %}<a href="?state={{key}}{{ '&q=' ~ query|urlencode if query else '' }}"{% if key == state %} class="active" aria-current="true"{% endif %}><span>{{label}}</span><small>{{counts[key]}}</small></a>{% endfor %}
+  </nav>
   <input type="hidden" name="state" value="{{state}}">
-  <div class="search-row"><label class="search-field"><span class="sr-only">컨테이너 검색</span><input type="search" name="q" value="{{query}}" placeholder="이름, 이미지, ID로 찾기"></label><button>찾기</button></div>
+  <div class="search-row"><label class="search-field"><span class="sr-only">컨테이너 검색</span>{{parts.icon('search')}}<input type="search" name="q" value="{{query}}" placeholder="이름, 연구실, 이미지, ID"></label><button>검색</button></div>
 </form>
 
-{% set lab_groups = groups|selectattr('kind','equalto','lab')|list %}
-{% if lab_groups %}
-<section class="panel" aria-labelledby="ctr-lab-title">
-  <h2 id="ctr-lab-title">연구실 컨테이너</h2>
-  <table class="stack-phone">
-    <thead><tr><th>이름</th><th>연구실</th><th>상태</th><th>GPU</th><th>계정</th><th>이미지</th></tr></thead>
+<div class="table-box">
+  <table class="stack-phone is-brief container-table" aria-label="컨테이너 목록">
+    <thead><tr><th>이름</th><th>연구실</th><th>상태</th><th>GPU 번호</th><th class="num" data-word="#accounts">계정</th><th>이미지</th><th class="cell-go"></th></tr></thead>
     <tbody>
-    {% for group in lab_groups %}
+    {% for group in groups %}
       {% for row in group.rows %}
-      <tr>
-        <td class="cell-title"><a href="{{row.href}}">{{row.name}}</a></td>
-        <td><span class="cell-label">연구실</span><span>{{group.lab.title}}{% if not group.lab.writable %} <span class="note">보기만 가능</span>{% endif %}</span></td>
-        <td><span class="cell-label">상태</span>{{parts.container_state(row.state)}}</td>
-        <td><span class="cell-label">GPU</span><span>{{gpus_of(row)}}</span></td>
-        <td><span class="cell-label">계정</span><span>{{row.accounts|length}}</span></td>
-        <td class="cell-wrap"><span class="cell-label">이미지</span><span>{{image_of(row)}}</span></td>
+      <tr class="row-link">
+        <td class="cell-title"><a href="{{row.href}}" translate="no">{{row.name}}</a></td>
+        <td class="container-lab">{% if group.lab %}{{parts.lab_name(group.lab.title)}}{% else %}<span class="note off-phone">없음</span>{% endif %}</td>
+        <td>{{parts.container_state(row.state, group.lab)}}</td>
+        <td>{% if row.gpus %}<span class="on-phone">GPU </span>{{ row.gpus|join(', ') if row.gpus|length < 8 else row.gpus|first ~ '~' ~ row.gpus|last }}{% endif %}</td>
+        <td class="num">{% if row.accounts %}{{parts.accounts(row.accounts|length)}}{% endif %}</td>
+        <td class="cell-cut{% if row.image.startswith('sha256:') %} is-id{% endif %}" title="{{row.image}}">{{parts.image_name(row.image)}}</td>
+        <td class="cell-go">{{parts.icon('next')}}</td>
       </tr>
-      {% else %}
-      <tr><td class="cell-title"><a href="/containers/{{group.lab.id}}">{{group.lab.title}}</a></td><td colspan="5">컨테이너가 없습니다.</td></tr>
       {% endfor %}
     {% endfor %}
+    {% if not groups|map(attribute='rows')|sum(start=[]) %}<tr><td colspan="7"><p class="empty">{{parts.icon('container', 'is-large')}}조건에 맞는 컨테이너가 없습니다.</p></td></tr>{% endif %}
     </tbody>
   </table>
-</section>
-{% endif %}
-
-{% for group in groups if group.kind != 'lab' %}
-<section class="panel" aria-labelledby="ctr-outside-title">
-  <div class="panel-head"><h2 id="ctr-outside-title">연구실에 속하지 않은 컨테이너</h2><span class="note">보기만 가능</span></div>
-  <table class="stack-phone">
-    <thead><tr><th>이름</th><th>상태</th><th>GPU</th><th>이미지</th></tr></thead>
-    <tbody>
-    {% for row in group.rows %}
-      <tr>
-        <td class="cell-title"><a href="{{row.href}}">{{row.name}}</a></td>
-        <td><span class="cell-label">상태</span>{{parts.container_state(row.state, false)}}</td>
-        <td><span class="cell-label">GPU</span><span>{{gpus_of(row)}}</span></td>
-        <td class="cell-wrap"><span class="cell-label">이미지</span><span>{{image_of(row)}}</span></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endfor %}
-{% if not groups %}<section class="panel"><p>조건에 맞는 컨테이너가 없습니다.</p></section>{% endif %}
-
-{% if catalog.available %}
-<section class="panel" aria-labelledby="ctr-available-title">
-  <div class="panel-head"><h2 id="ctr-available-title">연구실에 연결할 수 있는 환경</h2><a href="/labs/add/existing">기존 환경 연결</a></div>
-  <table class="stack-phone"><thead><tr><th>이름</th><th>이미지</th></tr></thead><tbody>
-    {% for item in catalog.available %}<tr><td class="cell-title">{{item.name}}</td><td class="cell-wrap"><span class="cell-label">이미지</span><span>{{image_of(item)}}</span></td></tr>{% endfor %}
-  </tbody></table>
-</section>
-{% endif %}
+</div>
 {% endblock %}

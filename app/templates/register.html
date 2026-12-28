@@ -1,32 +1,81 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}<span>Orvia</span><span class="crumb-sep" aria-hidden="true">/</span><a href="/labs">연구실</a><span class="crumb-sep" aria-hidden="true">/</span><a href="/labs/add">연구실 추가</a><span class="crumb-sep" aria-hidden="true">/</span><span>기존 환경 연결</span>{% endblock %}
+{% import '_parts.html' as parts %}
+{% block title %}기존 컨테이너 연결 | {% endblock %}
 {% block content %}
-<section class="page-head"><div><h1>연구실 추가</h1><p>이미 있는 컨테이너를 연구실로 등록합니다. 컨테이너를 새로 만들거나 다시 시작하지 않습니다.</p></div></section>
+<section class="page-head">{{parts.up('/labs', '연구실', word='#labs')}}<h1>연구실 추가</h1></section>
 {% include 'lab_add_tabs.html' %}
-{% if catalog.available %}
-<section class="panel rows">
-{% for item in catalog.available %}
-<details class="fold"{% if loop.length == 1 %} open{% endif %}>
-  <summary><strong>{{item.name}}</strong> <code>{{item.image}}</code></summary>
-  <form method="post" class="form-narrow">
+{# A lab needs a folder of the server for its files. A container without one is only named, so that nobody looks for it. #}
+{% set ready = catalog.available|selectattr('mounts')|list %}
+{% set rest = catalog.available|rejectattr('mounts')|list %}
+{% if ready %}
+<p class="note"><span>GPU 하나를 UUID로 배정하고 SSH 포트를 연 컨테이너만 연결할 수 있습니다.</span> <span>연결해도 컨테이너는 바뀌지 않습니다.</span></p>
+<div class="table-box">
+  <table class="stack-phone lab-connect" aria-label="연결할 수 있는 컨테이너">
+    <thead><tr><th>컨테이너</th><th>이미지</th><th></th></tr></thead>
+    <tbody>
+    {% for item in ready %}
+      <tr>
+        <td class="cell-title" translate="no">{{item.name}}</td>
+        <td>{{parts.image_name(item.image)}}</td>
+        <td class="cell-actions"><button type="button" class="btn-sm" data-open="connect-{{loop.index}}">연결</button></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% for item in ready %}
+{# What was typed comes back when the server refused it, and provision.js opens the window again. #}
+{% set again = request.method == 'POST' and request.form.get('container') == item.name %}
+{% set typed = request.form if again else {} %}
+<dialog id="connect-{{loop.index}}" aria-labelledby="connect-name-{{loop.index}}"{{ ' data-again' if again else '' }}>
+  <h2 id="connect-name-{{loop.index}}">컨테이너 연결</h2>
+  {% if again %}{% for category,message in told() %}<p class="notice is-bad" role="alert">{{parts.icon('warn')}}<span>{{message}}</span></p>{% endfor %}{% endif %}
+  <dl class="facts"><div><dt>컨테이너</dt><dd translate="no">{{item.name}}</dd></div></dl>
+  <form method="post" data-checked>
     <input type="hidden" name="csrf" value="{{session.csrf}}">
     <input type="hidden" name="container" value="{{item.name}}">
-    <label for="reg-id-{{loop.index}}">연구실 ID</label>
-    <input id="reg-id-{{loop.index}}" name="id" pattern="[a-z][a-z0-9\-]{2,23}" required aria-describedby="reg-id-note-{{loop.index}}">
-    <p class="note" id="reg-id-note-{{loop.index}}">영어 소문자로 시작하고 소문자, 숫자, -만 씁니다. 3~24자입니다.</p>
-    <label for="reg-title-{{loop.index}}">연구실 이름</label>
-    <input id="reg-title-{{loop.index}}" name="title" maxlength="100" required>
-    <label for="reg-user-{{loop.index}}">기존 계정 ID</label>
-    <input id="reg-user-{{loop.index}}" name="username" required>
-    <label for="reg-port-{{loop.index}}">SSH 포트</label>
-    <input id="reg-port-{{loop.index}}" type="number" name="port" min="1" max="65535" required>
-    <label for="reg-storage-{{loop.index}}">파일을 보관할 경로</label>
-    <select id="reg-storage-{{loop.index}}" name="storage">{% for m in item.mounts %}<option>{{m}}</option>{% endfor %}</select>
-    {% if not item.mounts %}<p class="note">연결된 저장 경로가 없는 컨테이너는 등록할 수 없습니다.</p>{% endif %}
-    <button class="{{ 'primary' if loop.length == 1 else '' }}" {% if not item.mounts %}disabled{% endif %}>연구실 등록</button>
+    <div class="form-field">
+      <label for="connect-title-{{loop.index}}">연구실 이름</label>
+      <input id="connect-title-{{loop.index}}" name="title" value="{{typed.title or ''}}" maxlength="100" required autocomplete="off">
+      <p class="hint is-missing">연구실 이름을 입력하세요.</p>
+    </div>
+    <div class="form-field">
+      <label for="connect-id-{{loop.index}}">연구실 ID</label>
+      <input id="connect-id-{{loop.index}}" name="id" value="{{typed.id or ''}}" pattern="[a-z][a-z0-9\-]{2,23}" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="connect-id-hint-{{loop.index}}">
+      <p class="hint" id="connect-id-hint-{{loop.index}}">영어 소문자로 시작하고 소문자, 숫자, -만 씁니다. 3~24자입니다.</p>
+    </div>
+    <div class="form-grid">
+      <div class="form-field">
+        <label for="connect-user-{{loop.index}}">기존 계정 ID</label>
+        <input id="connect-user-{{loop.index}}" name="username" value="{{typed.username or ''}}" pattern="[A-Za-z][A-Za-z0-9_\-]{1,31}" required autocomplete="off" autocapitalize="none" spellcheck="false">
+        <p class="hint is-missing">기존 계정 ID를 입력하세요.</p>
+      </div>
+      <div class="form-field">
+        <label for="connect-port-{{loop.index}}">SSH 포트</label>
+        <input id="connect-port-{{loop.index}}" type="number" name="port" value="{{typed.port or ''}}" min="1" max="65535" required>
+        <p class="hint is-missing">SSH 포트를 입력하세요.</p>
+      </div>
+    </div>
+    <div class="form-field">
+      <label for="connect-storage-{{loop.index}}">저장 경로</label>
+      <select id="connect-storage-{{loop.index}}" name="storage">{% for m in item.mounts %}<option translate="no"{{ ' selected' if m == typed.storage else '' }}>{{m}}</option>{% endfor %}</select>
+    </div>
+    <div class="form-actions"><button type="button" data-close>취소</button><button class="primary">연결</button></div>
   </form>
-</details>
+</dialog>
 {% endfor %}
-</section>
-{% else %}<section class="panel"><p>연결 가능한 기존 환경이 없습니다.</p></section>{% endif %}
+<script defer src="/static/provision.js"></script>
+{% else %}<p class="empty">{{parts.icon('container', 'is-large')}}연결할 수 있는 컨테이너가 없습니다.</p>{% endif %}
+{% if rest %}
+<details class="fold">
+  <summary><span>연결할 수 없는 컨테이너</span> {{rest|length}}</summary>
+  <p class="note">저장 경로가 없는 컨테이너는 연결할 수 없습니다.</p>
+  <div class="table-box">
+    <table class="stack-phone lab-connect" aria-label="연결할 수 없는 컨테이너">
+      <thead><tr><th>컨테이너</th><th>이미지</th></tr></thead>
+      <tbody>{% for item in rest %}<tr><td class="cell-title" translate="no">{{item.name}}</td><td>{{parts.image_name(item.image)}}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</details>
+{% endif %}
 {% endblock %}

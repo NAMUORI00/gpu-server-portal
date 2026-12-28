@@ -43,14 +43,14 @@ window.OrviaUnits = (() => {
       n /= 1000;
       if (n < 999.95) break;
     }
-    return amount(n) + " " + unit;
+    return (unit === "TB" ? n.toFixed(1) : amount(n)) + " " + unit;
   };
   const rate = (bytes) => (missing(bytes) ? say(NONE) : transfer(bytes) + "/s");
 
   const cores = (n) => {
     if (missing(n)) return say(NONE);
     n = Number(n);
-    return tiny(n) ? say("0.1 코어 미만") : amount(n) + " " + say("코어");
+    return tiny(n) ? say("0.1 코어 미만") : amount(n) + " " + say(amount(n) === "1" ? "#core" : "코어");
   };
   const coresPair = (used, total) =>
     missing(total) ? cores(used) : missing(used) ? say(NONE) + " / " + cores(total) : (tiny(Number(used)) ? cores(used) : amount(Number(used))) + " / " + cores(total);
@@ -64,11 +64,15 @@ window.OrviaUnits = (() => {
   // Times read "17:30" on every screen, the way the server writes them, never "오후 5:30".
   const lang = () => (document.documentElement.lang === "en" ? "en-US" : "ko-KR");
   const two = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-  const clock = (ms) => new Date(ms).toLocaleTimeString(lang(), { ...two, second: "2-digit" });
   const when = (ms) => {
     const at = new Date(ms),
       year = at.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
     return at.toLocaleString(lang(), { ...year, month: "short", day: "numeric", ...two });
+  };
+  // The time of a value to the second. One of another day carries its date.
+  const clock = (ms) => {
+    const at = new Date(ms);
+    return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString(lang(), { ...two, second: "2-digit" }) : when(ms);
   };
 
   // Docker writes "64MiB / 8GiB" or "1.2MB / 3.4GB": KiB, MiB, GiB count in 1,024s, the others in 1,000s.
@@ -118,13 +122,41 @@ window.OrviaParts = (() => {
     if (label) node.setAttribute("aria-label", say(label));
     return node;
   };
-  // kind: is-ok, is-warn, is-bad, is-idle or is-free
+  // A picture of templates/_icons.html. It stands beside words; alone in a button, the button carries the name.
+  const icon = (name, more = "") => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"),
+      use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    svg.setAttribute("class", ("icon " + more).trim());
+    svg.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", "#i-" + name);
+    svg.append(use);
+    return svg;
+  };
+  // The name of a lab. What stands in brackets moves to the next line as one.
+  // Without a name an image is known by the start of its number.
+  const imageName = (image) => (image.startsWith("sha256:") ? image.slice(7, 19) : image.split("/").pop());
+  const labName = (title) => {
+    const node = document.createElement("span"),
+      at = title.endsWith(")") ? title.indexOf(" (") : -1;
+    node.translate = false;
+    if (at < 1) node.textContent = title;
+    else {
+      const part = document.createElement("span");
+      part.className = "part";
+      part.textContent = title.slice(at + 1);
+      node.append(title.slice(0, at) + " ", part);
+    }
+    return node;
+  };
+  // kind: is-ok, is-busy, is-done, is-warn, is-bad, or nothing for something at rest
   const state = (kind, text) => {
     const node = document.createElement("span");
     node.className = "state " + kind;
     node.textContent = say(text);
     return node;
   };
+  const JOBS = { running: ["is-busy", "진행 중"], complete: ["is-done", "완료"], queued: ["", "대기 중"], failed: ["is-bad", "실패"], interrupted: ["is-bad", "중단됨"] };
+  const jobState = (name) => state(...(JOBS[name] || ["", name]));
   const room = (pct) => {
     const node = document.createElement("span");
     if (!Number.isFinite(pct)) return node;
@@ -147,5 +179,5 @@ window.OrviaParts = (() => {
       return Boolean(target);
     };
   };
-  return { bar, setBar, state, room, place };
+  return { bar, setBar, icon, imageName, labName, state, jobState, room, place };
 })();

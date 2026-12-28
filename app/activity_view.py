@@ -17,7 +17,7 @@ KINDS = {
     "storage": "디스크와 백업",
     "container": "컨테이너",
     "setup": "연구실과 서버 설정",
-    "signin": "로그인 기록",
+    "signin": "로그인",
 }
 ACTIONS = {
     "account_create": ("account", "계정 추가"),
@@ -29,30 +29,30 @@ ACTIONS = {
     "gpu_reconfigure": ("limits", "GPU 배정 변경"),
     "resources": ("limits", "CPU와 메모리 한도 변경"),
     "gpu_test": ("limits", "GPU 점검"),
-    "grow": ("storage", "디스크 늘리기"),
-    "storage_grow": ("storage", "디스크 늘리기"),
+    "grow": ("storage", "디스크 확장"),
+    "storage_grow": ("storage", "디스크 확장"),
     "backup": ("storage", "연구실 파일 백업"),
     "account_backup": ("storage", "개인 폴더 백업"),
-    "lab_restart": ("container", "다시 시작"),
-    "maintenance_restart": ("container", "다시 시작"),
-    "maintenance_recreate": ("container", "초기화"),
-    "recreate": ("container", "초기화"),
+    "lab_restart": ("container", "컨테이너 다시 시작"),
+    "maintenance_restart": ("container", "컨테이너 다시 시작"),
+    "maintenance_recreate": ("container", "컨테이너 다시 만들기"),
+    "recreate": ("container", "컨테이너 다시 만들기"),
     "create": ("container", "컨테이너 만들기"),
     "start": ("container", "컨테이너 켜기"),
     "stop": ("container", "컨테이너 끄기"),
     "container_rename": ("container", "컨테이너 이름 변경"),
     "environment_apply": ("container", "개발환경 변경"),
-    "lab_share": ("container", "컨테이너 하나로 합치기"),
-    "lab_separate": ("container", "계정마다 컨테이너 나누기"),
+    "lab_share": ("container", "컨테이너 합치기"),
+    "lab_separate": ("container", "컨테이너 나누기"),
     "provision_prepare": ("setup", "연구실 추가 준비"),
     "provision_submit": ("setup", "연구실 추가"),
-    "register": ("setup", "기존 환경 연결"),
+    "register": ("setup", "기존 컨테이너 연결"),
     "metadata": ("setup", "연구실 이름 변경"),
-    "profile_save": ("setup", "개발환경 설정 저장"),
+    "profile_save": ("setup", "개발환경 저장"),
     "telemetry_retention": ("setup", "기록 보관 기간 변경"),
     "linux_login": ("signin", "로그인"),
     "linux_logout": ("signin", "로그아웃"),
-    "identity_check": ("signin", "실행 권한 확인"),
+    "identity_check": ("signin", "권한 확인"),
 }
 # Opening a page changes nothing, so these are not work.
 VIEWS = {"files", "provision_plans"}
@@ -69,6 +69,19 @@ JOBS = {
     "provision_submit": "provision",
     "backup": None,
 }
+# What a job is called, by its kind. A backup is written down without one.
+JOB_NAMES = {
+    "gpu": "GPU 배정 변경",
+    "environment": "개발환경 변경",
+    "provision": "연구실 추가",
+    "backup": "연구실 파일 백업",
+    "layout": "컨테이너 구성 변경",
+    "split": "컨테이너 나누기",
+    "merge": "컨테이너 합치기",
+}
+# Which of these it was, only the first words of the message tell.
+LAYOUTS = {"공용": "merge", "전환": "merge", "자동": "merge", "사용자별": "split", "분리": "split"}
+ACCOUNT_JOBS = {"계정 생성": "계정 추가", "계정 백업 완료": "개인 폴더 백업", "계정과 개인 폴더 삭제": "계정 삭제"}
 OUTCOMES = {
     "done": "완료",
     "running": "진행 중",
@@ -86,14 +99,17 @@ RESULTS = {
     "denied": {"denied"},
 }
 
-# What the minute-by-minute record notes about containers and disks, and how it is marked.
+# What the minute-by-minute record notes about containers, disks and the network, how it is marked and where it leads.
 ALERTS = {
-    "started": ("컨테이너가 켜짐", ""),
-    "stopped": ("컨테이너가 꺼짐", "is-warn"),
-    "restarted": ("컨테이너가 다시 시작됨", ""),
-    "mount_missing": ("디스크 연결이 끊김", "is-bad"),
-    "storage_high": ("디스크가 90% 넘게 참", "is-warn"),
+    "started": ("컨테이너 켜짐", "", "container"),
+    "stopped": ("컨테이너 꺼짐", "is-warn", "container"),
+    "restarted": ("컨테이너 다시 시작됨", "", "container"),
+    "mount_missing": ("디스크 연결 끊김", "is-bad", "disk"),
+    "storage_high": ("디스크 90% 초과", "is-warn", "disk"),
+    # The collector sets this limit (telemetry.HEAVY) and writes the measured rate behind the name.
+    "network_heavy": ("네트워크 50 MB/s 초과", "is-warn", "network"),
 }
+LEVELS = {"is-bad": "위험", "is-warn": "주의", "": "정보"}
 
 # The log names an account for nearly everything, but only this work is about that account.
 ACCOUNT_WORK = {"account_password", "password", "account_metadata", "account_delete", "account_backup"}
@@ -109,6 +125,21 @@ def outcome(entry, job=None):
     if job:
         return {"complete": "done", "failed": "failed", "interrupted": "interrupted"}.get(job.get("state"), "running")
     return "accepted" if entry.get("action") in JOBS else "done"
+
+
+def job_words(job):
+    """What a job is called, and what else there is to say about it: how far it is, why it failed, what is left to do."""
+    kind, state, message = job.get("kind") or "backup", job.get("state"), job.get("message") or ""
+    if kind == "layout":
+        kind = LAYOUTS.get(message.split(" ")[0], kind)
+    if kind == "account":
+        name = next((name for start, name in ACCOUNT_JOBS.items() if message.startswith(start)), "")
+    else:
+        name = JOB_NAMES.get(kind, "")
+    # What was interrupted has the words of a backup, whatever it was.
+    if state == "interrupted" and kind != "backup" or state == "complete" and "확인 필요" not in message:
+        message = "" if name else message
+    return dict(name=name or message, said=message if name else "")
 
 
 def events(data):
@@ -134,26 +165,32 @@ def events(data):
 
 
 def alerts(found, labs):
-    """Container and disk events as rows for the screen.
+    """Container, disk and network events as rows for the screen.
 
     Accounts are named where each has its own container. A shared one stops for all of them, so
-    one name alone is from the time before the lab shared a container.
+    one name alone is from the time before the lab shared a container. Heavy use of the network
+    names the accounts that had a good part in it.
     """
     known = {l["id"]: l for l in labs}
     rows = []
     for e in found:
         lab = known.get(e["lab"], {})
-        text, mark = ALERTS.get(e["kind"], (e["kind"], "is-warn"))
+        kind, _, rate = e["kind"].partition(":")
+        text, mark, about = ALERTS.get(kind, (kind, "is-warn", ""))
         alone = len(e["subjects"]) == 1 and len(lab.get("users", [])) != 1
-        own = alone or lab.get("account_layout", "shared") != "shared"
+        own = about == "network" or about == "container" and (alone or lab.get("account_layout", "shared") != "shared")
         rows.append(
             dict(
                 time=datetime.datetime.fromtimestamp(e["ts"]).isoformat(" ", "minutes"),
                 lab=e["lab"],
                 title=lab.get("title") or e["lab"],
-                accounts=e["subjects"] if own and e["kind"] in ("started", "stopped", "restarted") else [],
+                accounts=[name for name in e["subjects"] if name] if own else [],
                 text=text,
+                rate=int(rate) if rate.isdigit() else None,
                 mark=mark,
+                level=LEVELS[mark],
+                # The pages of a lab that is gone are gone too. Its records stay.
+                about=about if lab or about == "network" else "",
             )
         )
     return rows
