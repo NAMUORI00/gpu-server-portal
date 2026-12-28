@@ -129,8 +129,8 @@ class HistoryTests(unittest.TestCase):
             ts=60, cpu_util=12.34, memory_used=3 * gib, gpus=[dict(index=0, util=50, used=2048)],
             disks=[dict(lab="own", mounted=False)],
             # Two containers of one lab are added up. The members of a shared one say nothing about its total.
-            accounts=[dict(lab="own", cpu=150, memory_used=gib), dict(lab="own", cpu=None, memory_used=gib), dict(lab="box", cpu=None, memory_used=9 * gib)],
-            shared_totals=dict(box=dict(cpu=250, memory_used=2 * gib)),
+            accounts=[dict(lab="own", cpu=150, memory_used=gib, rates=dict(rx=10, tx=2.4)), dict(lab="own", cpu=None, memory_used=gib, rates=dict(rx=1, tx=0)), dict(lab="box", cpu=None, memory_used=9 * gib, sockets=dict(rx=5, tx=5, rates=dict(rx=5, tx=5)))],
+            shared_totals=dict(box=dict(cpu=250, memory_used=2 * gib, rates=dict(rx=70, tx=30))),
         )
         # The next minute the lab has stopped, the CPU was not measured and a second GPU has come.
         second = dict(
@@ -148,8 +148,8 @@ class HistoryTests(unittest.TestCase):
                 "memory": [3, 3],
                 "gpu-0": [50, 50], "held-0": [2, 2],
                 "gpu-1": [None, 0], "held-1": [None, 0],
-                "cpu-own": [1.5, None], "memory-own": [2, None],
-                "cpu-box": [2.5, 2.5], "memory-box": [2, 2],
+                "cpu-own": [1.5, None], "memory-own": [2, None], "network-own": [13, None],
+                "cpu-box": [2.5, 2.5], "memory-box": [2, 2], "network-box": [100, 100],
             },
         )
         # Which disks are gone is what the last minute says.

@@ -24,6 +24,9 @@ box=new Element();
 ui.renderAccount(box,[{index:3,status:'ok',memory_mib:64,sm_max_percent:20,process_count:2}],{stale:true});
 assert.match(box.text(),/재지 못함.*3분 넘게/);assert.doesNotMatch(box.text(),/0\.1 GB/);
 box=new Element();ui.renderAccount(box,undefined);assert.match(box.text(),/재지 못함/);
+// What else an account uses stands below its GPUs, or alone.
+box=new Element();ui.renderAccount(box,[],{more:[['네트워크','받음 1 KB/s, 보냄 0 B/s']]});
+assert.match(box.text(),/현재 사용량.*네트워크.*받음 1 KB\/s, 보냄 0 B\/s/);assert.doesNotMatch(box.text(),/배정된 GPU 없음/);
 // Nothing running, a job that holds nothing yet, and a GPU that could not be read are three different things.
 box=new Element();ui.renderAccount(box,[{index:3,status:'ok',memory_mib:0,sm_max_percent:0,process_count:0}]);
 assert.match(box.text(),/쓰지 않음/);assert.doesNotMatch(box.text(),/재지 못함/);
@@ -51,21 +54,27 @@ const measured=(root,sample,opened=0)=>{
   vm.runInNewContext(read('../app/static/lab-usage.js'),{window,document:page,performance:{timeOrigin:opened},clearTimeout(){},setTimeout(){},fetch:async()=>({ok:true,json:async()=>({ts:Date.now()/1000,cpu_count:224,memory_total:2**41,accounts:[],...sample})})});
   return done;
 };
-const shown=(shared,sample)=>{
-  const total={},root={dataset:{usageLab:'a',usageShared:shared},querySelectorAll(s){const key=/total-detail="(\w+)"/.exec(s)?.[1];return key?[total[key]??={}]:[]}};
-  return measured(root,sample).then(()=>[total.cpu.textContent,total.memory.textContent]);
+const shown=(shared,sample,...names)=>{
+  const total={},root={dataset:{usageLab:'a',usageShared:shared},querySelector:()=>null,querySelectorAll(s){const key=/(?:total-detail="|usage-now="(?=network))(\w+)"/.exec(s)?.[1];return key?[total[key]??={classList:{toggle(){}}}]:[]}};
+  return measured(root,sample).then(()=>(names.length?names:['cpu','memory']).map(name=>total[name].textContent));
 };
 // A line that waits for its state gets it from any measurement. One the page came with is kept until a newer measurement.
 const state=(known,opened)=>{
   const node={textContent:known,dataset:{usageState:known},classList:{contains:()=>false}};
   const line={dataset:{usageUser:'u'},querySelectorAll:s=>s==='[data-usage-state]'?[node]:[]};
-  const root={dataset:{usageLab:'a',usageShared:'no'},querySelectorAll:s=>s==='[data-usage-user]'?[line]:[]};
+  const root={dataset:{usageLab:'a',usageShared:'no'},querySelector:()=>null,querySelectorAll:s=>s==='[data-usage-user]'?[line]:[]};
   return measured(root,{accounts:[{user:'u',running:true,cpu:100,memory:'4GiB / 64GiB'}]},opened).then(()=>node.textContent);
 };
 (async()=>{
   assert.deepEqual(await shown('yes',{shared:null}),['재지 못함','재지 못함']);
   assert.match((await shown('yes',{shared:{cpu:250,memory:'4GiB / 64GiB'}})).join(),/^2\.5 .*4/);
   assert.match((await shown('no',{})).join(),/^0 /);
+  // Received and sent together: of the one container, or of all of them, those that are off with nothing.
+  const network=(shared,sample)=>shown(shared,sample,'network').then(([text])=>text),rates={rx:2e6,tx:5e5};
+  assert.equal(await network('yes',{shared:{cpu:1,memory:'1GiB / 2GiB',rates}}),'2.5 MB/s');
+  assert.equal(await network('yes',{shared:{cpu:1,memory:'1GiB / 2GiB'},accounts:[{user:'u',running:true,rates}]}),'재지 못함');
+  assert.equal(await network('no',{accounts:[{user:'u',running:true,rates},{user:'v',running:true,rates},{user:'w',running:false}]}),'5 MB/s');
+  assert.equal(await network('no',{accounts:[{user:'u',running:true,rates},{user:'v',running:true,rates:null}]}),'재지 못함');
   const later=Date.now()+60000;
   assert.equal(await state('',later),'실행 중');
   assert.equal(await state('stopped',later),'stopped');

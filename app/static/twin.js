@@ -321,8 +321,8 @@
 
   /* ---------- the window of one lab ---------- */
   const SPANS = { 10: "10분 전", 60: "1시간 전", 360: "6시간 전" };
-  // The same span and pointer as the lines of the whole server. The lines of the lab's CPU and memory reach
-  // up to their own highest value, which is written beside them: against the whole server they would lie flat.
+  // The same span and pointer as the lines of the whole server. The lines of the lab's CPU, memory and network
+  // reach up to their own highest value, which is written beside them: against the whole server they would lie flat.
   function usageRows(lab) {
     const row = (label, name, top, tell, now, most = "") => {
         const key = "use-" + name,
@@ -342,7 +342,7 @@
     setText(disk.lastChild, U.diskPair(lab.used_gb, lab.storage_gb));
     return [
       ...gpus().filter((gpu) => indices(lab).includes(gpu.index)).map((gpu) => row("GPU " + gpu.index, "gpu-" + gpu.index, 100, gpuThen(gpu), U.percent(gpu.util))),
-      ...[["CPU", "cpu-" + lab.id, U.cores], [t("메모리"), "memory-" + lab.id, U.memory]].map(([label, name, write]) => {
+      ...[["CPU", "cpu-" + lab.id, U.cores], [t("메모리"), "memory-" + lab.id, U.memory], [t("네트워크"), "network-" + lab.id, U.rate]].map(([label, name, write]) => {
         const peak = Live.peak(name);
         return row(label, name, peak || 1, (at) => label + " " + write(at(name)), write(Live.value(name)), peak ? t("최고") + " " + write(peak) : "");
       }),

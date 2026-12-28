@@ -18,19 +18,19 @@ class Element {
 }
 const hangul = /[가-힣]/;
 
-const none = Object.fromEntries('rx tx read write cpu_avg cpu_peak_ts gpu_busy gpu_peak gpu_peak_ts memory_avg memory_peak memory_peak_ts storage_last storage_last_ts storage_change'.split(' ').map(k => [k, null]));
+const none = Object.fromEntries('rx tx network_peak network_peak_ts read write io_peak io_peak_ts cpu_avg cpu_peak cpu_peak_ts gpu_busy gpu_peak gpu_peak_ts memory_avg memory_peak memory_peak_ts storage_last storage_last_ts storage_change'.split(' ').map(k => [k, null]));
 const member = (user, values) => ({ ...none, lab: 'shared', user, scope: 'shared_member', gpu_busy: 0, ...values });
 const others = Array.from({ length: 9 }, (_, i) => 'user' + i);
 const usage = {
   from_ts: 1, to_ts: 86401, span: 86400, complete: true,
   labs: [
-    { ...none, lab: 'separate', rx: 2e6, tx: 1e6, cpu_avg: 400, memory_avg: 1e9, capacity: 1e12 },
-    { ...none, lab: 'shared', rx: 5e6, tx: 1e6, cpu_avg: 250, memory_avg: 9e9, gpu_busy: 10800, used_last: 4e11, used_last_ts: 9, capacity: 1e12 },
+    { ...none, lab: 'separate', rx: 2e6, tx: 1e6, network_peak: 3000, network_peak_ts: 9, cpu_avg: 400, memory_avg: 1e9, capacity: 1e12 },
+    { ...none, lab: 'shared', rx: 5e6, tx: 1e6, network_peak: 7000, network_peak_ts: 9, cpu_avg: 250, memory_avg: 9e9, gpu_busy: 10800, gpu_peak: 2048, gpu_peak_ts: 9, used_last: 4e11, used_last_ts: 9, capacity: 1e12 },
   ],
   subjects: [
-    { ...none, lab: 'separate', user: 'solo', scope: 'account', rx: 2e6, tx: 1e6, cpu_avg: 400, memory_avg: 1e9 },
+    { ...none, lab: 'separate', user: 'solo', scope: 'account', rx: 2e6, tx: 1e6, network_peak: 3000, network_peak_ts: 9, cpu_avg: 400, memory_avg: 1e9 },
     { ...none, lab: 'shared', user: '', scope: 'shared_container', rx: 5e6, tx: 1e6, cpu_avg: 250, memory_avg: 9e9 },
-    member('short', { gpu_busy: 3600, gpu_peak: 90000, gpu_peak_ts: 9 }), member('long', { gpu_busy: 7200, gpu_peak: 100, gpu_peak_ts: 9 }),
+    member('short', { gpu_busy: 3600, gpu_peak: 90000, gpu_peak_ts: 9, rx: 0, tx: 0, network_s: 86400, seconds: 86400 }), member('long', { gpu_busy: 7200, gpu_peak: 100, gpu_peak_ts: 9, rx: 3e6, tx: 1e6, network_peak: 6000, network_peak_ts: 9, network_s: 86400, seconds: 86400 }),
     member('measured', { memory_avg: 4e9, memory_peak: 5e9, memory_peak_ts: 9 }), ...others.map(user => member(user)),
   ],
 };
@@ -44,7 +44,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   const data = change({
     latest: {
       ts: Date.now() / 1000 - age, cpu_count: 32, cpu_util: 20, memory_total: 8 * 1024 ** 3, memory_used: 1024 ** 3, gpus: [],
-      accounts: [account('separate', 'solo', { cpu: 400, memory: '1GiB / 8GiB', rates: { rx: 2, tx: 3 } }), account('shared', 'long', { scope: 'shared_container', memory_used: 7e9 }), account('shared', 'short', { scope: 'shared_container' })],
+      accounts: [account('separate', 'solo', { cpu: 400, memory: '1GiB / 8GiB', rates: { rx: 2, tx: 3 } }), account('shared', 'long', { scope: 'shared_container', memory_used: 7e9, sockets: { rx: 9, tx: 9, since: 1, rates: { rx: 4, tx: 5 } } }), account('shared', 'short', { scope: 'shared_container' })],
       disks: ['shared', 'separate'].map(lab => ({ lab, title: lab + ' lab', mounted: true, used: 100, capacity: 1000, gpu_indices: [] })),
     },
     history: past, usage, network_usage: [], settings: { raw_days: 7, archive_days: 90 },
@@ -94,14 +94,21 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
 
   // What a shared container used is said once, for the lab, and never handed out to its accounts.
   assert.equal(get('usage-note').hidden, true);
-  for (const [item, total, own] of [['cpu', /2\.5 코어/, /4 코어/], ['network', /6 MB 5 MB 1 MB/, /3 MB 2 MB 1 MB/]]) {
-    rows = page.choose(item);
-    assert.equal(rows.length, 3);
-    assert.match(page.line('shared lab').text(), total);
-    assert.match(page.line('separate lab').text(), own);
-    assert.match(page.line('solo').text(), own);
-    assert.match(get('usage-note').textContent, /계정별로 잴 수 없어 연구실 합계만/);
-  }
+  rows = page.choose('cpu');
+  assert.equal(rows.length, 3);
+  assert.match(page.line('shared lab').text(), /2\.5 코어/);
+  for (const name of ['separate lab', 'solo']) assert.match(page.line(name).text(), /4 코어/);
+  assert.match(get('usage-note').textContent, /계정별로 잴 수 없어 연구실 합계만/);
+  // The network is counted for each of them, with the highest speed and its time. What was not counted says so.
+  rows = page.choose('network');
+  assert.match(get('usage-head').text(), /전송량 최고 속도 최대 사용 시각/);
+  assert.match(rows[0], /^shared lab .*6 MB 7 KB\/s .*1월 1일/);
+  assert.match(rows[1], /^long .*4 MB 6 KB\/s .*1월 1일/);
+  assert.match(rows[2], /^사용 없음: +short *$/);
+  assert.match(rows[3], /^재지 못함: +measured, user0/);
+  assert.match(page.line('solo').text(), /3 MB 3 KB\/s/);
+  assert.match(get('usage-note').textContent, /아주 짧은 연결은 계정별 값에 들어가지 않습니다/);
+  assert.doesNotMatch(get('usage-note').textContent, /재지 못한 때|합계만/);
   // A lab without a value is unknown, not zero.
   rows = page.choose('disk');
   assert.match(page.line('shared lab').text(), /재지 못함/);
@@ -114,18 +121,20 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   let words = await page.look(page.line('measured'));
   assert.equal(get('detail-title').text(), 'measured');
   assert.equal(page.asked.at(-1), '/api/telemetry/trend?hours=168&lab=shared&user=measured');
-  assert.deepEqual(page.charts.map(c => c.label), ['메모리', 'GPU 메모리', '디스크']);
-  assert.match(words, /CPU, 네트워크, 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다/);
-  assert.doesNotMatch(words, /코어|KB\/s/);
+  assert.deepEqual(page.charts.map(c => c.label), ['메모리', 'GPU 메모리', '디스크', '네트워크']);
+  assert.match(words, /CPU와 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다/);
+  assert.doesNotMatch(words, /코어|입출력량/);
   get('monitor-detail').close();
   page.choose('gpu');
-  assert.match(await page.look(page.line('long')), /현재 .*메모리 6\.5 GB/);
-  assert.match(await page.look(page.line('short')), /현재 .*메모리 재지 못함/);
+  assert.match(await page.look(page.line('long')), /현재 .*메모리 6\.5 GB.*네트워크 받음 4 B\/s, 보냄 5 B\/s/);
+  // The chart marks the highest minute, written in the unit of the line.
+  assert.deepEqual(page.charts.map(c => [c.label, c.peak?.value]), [['GPU 메모리', 100 / 1024], ['디스크', undefined], ['메모리', undefined], ['네트워크', 6000]]);
+  assert.match(await page.look(page.line('short')), /현재 .*메모리 재지 못함.*네트워크 재지 못함/);
   // An account with its own container, and a whole lab, have all six.
   page.choose('cpu');
   words = await page.look(page.line('solo'));
   assert.equal(page.charts.length, 6);
-  assert.match(words, /CPU 4 코어.*받음 2 B\/s, 보냄 3 B\/s/);
+  assert.match(words, /네트워크 받음 2 B\/s, 보냄 3 B\/s.*CPU 4 코어/);
   assert.doesNotMatch(words, /컨테이너 전체로만/);
   await page.look(page.line('shared lab'));
   assert.equal(page.asked.at(-1), '/api/telemetry/trend?hours=168&lab=shared');
@@ -196,8 +205,15 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.equal(page.charts.length, 6);
   assert.match(words, /CPU 4 코어/);
   assert.doesNotMatch(words, /컨테이너 전체로만/);
-  // The highest value of the container it had before is not that of the lab.
+  // The highest value of the container it had before is not that of the lab, which the server knows.
   assert.doesNotMatch(page.line('separate lab').text() + await page.look(page.line('separate lab')), /9 코어/);
+
+  // Accounts whose connections were counted for a part of the time only.
+  const late = usage.subjects.map(s => (s.user === 'long' ? { ...s, network_s: 40000 } : s));
+  page = await open({ address: '?metric=network', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });
+  assert.match(page.get('usage-note').textContent, /이 기간에는 계정별로 재지 못한 때가 있습니다/);
+  page = await open({ address: '?metric=network&lab=separate', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });
+  assert.equal(page.get('usage-note').hidden, true);
 
   // Old values are not shown as if they were new, and an empty period says so.
   page = await open({ age: 600 });
@@ -263,5 +279,8 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
     return box.children[1].children.find(e => e.class === 'chart-line').d.slice(1).split('L').map(p => +p.split(' ')[0]);
   };
   assert.deepEqual([drawn({}), drawn({ from: 200, to: 200 }), drawn({ from: 0, to: 400 }), drawn({ from: 100, to: 250 })], [[0, 200, 400], [0, 200, 400], [100, 200, 300], [0, 200, 400]]);
+  // The highest minute lies above the averages: it widens the scale and is marked at its own time and height.
+  const marked = canvas.window.OrviaViz.chart(new Element(), [100, 200, 300].map(ts => ({ ts, value: ts })), { label: 'x', format: String, peak: { ts: 150, value: 900 } });
+  assert.deepEqual([marked.children[0].children[0].children[0], marked.children[1].children.find(e => e.class === 'chart-end').d], ['1000', 'M100.0 10.0h0']);
   console.log('Usage records: ranking, shared totals said once, not measured, one account and one lab over time, long lists, kept choices, dates, server trend, days before the records of accounts, changed containers, old and empty data, devices, charts, English: passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

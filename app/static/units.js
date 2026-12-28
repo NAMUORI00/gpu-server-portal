@@ -43,7 +43,7 @@ window.OrviaUnits = (() => {
       n /= 1000;
       if (n < 999.95) break;
     }
-    return amount(n) + " " + unit;
+    return (unit === "TB" ? n.toFixed(1) : amount(n)) + " " + unit;
   };
   const rate = (bytes) => (missing(bytes) ? say(NONE) : transfer(bytes) + "/s");
 

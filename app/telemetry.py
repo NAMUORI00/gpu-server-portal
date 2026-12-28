@@ -5,10 +5,16 @@ import hotops
 import gpu_usage
 import history_store
 import storage_usage
+import traffic
 import usage_log
 
 INTERVAL = 60
 RETENTION = 7 * 86400
+# A lab uses the network heavily from so many bytes a second on, for so many minutes in a row. That is
+# noted once, and again only after it was quiet for a while. The server's own line carries 125 MB/s.
+HEAVY = 50 * 10**6
+HEAVY_MINUTES = 3
+QUIET_MINUTES = 10
 
 
 def database():
@@ -42,6 +48,9 @@ def network(pid):
         return values
     except (OSError, ValueError):
         return None
+
+
+connections = traffic.Watch(network)
 
 
 def cgroup(pid, proc="/proc", root="/sys/fs/cgroup"):
@@ -128,6 +137,13 @@ def member_memory(container, identity, users, programs, proc="/proc"):
     }
 
 
+def with_rates(used, before, dt):
+    """What an account's connections carried so far, and a second since the sample before."""
+    if used and before and used["since"] == before["since"] and dt > 0:
+        used["rates"] = {k: max(0, used[k] - before[k]) / dt for k in ("rx", "tx")}
+    return used
+
+
 def sample(previous=None, processes=None):
     now = int(time.time())
     config = hotops.cfg()
@@ -159,6 +175,9 @@ def sample(previous=None, processes=None):
         stats = {x["Name"]: x for x in (json.loads(line) for line in raw.splitlines())}
     prior = {a["container"]: a for a in (previous or {}).get("accounts", [])}
     prior.update({a["container"]: a for a in (previous or {}).get("shared_totals", {}).values()})
+    earlier = {(a["lab"], a["user"]): a.get("sockets") for a in (previous or {}).get("accounts", [])}
+    dt = now - (previous or {}).get("ts", now)
+    followed = {}
     for lab, s in config["labs"].items():
         for u in s["users"]:
             name = hotops.name(s, u)
@@ -196,7 +215,6 @@ def sample(previous=None, processes=None):
                     a["io"] = dict(read=exact["read"], write=exact["write"])
                 a["network"] = network(o["State"]["Pid"])
                 old = prior.get(name)
-                dt = now - (previous or {}).get("ts", now)
                 if (
                     old
                     and old["identity"] == a["identity"]
@@ -257,6 +275,15 @@ def sample(previous=None, processes=None):
                 held = member_memory(name, members[0]["identity"], s["users"], programs[name])
                 for a in members:
                     a["memory_used"] = held.get(a["user"])
+            if members and members[0]["running"]:
+                # The container has one counter for everybody. Its connections tell whose they are.
+                container, pid = members[0]["identity"], lookup[members[0]["container"]]["State"]["Pid"]
+                owners = {u["uid"]: u["name"] for u in s["users"] if isinstance(u.get("uid"), int) and u["uid"] > 0}
+                followed[container] = pid, owners
+                used = connections.read(container, pid) or {}
+                for a in members:
+                    a["sockets"] = with_rates(used.get(a["user"]), earlier.get((lab, a["user"])), dt)
+    connections.follow(followed)
     gpus = []
     raw = hotops.run(
         "nvidia-smi",
@@ -333,7 +360,7 @@ def sample(previous=None, processes=None):
     by_account = {(a['lab'], a['user']): a['devices'] for a in gpu_attribution.pop('accounts')}
     for account in accounts:
         account['gpu_usage'] = by_account.get((account['lab'], account['user']), [])
-    return dict(
+    result = dict(
         ts=now,
         gpu_attribution=gpu_attribution,
         cpu_total=cpu_total,
@@ -348,10 +375,44 @@ def sample(previous=None, processes=None):
         memory_total=mem["MemTotal"],
         cpu_count=os.cpu_count(),
     )
+    result["network_heavy"] = heavy_network(previous or {}, result)
+    return result
+
+
+def lab_traffic(data):
+    """Bytes a second of every lab, and of its accounts as far as they can be told: {lab: (all, {account: part})}."""
+    total = lambda a: sum((a.get("rates") or (a.get("sockets") or {}).get("rates") or {}).get(k, 0) for k in ("rx", "tx"))
+    accounts = {}
+    for a in data["accounts"]:
+        accounts.setdefault(a["lab"], {})[a["user"]] = total(a)
+    shared = data.get("shared_totals") or {}
+    return {lab: (total(shared[lab]) if lab in shared else sum(parts.values()), parts) for lab, parts in accounts.items()}
+
+
+def heavy_network(old, new):
+    """How long each lab has used the network heavily, and how long it has been quiet since that was noted."""
+    result = {}
+    for lab, (rate, _) in lab_traffic(new).items():
+        was = (old.get("network_heavy") or {}).get(lab) or dict(minutes=0, quiet=0, noted=False)
+        if rate >= HEAVY:
+            minutes = was["minutes"] + 1
+            now = dict(minutes=minutes, quiet=0, noted=was["noted"] or minutes >= HEAVY_MINUTES)
+        else:
+            quiet = was["quiet"] + 1
+            now = dict(minutes=0, quiet=quiet, noted=was["noted"] and quiet < QUIET_MINUTES)
+        if now["minutes"] or now["noted"]:
+            result[lab] = now
+    return result
 
 
 def changes(old, new):
     events = []
+    for lab, state in (new.get("network_heavy") or {}).items():
+        if state["noted"] and not (old.get("network_heavy") or {}).get(lab, {}).get("noted"):
+            rate, accounts = lab_traffic(new)[lab]
+            # Who had a good part in it, the most first. Nobody where that cannot be told.
+            most = sorted((user for user in accounts if accounts[user] >= rate / 5), key=accounts.get, reverse=True)
+            events += [(user, "network_heavy:%d" % rate, lab) for user in most or [""]]
     prior = {a["container"]: a for a in old.get("accounts", [])}
     for a in new["accounts"]:
         p = prior.get(a["container"])
@@ -566,6 +627,7 @@ def retention(values=None):
 
 def start():
     threading.Thread(target=collect_forever, daemon=True, name="orvia-metrics").start()
+    threading.Thread(target=connections.run, daemon=True, name="orvia-connections").start()
 
 
 def latest_lab(lab):
@@ -580,6 +642,8 @@ def latest_lab(lab):
     data = json.loads(row[0])
     meta = data.get('gpu_attribution', {})
     meta = dict(meta, unassigned=[r for r in meta.get('unassigned', []) if lab in r.get('labs', [])])
+    # What an account sends and receives now, by its container or by its own connections.
+    now = lambda a: a.get("rates") or (a.get("sockets") or {}).get("rates")
     return dict(ts=data["ts"], cpu_count=data.get("cpu_count"), cpu_util=data.get("cpu_util"), memory_total=data.get("memory_total"), shared=data.get("shared_totals", {}).get(lab),
         gpu_attribution=meta,
-        accounts=[{k:a.get(k) for k in ("user","running","cpu","memory","gpu_usage")} for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])
+        accounts=[dict({k:a.get(k) for k in ("user","running","cpu","memory","gpu_usage")}, rates=now(a)) for a in data.get("accounts",[]) if a["lab"]==lab and a["user"] in names])

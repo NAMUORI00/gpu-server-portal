@@ -295,12 +295,16 @@ class NavigationTests(unittest.TestCase):
         self.assertIn('디스크 만드는 중', html)
         self.assertNotIn('Allocating', html)
 
-    def test_a_server_alert_leads_to_the_usage_of_its_day(self):
-        self.found = dict(total=1, page=1, pages=1, events=[dict(ts=int(time.mktime((2026, 3, 2, 9, 1, 0, 0, 0, -1))), kind='mount_missing', lab='alpha', subjects=['alpha'])])
+    def test_a_server_alert_leads_to_where_it_can_be_looked_into(self):
+        at = int(time.mktime((2026, 3, 2, 9, 1, 0, 0, 0, -1)))
+        event = lambda kind, lab, *names: dict(ts=at, kind=kind, lab=lab, subjects=list(names))
+        self.found = dict(total=4, page=1, pages=1, events=[event('mount_missing', 'alpha', 'alpha'), event('stopped', 'alpha', 'alice'), event('network_heavy:93400000', 'alpha', 'alice'), event('storage_high', 'gone', 'Gone')])
         html = self.client.get('/records/alerts').get_data(as_text=True)
         self.assertIn('<span class="state is-bad">위험</span>', html)
         self.assertIn('<td class="cell-title">디스크 연결 끊김</td>', html)
-        self.assertIn('href="/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=alpha"', html)
+        self.assertRegex(html, r'네트워크 50 MB/s 초과 <span class="note">93\.4 MB/s</span>')
+        links = ['/labs/alpha/storage', '/containers/alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;metric=network&amp;lab=alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=gone']
+        self.assertEqual(re.findall(r'record-by">\s*<a href="([^"]+)"', html), links)
 
     def test_trend_asks_only_for_what_it_knows(self):
         self.assertEqual(self.client.get('/api/telemetry/trend?lab=alpha&user=alice&hours=24&action=stop').status_code, 200)

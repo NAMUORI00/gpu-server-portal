@@ -476,6 +476,57 @@
 .lab-use h3 > .icon:last-child {
   margin-left: auto;
 }
+/* The network below, on the same four columns: what goes on now, its last day, the most there was. */
+.lab-use > .lab-network {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template: auto auto / subgrid;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  border-left: 0;
+}
+.lab-network > :is(h3, .amount, .lab-network-peak) {
+  margin: 0;
+  padding: 0 20px;
+}
+.lab-network .amount {
+  margin: 8px 0 0;
+}
+.lab-network > .lab-network-line {
+  grid-area: 1 / 2 / span 2 / span 2;
+  padding: 0 20px;
+}
+.lab-network > .lab-network-peak {
+  grid-area: 1 / 4 / span 2;
+}
+.lab-network-line > svg {
+  display: block;
+  width: 100%;
+  height: 40px;
+  overflow: visible;
+}
+.lab-network-line .chart-grid:first-child {
+  display: none;
+}
+@media (max-width: 1080px) {
+  .lab-use > .lab-network {
+    grid-template-rows: auto auto auto;
+    align-items: start;
+  }
+  .lab-network > .lab-network-peak {
+    grid-area: 1 / 2 / span 2;
+  }
+  .lab-network > .lab-network-line {
+    grid-area: 3 / 1 / auto / span 2;
+    padding-top: 16px;
+  }
+}
+@media (max-width: 800px) {
+  .lab-network > :is(h3, .amount, .lab-network-line, .lab-network-peak) {
+    padding-inline: 16px;
+  }
+}
 /* A word in the place of a figure: it needs no "/ 224 코어" behind it. The line keeps its height, so nothing moves when the figure comes. */
 .lab-use .amount > strong.is-none {
   color: var(--muted);
@@ -576,7 +627,7 @@
 .account-table .is-none {
   color: var(--muted);
 }
-:is([data-account-gpu], [data-gpu-unassigned]) .meta-line {
+:is([data-account-usage], [data-gpu-unassigned]) .meta-line {
   color: inherit;
 }
 @media (max-width: 800px) {
@@ -597,7 +648,7 @@
     margin-left: 4px;
   }
   /* The figures of a GPU need the whole line. */
-  :is([data-account-gpu], [data-gpu-unassigned]) .facts > div {
+  :is([data-account-usage], [data-gpu-unassigned]) .facts > div {
     grid-template-columns: auto minmax(0, 1fr);
   }
 }

@@ -104,12 +104,9 @@ window.OrviaLive = (() => {
     let one = lines.get(key);
     if (!one) {
       const sheet = V.sheet([0, 100]),
-        dot = document.createElementNS("http://www.w3.org/2000/svg", "path"),
         about = label ? { role: "img", tabindex: 0, "aria-label": label, "data-key": key } : { "aria-hidden": true };
-      dot.setAttribute("class", "chart-end");
-      sheet.node.append(dot);
       for (const [attribute, value] of Object.entries(about)) sheet.node.setAttribute(attribute, value);
-      lines.set(key, (one = { name, sheet, dot }));
+      lines.set(key, (one = { name, sheet }));
     }
     if (color) one.sheet.node.style.setProperty("--line", color);
     const to = end(),
@@ -117,7 +114,7 @@ window.OrviaLive = (() => {
       now = known(value(name)) ? [{ ts: Math.max(last(fresh)?.ts || 0, last(past.ts) || 0), value: value(name) }] : [],
       tip = one.sheet.draw([...own.filter((p) => !now.length || p.ts < now[0].ts), ...now], { from: to - minutes * 60, to, top, gap: minutes > 60 ? 3 * GAP : GAP });
     // The dot is the newest value, the same as the figure beside the line. It goes when no new one comes.
-    one.dot.setAttribute("d", now.length && to - now[0].ts < 90 ? "M" + tip + "h0" : "");
+    one.sheet.dot.setAttribute("d", now.length && to - now[0].ts < 90 ? "M" + tip + "h0" : "");
     one.sheet.point(moment);
     return one.sheet.node;
   }

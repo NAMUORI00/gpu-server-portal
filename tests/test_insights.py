@@ -130,6 +130,39 @@ class TelemetryTests(unittest.TestCase):
         )
         self.assertEqual(telemetry.changes(new, new), [])
 
+    def test_heavy_network_use_is_noted_once_with_its_accounts(self):
+        def minutes(*rates):
+            """Megabytes a second of each minute: those of a shared container and of its accounts."""
+            noted, old = [], {}
+            for minute, (rate, alice, bob) in enumerate(rates):
+                part = lambda n: None if n is None else dict(rx=0, tx=0, since=1, rates=dict(rx=n * 9e5, tx=n * 1e5))
+                new = dict(
+                    accounts=[dict(lab="box", container="box", user=u, running=True, started="one", network=None, rates=None, sockets=part(n)) for u, n in (("alice", alice), ("bob", bob))],
+                    shared_totals=dict(box=dict(container="box", rates=dict(rx=rate * 9e5, tx=rate * 1e5, errors=9))),
+                    disks=[],
+                )
+                new["network_heavy"] = telemetry.heavy_network(old, new)
+                noted += [(minute, *event) for event in telemetry.changes(old or new, new)]
+                old = json.loads(json.dumps(new))
+            return noted
+
+        heavy = "network_heavy:%d" % 90e6
+        # Two minutes are a copy, three are heavy use. The one who had little to do with it is not named.
+        self.assertEqual(minutes(*[(90, 80, 5)] * 2, (1, 1, 0)), [])
+        self.assertEqual(minutes(*[(90, 80, 5)] * 5), [(2, "alice", heavy, "box")])
+        self.assertEqual(minutes(*[(90, 40, 45)] * 5), [(2, "bob", heavy, "box"), (2, "alice", heavy, "box")])
+        # Whose it is cannot always be told.
+        self.assertEqual(minutes(*[(90, None, None)] * 5), [(2, "", heavy, "box")])
+        # A short pause belongs to the same use, a long one does not.
+        self.assertEqual(len(minutes(*[(90, 80, 5)] * 3, *[(1, 1, 0)] * 9, *[(90, 80, 5)] * 9)), 1)
+        self.assertEqual([m for m, *_ in minutes(*[(90, 80, 5)] * 3, *[(1, 1, 0)] * 10, *[(90, 80, 5)] * 9)], [2, 15])
+
+    def test_heavy_network_use_of_containers_of_their_own_is_added_up(self):
+        own = lambda user, rate: dict(lab="own", container=user, user=user, running=True, started="one", rates=dict(rx=rate, tx=0, drops=1))
+        data = dict(accounts=[own("alice", 30e6), own("bob", 25e6), dict(own("carol", 0), rates=None)], disks=[])
+        self.assertEqual(telemetry.lab_traffic(data), dict(own=(55e6, dict(alice=30e6, bob=25e6, carol=0))))
+        self.assertEqual(telemetry.heavy_network({}, data), dict(own=dict(minutes=1, quiet=0, noted=False)))
+
     def test_history_no_samples(self):
         with (
             tempfile.TemporaryDirectory() as folder,
@@ -151,10 +184,16 @@ class LatestUsageTests(unittest.TestCase):
             self.assertEqual([a["user"] for a in result["accounts"]],["alice"])
             self.assertEqual(result["accounts"][0]["cpu"],125)
             self.assertNotIn("processes",result["accounts"][0])
+            self.assertIsNone(result["accounts"][0]["rates"])
             self.assertIsNone(result["cpu_util"])
             with telemetry.database() as c:
                 c.execute("INSERT INTO samples VALUES(?,?)", (3, json.dumps({"ts":3, "cpu_count":32, "cpu_util":75, "accounts":[{"lab":"a", "user":"alice", "cpu":125}]})))
             self.assertEqual(telemetry.latest_lab("a")["cpu_util"],75)
+            # What an account sends and receives, by its own container or by its connections in a shared one.
+            for ts, how in ((4, {"rates": {"rx": 1, "tx": 2}}), (5, {"rates": None, "sockets": {"rx": 9, "tx": 9, "since": 1, "rates": {"rx": 1, "tx": 2}}})):
+                with telemetry.database() as c:
+                    c.execute("INSERT INTO samples VALUES(?,?)", (ts, json.dumps({"ts":ts, "accounts":[{"lab":"a", "user":"alice", **how}]})))
+                self.assertEqual(telemetry.latest_lab("a")["accounts"][0]["rates"], {"rx": 1, "tx": 2})
             with self.assertRaises(ValueError):telemetry.latest_lab("unknown")
 
     def test_missing_sample_remains_unknown(self):

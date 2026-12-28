@@ -1,4 +1,4 @@
-{# How the lab is doing, how its parts hang together, what was done last. lab-usage.js writes CPU and memory and keeps all four amounts up to date. #}
+{# How the lab is doing, how its parts hang together, what was done last. lab-usage.js writes CPU, memory and network and keeps all amounts up to date. #}
 {% import '_units.html' as units %}
 {% import '_gpu.html' as gpus %}
 {% import '_parts.html' as parts %}
@@ -32,6 +32,16 @@
       {% set used, size = units.disk_pair(lab.used_gb, lab.storage_gb).split(' / ') %}
       <p class="amount"><strong{% if lab.used_gb is not number %} class="is-none"{% endif %} data-usage-now="disk">{{used}}</strong><span>/ {{size}}</span></p>
       {{units.bar(disk_pct, '디스크 사용량', ' data-usage-bar="disk"')}}
+    </section>
+    {# The network has no size to compare with: its last day as a line, and the most there was. #}
+    <section class="lab-network">
+      <h3>{{parts.icon('network')}}<a href="/records?hours=24&amp;metric=network&amp;lab={{lab.id|urlencode}}">네트워크</a>{{parts.icon('next')}}</h3>
+      <p class="amount"><strong class="is-none" data-usage-now="network">재는 중</strong></p>
+      <div class="lab-network-line" data-network-line></div>
+      <div class="lab-network-peak">
+        <h3>24시간 최고</h3>
+        <p class="amount"><strong class="is-none" data-network-peak>재는 중</strong><span data-network-when></span></p>
+      </div>
     </section>
   </div>
 </section>
@@ -84,5 +94,6 @@
     <div class="form-actions"><button type="button" data-close>취소</button><button class="primary"{% if not lab.writable %} disabled{% endif %}>저장</button></div>
   </form>
 </dialog>
+<script src="/static/visual-metrics.js" defer></script>
 <script src="/static/lab-usage.js" defer></script>
 <script src="/static/accounts.js" defer></script>

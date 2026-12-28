@@ -79,7 +79,8 @@
   /* What can be looked at. members: it can be told apart inside a container that a lab shares.
      columns: name, value, how it is written, and a shorter name where that of the item stands above it;
      the lines are sorted by the first one, which has the bar.
-     point and write: the line over time. */
+     both: what that one is made of, told in the window only.
+     peak: where the most of one minute and its time are found. point and write: the line over time. */
   const PEAK_TIME = "최대 사용 시각";
   const ITEMS = {
     gpu: {
@@ -91,6 +92,7 @@
         ["최대 GPU 메모리", (r) => r.gpu_peak, U.memoryMib, "최대 사용량"],
         [PEAK_TIME, (r) => r.gpu_peak_ts, when],
       ],
+      peak: "gpu",
       point: (p) => over(p.gpu, 1024),
       write: U.memory,
       note: "GPU 메모리를 잡고 있던 시간이며 계산을 쉰 시간도 들어갑니다. 연구실은 계정별 시간의 합입니다.",
@@ -117,6 +119,7 @@
         ["최대 사용량", (r) => r.memory_peak, U.memoryBytes],
         [PEAK_TIME, (r) => r.memory_peak_ts, when],
       ],
+      peak: "memory",
       point: (p) => over(p.memory, U.GIB),
       write: U.memory,
     },
@@ -128,18 +131,24 @@
         ["최대 사용량", (r) => r.cpu_peak, cores],
         [PEAK_TIME, (r) => r.cpu_peak_ts, when],
       ],
+      peak: "cpu",
       point: (p) => over(p.cpu, 100),
       write: U.cores,
     },
     network: {
       name: "네트워크",
       icon: "network",
+      members: true,
       columns: [
         ["전송량", (r) => plus(r.rx, r.tx), U.transfer],
+        ["최고 속도", (r) => r.network_peak, U.rate],
+        [PEAK_TIME, (r) => r.network_peak_ts, when],
+      ],
+      both: [
         ["받음", (r) => r.rx, U.transfer],
         ["보냄", (r) => r.tx, U.transfer],
-        ["최고 속도", (r) => r.network_peak, U.rate],
       ],
+      peak: "network",
       point: (p) => p.network,
       write: U.rate,
     },
@@ -148,10 +157,14 @@
       icon: "io",
       columns: [
         ["입출력량", (r) => plus(r.read, r.write), U.transfer],
+        ["최고 속도", (r) => r.io_peak, U.rate],
+        [PEAK_TIME, (r) => r.io_peak_ts, when],
+      ],
+      both: [
         ["읽기", (r) => r.read, U.transfer],
         ["쓰기", (r) => r.write, U.transfer],
-        ["최고 속도", (r) => r.io_peak, U.rate],
       ],
+      peak: "io",
       point: (p) => p.io,
       write: U.rate,
     },
@@ -192,13 +205,10 @@
   }
 
   const titleOf = (id) => data.latest.disks.find((d) => d.lab === id)?.title || id;
-  /* The line of a whole lab. Its own disk is measured directly, so it is not the sum of its folders.
-     Its highest values are known only where all its accounts share one container. */
-  function ofLab(l) {
-    const inside = data.usage.subjects.filter((r) => r.lab === l.lab),
-      whole = inside.every((r) => r.scope !== "account") && inside.find((r) => r.scope === "shared_container");
-    return { ...whole, ...l, user: "", storage_last: l.used_last, storage_last_ts: l.used_last_ts };
-  }
+  // The line of a whole lab. Its own disk is measured directly, so it is not the sum of its folders.
+  const ofLab = (l) => ({ ...l, user: "", storage_last: l.used_last, storage_last_ts: l.used_last_ts });
+  // An account of a shared container whose connections were counted for a part of the time only.
+  const partly = (r) => r.scope === "shared_member" && r.network_s < 0.9 * r.seconds;
 
   let offered = "";
   function renderLabChoice() {
@@ -300,11 +310,12 @@
     );
     el("usage-rows").replaceChildren(...lines);
     el("usage-item").value = metric;
+    const members = subjects.filter((r) => r.scope === "shared_member" && (!lab || r.lab === lab));
     el("usage-note").textContent = [
       item.note,
-      !item.members &&
-        subjects.some((r) => r.scope === "shared_member" && (!lab || r.lab === lab)) &&
-        "컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다.",
+      item === ITEMS.network && members.length && "시스템이 쓴 양과 아주 짧은 연결은 계정별 값에 들어가지 않습니다.",
+      item === ITEMS.network && members.some(partly) && "이 기간에는 계정별로 재지 못한 때가 있습니다.",
+      !item.members && members.length && "컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다.",
       !complete && "이 기간의 앞부분은 계정별 기록을 시작하기 전이라 빠져 있습니다.",
     ]
       .filter(Boolean)
@@ -376,7 +387,9 @@
         const item = ITEMS[key];
         if (member && !item.members) continue;
         const points = trend.points.map((p) => ({ ts: p.ts, value: item.point(p) })),
-          known = item.columns.map((column) => [column[3] || column[0], figure(item, column, row)]).filter(([, text], i) => !i || text != null),
+          [first, ...rest] = item.columns,
+          known = [first, ...(item.both || []), ...rest].map((column) => [column[3] || column[0], figure(item, column, row)]).filter(([, text], i) => !i || text != null),
+          peak = { ts: row[item.peak + "_peak_ts"], value: item.point({ [item.peak]: row[item.peak + "_peak"] }) },
           part = box("section", "trend", title(item.icon, item.name));
         if (item === ITEMS.network && lost) known.push(["오류와 버려진 조각", String(lost)]);
         part.append(facts(known.map(([label, text]) => [label, text ?? t("재지 못함")]), " is-inline"));
@@ -386,6 +399,7 @@
           format: item.write,
           from: data.usage.from_ts,
           to: data.usage.to_ts,
+          peak: peak.ts ? peak : null,
         });
         parts.push(part);
       }
@@ -393,8 +407,8 @@
         node(
           "p",
           [
-            fill("그래프의 점 하나는 {time} 평균입니다.", { time: duration(trend.step) }),
-            member && t("CPU, 네트워크, 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다."),
+            fill("그래프는 {time} 평균이고, 점은 1분 평균이 가장 높았던 때입니다.", { time: duration(trend.step) }),
+            member && t("CPU와 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다."),
           ]
             .filter(Boolean)
             .join(" "),
@@ -422,6 +436,7 @@
       if (g.status === "partial") value.append(node("p", t("재지 못한 작업이 있어 실제보다 적을 수 있습니다."), "note"));
       return ["GPU " + g.index, value];
     });
+    const rates = a.rates || a.sockets?.rates;
     return [
       box(
         "section",
@@ -431,11 +446,11 @@
           ["상태", P.state(a.running ? "is-ok" : "is-warn", a.running ? "실행 중" : "꺼져 있음")],
           ...(gpus.length ? gpus : [["GPU", t(Array.isArray(a.gpu_usage) ? "배정된 GPU 없음" : "재지 못함")]]),
           ["메모리", U.memoryBytes(a.memory_used ?? U.dockerBytes(a.memory)[0])],
+          ["네트워크", rates ? t("받음") + " " + U.rate(rates.rx) + ", " + t("보냄") + " " + U.rate(rates.tx) : t("재지 못함")],
           ...(a.scope === "shared_container"
             ? []
             : [
                 ["CPU", cores(a.cpu)],
-                ["네트워크", t("받음") + " " + U.rate(a.rates?.rx) + ", " + t("보냄") + " " + U.rate(a.rates?.tx)],
                 ["실행 중인 프로그램", own((a.processes || []).map((p) => p.name + " " + p.count).join(", ") || t("없음"))],
               ]),
         ]),

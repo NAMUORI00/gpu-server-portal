@@ -48,6 +48,8 @@
 {%- if bytes is not number -%}재지 못함{%- elif bytes < 1000 -%}{{bytes}} B{%- elif bytes < 1000000 -%}{{ _amount(bytes / 1000) }} KB{%- elif bytes < 1000000000 -%}{{ _amount(bytes / 1000000) }} MB{%- else -%}{{ disk(bytes / 1000000000) }}{%- endif -%}
 {%- endmacro -%}
 
+{%- macro rate(bytes) -%}{{ file_size(bytes) }}{% if bytes is number %}/s{% endif %}{%- endmacro -%}
+
 {# The one bar for every amount. Its colour changes only when the amount is tight (85% and up).
    full=false: a busy GPU is no reason to worry and keeps the plain colour. #}
 {%- macro bar(pct, label, attrs='', full=true) -%}

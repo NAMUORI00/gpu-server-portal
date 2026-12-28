@@ -7,9 +7,12 @@
   const t = (s) => (typeof tr === "function" ? tr(s) : s),
     U = window.OrviaUnits,
     P = window.OrviaParts;
+  const lineAt = root?.querySelector("[data-network-line]"),
+    line = lineAt && window.OrviaViz.sheet([0, 100]);
   let timer,
     loading = false,
-    asked = false;
+    asked = false,
+    drawn = 0; // when the network's last day was read
 
   const gib = (text) => {
     const [used] = U.dockerBytes(text);
@@ -33,6 +36,14 @@
     put(root, "total-detail", key, pct == null ? t("재지 못함") : pair(used, whole));
     put(root, "usage-total", key, pct == null ? "" : U.percent(pct));
     amount(key, pct == null ? null : first(pair(used, whole)), pct);
+  }
+
+  // Received and sent together, of one container or of all of them.
+  const both = (rates) => (rates ? rates.rx + rates.tx : null);
+  function traffic(data) {
+    if (data.shared) return both(data.shared.rates);
+    const known = data.accounts.map((a) => (a.running ? both(a.rates) : 0));
+    return known.length && !known.includes(null) ? known.reduce((sum, n) => sum + n, 0) : null;
   }
 
   function render(data) {
@@ -82,6 +93,8 @@
       }
     total("cpu", known ? cpu : null, data.cpu_count, U.coresPair);
     total("memory", known ? memory : null, (data.memory_total || 0) / U.GIB, U.memoryPair);
+    const now = stale ? null : traffic(data);
+    amount("network", now == null ? null : U.rate(now));
     window.orviaLabUsage?.(data, stale);
   }
 
@@ -92,6 +105,23 @@
       util = gpus.length ? gpus.reduce((sum, g) => sum + g.util, 0) / gpus.length : null;
     amount("gpu", util == null ? null : U.percent(util), util, false);
     amount("disk", own?.used_gb == null ? null : first(U.diskPair(own.used_gb, own.storage_gb)), own?.used_gb == null ? null : (100 * own.used_gb) / own.storage_gb);
+  }
+
+  function highest(rate, ts) {
+    const at = root.querySelector("[data-network-peak]");
+    at.textContent = U.rate(rate);
+    at.classList.toggle("is-none", rate == null);
+    root.querySelector("[data-network-when]").textContent = rate == null ? "" : U.when(ts * 1000);
+  }
+  // The last day of the network. Its highest minute is written beside it.
+  function renderNetwork({ points, total: most, from_ts: from, to_ts: to }) {
+    const known = points.filter((p) => p.network != null).map((p) => ({ ts: p.ts, value: p.network })),
+      peak = most.network_peak_ts ? { ts: most.network_peak_ts, value: most.network_peak } : null;
+    if (!line.node.isConnected) lineAt.append(line.node);
+    line.node.setAttribute("aria-hidden", "true");
+    line.draw(known, { from, to, top: Math.max(...known.map((p) => p.value), peak?.value || 0) || 1, gap: 3600 });
+    line.mark(peak);
+    highest(most.network_peak, most.network_peak_ts);
   }
 
   const get = async (address) => {
@@ -113,6 +143,13 @@
         renderStatus(await get("/api/status"));
       } catch (_) {
         renderStatus({ labs: [], gpus: [] });
+      }
+    if (lineAt && Date.now() - drawn > 600000)
+      try {
+        renderNetwork(await get("/api/telemetry/trend?hours=24&lab=" + encodeURIComponent(lab)));
+        drawn = Date.now();
+      } catch (_) {
+        if (!drawn) highest(null);
       }
     asked = true;
     loading = false;

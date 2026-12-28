@@ -13,8 +13,8 @@ import re
 
 INTERVAL = 60
 GAP = INTERVAL * 3
-# Format of stored totals. 2: container memory leaves out the file cache.
-VERSION = 2
+# Format of stored totals. 2: container memory leaves out the file cache. 3: labs have peaks of their own.
+VERSION = 3
 
 # Sums over the covered intervals. *_sum are value x seconds, *_s the seconds
 # for which that value was known.
@@ -29,6 +29,7 @@ FIELDS = (
     "gpu_busy",
     "rx",
     "tx",
+    "network_s",
     "read",
     "write",
 )
@@ -90,7 +91,7 @@ def subjects(sample):
     A shared container's CPU, memory, network and disk counters belong to the
     whole container, so they are kept on the (lab, "") entry; its login users
     keep only what can be told apart per user (GPU processes, memory of their
-    own processes and their own folder size).
+    own processes, their own network connections and their own folder size).
     """
     disks = {d["lab"]: d for d in sample.get("disks", [])}
     out = {}
@@ -110,7 +111,7 @@ def subjects(sample):
             memory=a.get("memory_used"),
             gpu=gpu_memory,
             gpu_busy=busy,
-            network=None if member else a.get("network"),
+            network=a.get("sockets" if member else "network"),
             io=None if member else a.get("io") or counters(a.get("block_io")),
             storage=(stored, disk.get("scanned_at"))
             if stored is not None and disk.get("scanned_at")
@@ -135,11 +136,14 @@ def subjects(sample):
     return out
 
 
+def no_peaks():
+    return {p + end: None for p in PEAKS for end in ("_peak", "_peak_ts")}
+
+
 def blank(s):
     r = {k: s[k] for k in ("lab", "user", "scope", "container")}
     r.update({k: 0 for k in FIELDS})
-    for p in PEAKS:
-        r[p + "_peak"] = r[p + "_peak_ts"] = None
+    r.update(no_peaks())
     r.update(storage_first=None, storage_first_ts=None, storage_last=None, storage_last_ts=None)
     return r
 
@@ -192,6 +196,14 @@ def summarize(samples):
             continue
         ts = sample["ts"]
         dt = ts - previous[0]
+        together = {}  # What the containers of each lab used at the same time.
+
+        def note(r, name, value):
+            peak(r, name, value, ts)
+            if value is not None and name in LAB_PEAKS[r["scope"]]:
+                sums = together.setdefault(r["lab"], {})
+                sums[name] = sums.get(name, 0) + value
+
         for key, s in current.items():
             r = result.setdefault(key, blank(s))
             r["scope"], r["container"] = s["scope"], s["container"]
@@ -208,7 +220,7 @@ def summarize(samples):
                         continue
                     r[name + "_sum"] += value * dt
                     r[name + "_s"] += dt
-                    peak(r, name, value, ts)
+                    note(r, name, value)
                 if s["gpu_busy"]:
                     r["gpu_busy"] += dt
             same = s["identity"][0] and s["identity"] == old["identity"]
@@ -216,22 +228,27 @@ def summarize(samples):
                 continue
             for name, keys in (("network", ("rx", "tx")), ("io", ("read", "write"))):
                 now, before = s[name], old[name]
-                if not now or not before:
+                # Connections are counted from a certain moment on, which changes when the broker restarts.
+                if not now or not before or now.get("since") != before.get("since"):
                     continue
                 delta = [now[k] - before[k] for k in keys]
                 if any(d < 0 for d in delta):
                     continue
                 for k, d in zip(keys, delta):
                     r[k] += d
+                if name == "network":
+                    r["network_s"] += dt
                 if dt <= GAP:
-                    peak(r, name, sum(delta) / dt, ts)
+                    note(r, name, sum(delta) / dt)
         for d in sample.get("disks", []):
             lab = labs.setdefault(
                 d["lab"],
-                dict(lab=d["lab"], used_first=None, used_first_ts=None, used_last=None, used_last_ts=None),
+                dict(lab=d["lab"], used_first=None, used_first_ts=None, used_last=None, used_last_ts=None, **no_peaks()),
             )
             edges(lab, "used", d.get("used"), ts)
             lab["capacity"] = d.get("capacity")
+            for name, value in together.get(d["lab"], {}).items():
+                peak(lab, name, value, ts)
         previous = (ts, current)
     return dict(
         version=VERSION, subjects=list(result.values()), labs=list(labs.values())
@@ -240,7 +257,7 @@ def summarize(samples):
 
 def merge(groups, since):
     """Combine summaries of consecutive, non-overlapping stretches from `since` on."""
-    subjects_, labs = {}, {}
+    subjects_, labs, unknown = {}, {}, set()
     for group in groups:
         group = group or {}
         for e in group.get("subjects", []):
@@ -256,14 +273,27 @@ def merge(groups, since):
                 scanned(r, e.get("storage_" + side), e.get("storage_%s_ts" % side), since)
             r["scope"], r["container"] = e["scope"], e["container"]
         for e in group.get("labs", []):
-            r = labs.get(e["lab"])
-            if r is None:
-                labs[e["lab"]] = dict(e)
-                continue
+            r = labs.setdefault(e["lab"], dict(e, **no_peaks()))
             for side in ("first", "last"):
                 edges(r, "used", e.get("used_" + side), e.get("used_%s_ts" % side))
             if e.get("capacity") is not None:
                 r["capacity"] = e["capacity"]
+            for p in PEAKS:
+                peak(r, p, e.get(p + "_peak"), e.get(p + "_peak_ts"))
+        if group.get("version", 1) < 3:
+            # From before labs had peaks of their own. One container for all tells them, except for the GPUs.
+            for e in group.get("subjects", []):
+                if e["scope"] == "account" and e.get("seconds"):
+                    unknown.update((e["lab"], p) for p in PEAKS)
+                elif e["scope"] == "shared_member" and e.get("gpu_busy"):
+                    unknown.add((e["lab"], "gpu"))
+                elif e["scope"] == "shared_container" and e["lab"] in labs:
+                    for p in LAB_PEAKS["shared_container"]:
+                        if p != "memory" or group.get("version", 1) == 2:
+                            peak(labs[e["lab"]], p, e.get(p + "_peak"), e.get(p + "_peak_ts"))
+    for lab, p in unknown:
+        if lab in labs:
+            labs[lab].update({p + "_peak": None, p + "_peak_ts": None})
     return dict(subjects=list(subjects_.values()), labs=list(labs.values()))
 
 
@@ -274,11 +304,17 @@ LAB_PARTS = {
     "shared_container": ("cpu_avg", "memory_avg", "rx", "tx", "read", "write"),
     "shared_member": ("gpu_avg", "gpu_busy"),
 }
+# The same for the most that was used at one time.
+LAB_PEAKS = {
+    "account": PEAKS,
+    "shared_container": ("cpu", "memory", "network", "io"),
+    "shared_member": ("gpu",),
+}
 # What cannot be measured for each kind of entry. It is reported as empty, because
 # a zero would read as "used nothing".
 NOT_MEASURED = {
     "shared_container": ("gpu_avg", "gpu_busy"),
-    "shared_member": ("cpu_avg", "rx", "tx", "read", "write"),
+    "shared_member": ("cpu_avg", "read", "write"),
 }
 
 
@@ -316,13 +352,15 @@ def report(summary, since, until):
         for name in ("cpu", "memory", "gpu"):
             r[name + "_avg"] = average(e, name, span)
         r.update({k: None for k in NOT_MEASURED.get(e["scope"], ())})
+        if e["scope"] == "shared_member" and not e["network_s"]:
+            r.update(rx=None, tx=None)
         rows.append(r)
     rows.sort(key=lambda r: (r["lab"], r["user"]))
     labs = {e["lab"]: dict(e) for e in summary.get("labs", [])}
     for r in rows:
         labs.setdefault(r["lab"], dict(lab=r["lab"]))
     for lab in labs.values():
-        for k in ("used_first", "used_first_ts", "used_last", "used_last_ts", "capacity"):
+        for k in ("used_first", "used_first_ts", "used_last", "used_last_ts", "capacity", *no_peaks()):
             lab.setdefault(k, None)
         lab["storage_change"] = (
             lab["used_last"] - lab["used_first"]
@@ -347,6 +385,15 @@ def report(summary, since, until):
     )
 
 
+def only(summary, lab, user):
+    """The part of a summary that is about one account, or about a whole lab without `user`."""
+    return dict(
+        summary,
+        subjects=[e for e in summary["subjects"] if e["lab"] == lab and user in (None, e["user"])],
+        labs=[e for e in summary["labs"] if e["lab"] == lab],
+    )
+
+
 def trend(pieces, lab, user, step):
     """One point per `step` seconds for one account, or for a whole lab without `user`.
 
@@ -365,18 +412,14 @@ def trend(pieces, lab, user, step):
             # Collecting may have paused for a part of it. No time at all means that nothing ran.
             ran = max((e["seconds"] for e in summary["subjects"]), default=0)
             measured += min(ran, end - start) or end - start
-            mine.append(
-                dict(
-                    summary,
-                    subjects=[e for e in summary["subjects"] if e["lab"] == lab and user in (None, e["user"])],
-                    labs=[e for e in summary["labs"] if e["lab"] == lab],
-                )
-            )
+            mine.append(only(summary, lab, user))
         totals = report(merge(mine, 0), 0, measured)
         row = next(iter(totals["labs" if user is None else "subjects"]), None)
         if row is None:
             continue
-        parts = [e for e in totals["subjects"] if e["scope"] != "shared_member" and e["seconds"]]
+        parts = [e for e in totals["subjects"] if (user is not None or e["scope"] != "shared_member") and e["seconds"]]
+        # The connections of an account may have been counted for a part of the time only.
+        missed = max(0, row["seconds"] - row["network_s"]) if row.get("scope") == "shared_member" else 0
 
         def rate(name, keys):
             if any(row[k] is None for k in keys):
@@ -385,7 +428,7 @@ def trend(pieces, lab, user, step):
                 return 0
             # Counters also grow while nothing is collected. That must not show as a burst afterwards.
             fastest = [e[name + "_peak"] for e in parts if e[name + "_peak"] is not None]
-            return min(sum(row[k] for k in keys) / long, sum(fastest)) if fastest else None
+            return min(sum(row[k] for k in keys) / max(1, long - missed), sum(fastest)) if fastest else None
 
         points.append(
             dict(

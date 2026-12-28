@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
+{% import '_units.html' as units %}
 {% block title %}서버 알림 | 기록 | {% endblock %}
 {% block content %}
 {% include 'records_tabs.html' %}
@@ -21,8 +22,12 @@
         <td class="record-when">{{parts.record_time(r.time)}}</td>
         <td class="record-result"><span class="state {{r.mark}}">{{r.level}}</span></td>
         <td class="record-target">{{parts.lab_name(r.title)}}{% if r.accounts %} <span class="note" translate="no">{{r.accounts|join(', ')}}</span>{% endif %}</td>
-        <td class="cell-title">{{r.text}}</td>
-        <td class="cell-actions record-by"><a href="/records?start={{r.time[:10]}}&amp;end={{r.time[:10]}}&amp;lab={{r.lab|urlencode}}">사용량</a></td>
+        <td class="cell-title">{{r.text}}{% if r.rate %} <span class="note">{{units.rate(r.rate)}}</span>{% endif %}</td>
+        <td class="cell-actions record-by">
+          {%- if r.about == 'container' %}<a href="/containers/{{r.lab|urlencode}}">컨테이너</a>
+          {%- elif r.about == 'disk' %}<a href="/labs/{{r.lab|urlencode}}/storage">디스크</a>
+          {%- else %}<a href="/records?start={{r.time[:10]}}&amp;end={{r.time[:10]}}{{ '&amp;metric=network'|safe if r.about }}&amp;lab={{r.lab|urlencode}}">사용량</a>{% endif -%}
+        </td>
       </tr>
     {% endfor %}
     </tbody>

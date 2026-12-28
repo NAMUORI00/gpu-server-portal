@@ -1019,7 +1019,7 @@
   "CPU 사용량": "CPU usage",
   "메모리 사용량": "Memory usage",
   "한도 변경": "Change limits",
-  "현재 사용량": "In use",
+  "현재 사용량": "Current use",
   "바로 적용": "Applies at once",
   "다시 시작 필요": "Needs a restart",
   "다시 만들기 필요": "Needs recreating",
@@ -1144,5 +1144,13 @@
   "서버 주소 설정을 확인하세요.": "Check the server address in the settings.",
   "안내서 추가 항목 설정을 확인하세요.": "Check the extra guide fields in the settings.",
   "안내서 추가 항목 길이를 확인하세요.": "An extra guide field in the settings is too long.",
-  "이용 안내서를 만들지 못했습니다": "Could not make the access guide"
+  "이용 안내서를 만들지 못했습니다": "Could not make the access guide",
+  "시스템이 쓴 양과 아주 짧은 연결은 계정별 값에 들어가지 않습니다.": "System traffic and very short connections are not counted for accounts.",
+  "이 기간에는 계정별로 재지 못한 때가 있습니다.": "Part of this period was not measured per account.",
+  "그래프는 {time} 평균이고, 점은 1분 평균이 가장 높았던 때입니다.": "The chart shows {time} averages. The dot marks the highest one-minute average.",
+  "CPU와 디스크 입출력은 컨테이너 전체로만 잴 수 있습니다.": "CPU and disk I/O can only be measured for the whole container.",
+  "네트워크 50 MB/s 초과": "Network above 50 MB/s",
+  "24시간 최고": "24-hour peak",
+  "24시간 전송량": "24-hour traffic",
+  "공용 컨테이너의 계정은 TCP 연결의 합": "for accounts of a shared container, the sum of their TCP connections"
 }

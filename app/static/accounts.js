@@ -67,8 +67,10 @@
   function open() {
     for (const dialog of windows) {
       const named = location.hash === "#" + dialog.id;
-      if (named && !dialog.open) dialog.showModal();
-      else if (!named && dialog.open) dialog.close();
+      if (named && !dialog.open) {
+        dialog.showModal();
+        dialog.dispatchEvent(new Event("opened"));
+      } else if (!named && dialog.open) dialog.close();
     }
   }
   windows.forEach((dialog) =>

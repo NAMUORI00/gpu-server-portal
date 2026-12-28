@@ -53,17 +53,20 @@
     const node = svg("svg", { viewBox: "0 0 400 100", preserveAspectRatio: "none" }),
       area = svg("path", { class: "chart-area" }),
       line = svg("path", { class: "chart-line" }),
+      dot = svg("path", { class: "chart-end" }),
       guide = svg("line", { class: "chart-guide", y1: 0, y2: 100, visibility: "hidden" });
-    node.append(...marks.map((at) => svg("line", { class: "chart-grid", x1: 0, x2: 400, y1: at, y2: at })), area, line, guide);
+    node.append(...marks.map((at) => svg("line", { class: "chart-grid", x1: 0, x2: 400, y1: at, y2: at })), area, line, dot, guide);
     let x;
     return {
       node,
+      dot, // where one value of the line is marked, such as its last or its highest one
       // gap: seconds without a value after which the line is left empty. Gives back where the line ends.
       // A line that began before `from` comes in from the left edge.
       draw(points, { from, to, top, gap }) {
         x = (ts) => ((400 * (ts - from)) / Math.max(1, to - from)).toFixed(1);
         const at = (ts, value) => x(ts) + " " + (100 - 100 * Math.max(0, Math.min(1, value / top))).toFixed(1),
           pieces = [];
+        this.mark = (p) => dot.setAttribute("d", p ? "M" + at(p.ts, p.value) + "h0" : "");
         let before = null;
         for (const p of points) {
           const measured = Number.isFinite(p.value);
@@ -87,7 +90,9 @@
     };
   }
 
-  function chart(container, points, { label, format, max = null, from = Infinity, to = 0 }) {
+  // peak: { ts, value } of the highest single minute, which the averages drawn here do not show. A dot stands
+  // at its time and height, and the words at the point of the line that holds it tell it.
+  function chart(container, points, { label, format, max = null, from = Infinity, to = 0, peak = null }) {
     const box = html("div", "chart"),
       known = points.filter((p) => Number.isFinite(p.value));
     container.append(box);
@@ -97,7 +102,7 @@
     }
     from = Math.min(from, points[0].ts);
     to = Math.max(to, points[points.length - 1].ts);
-    const top = max || ceiling(Math.max(...known.map((p) => p.value)) || 1),
+    const top = max || ceiling(Math.max(...known.map((p) => p.value), peak?.value || 0) || 1),
       span = Math.max(1, to - from),
       steps = points.slice(1).map((p, i) => p.ts - points[i].ts).sort((a, b) => a - b),
       drawing = sheet([0, 50, 100]),
@@ -107,6 +112,9 @@
     plot.setAttribute("aria-label", label + ", " + t("마지막 값") + " " + format(known[known.length - 1].value));
     plot.dataset.key = "chart-" + label;
     drawing.draw(points, { from, to, top, gap: 3 * (steps[steps.length >> 1] || span) });
+    drawing.mark(peak);
+    // A point stands for the time before it.
+    const highest = peak && (known.find((p) => p.ts >= peak.ts) || known[known.length - 1]);
 
     const label3 = (ts) => html("span", "", clock(ts, span));
     box.append(
@@ -121,7 +129,10 @@
       const p = points[index];
       drawing.point(p.ts);
       show(
-        window.OrviaUnits.when(p.ts * 1000) + "\n" + (Number.isFinite(p.value) ? format(p.value) : t("재지 못함")),
+        window.OrviaUnits.when(p.ts * 1000) +
+          "\n" +
+          (Number.isFinite(p.value) ? format(p.value) : t("재지 못함")) +
+          (p === highest ? "\n" + t("최고") + " " + format(peak.value) + ", " + window.OrviaUnits.when(peak.ts * 1000) : ""),
         plot,
         event,
       );

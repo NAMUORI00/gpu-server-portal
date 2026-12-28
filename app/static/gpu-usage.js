@@ -43,13 +43,32 @@
     return facts;
   };
 
+  // more: further facts below the GPUs, as [name, value]. href: where the days before are found.
   function renderAccount(target, devices, options = {}) {
     const t = options.translate || ((s) => s),
-      box = node("section", "", "section");
-    box.append(node("h3", t("GPU 사용량")));
+      more = options.more || [],
+      box = node("section", "", "section"),
+      head = node("h3", t(more.length ? "현재 사용량" : "GPU 사용량"));
+    if (options.href) {
+      const top = node("div", "", "section-head"),
+        past = node("a", t("지난 사용량"));
+      past.href = options.href;
+      top.append(head, past);
+      box.append(top);
+    } else box.append(head);
     if (options.stale || !Array.isArray(devices)) box.append(node("p", why(options, t), "note"));
-    else if (!devices.length) box.append(node("p", t("배정된 GPU 없음"), "note"));
-    else box.append(list(devices.map((d) => line(d.index, parts(d, t), d.status === "partial" && t("재지 못한 작업이 있어 실제보다 적을 수 있습니다.")))));
+    else if (!devices.length && !more.length) box.append(node("p", t("배정된 GPU 없음"), "note"));
+    else
+      box.append(
+        list([
+          ...devices.map((d) => line(d.index, parts(d, t), d.status === "partial" && t("재지 못한 작업이 있어 실제보다 적을 수 있습니다."))),
+          ...more.map(([name, value]) => {
+            const row = node("div", "");
+            row.append(node("dt", t(name)), node("dd", value));
+            return row;
+          }),
+        ]),
+      );
     target.append(box);
   }
 

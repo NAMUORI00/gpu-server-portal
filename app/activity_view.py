@@ -86,13 +86,15 @@ RESULTS = {
     "denied": {"denied"},
 }
 
-# What the minute-by-minute record notes about containers and disks, how it is marked and what the mark means.
+# What the minute-by-minute record notes about containers, disks and the network, how it is marked and where it leads.
 ALERTS = {
-    "started": ("컨테이너 켜짐", ""),
-    "stopped": ("컨테이너 꺼짐", "is-warn"),
-    "restarted": ("컨테이너 다시 시작", ""),
-    "mount_missing": ("디스크 연결 끊김", "is-bad"),
-    "storage_high": ("디스크 90% 초과", "is-warn"),
+    "started": ("컨테이너 켜짐", "", "container"),
+    "stopped": ("컨테이너 꺼짐", "is-warn", "container"),
+    "restarted": ("컨테이너 다시 시작", "", "container"),
+    "mount_missing": ("디스크 연결 끊김", "is-bad", "disk"),
+    "storage_high": ("디스크 90% 초과", "is-warn", "disk"),
+    # The collector sets this limit (telemetry.HEAVY) and writes the measured rate behind the name.
+    "network_heavy": ("네트워크 50 MB/s 초과", "is-warn", "network"),
 }
 LEVELS = {"is-bad": "위험", "is-warn": "주의", "": "정보"}
 
@@ -135,27 +137,32 @@ def events(data):
 
 
 def alerts(found, labs):
-    """Container and disk events as rows for the screen.
+    """Container, disk and network events as rows for the screen.
 
     Accounts are named where each has its own container. A shared one stops for all of them, so
-    one name alone is from the time before the lab shared a container.
+    one name alone is from the time before the lab shared a container. Heavy use of the network
+    names the accounts that had a good part in it.
     """
     known = {l["id"]: l for l in labs}
     rows = []
     for e in found:
         lab = known.get(e["lab"], {})
-        text, mark = ALERTS.get(e["kind"], (e["kind"], "is-warn"))
+        kind, _, rate = e["kind"].partition(":")
+        text, mark, about = ALERTS.get(kind, (kind, "is-warn", ""))
         alone = len(e["subjects"]) == 1 and len(lab.get("users", [])) != 1
-        own = alone or lab.get("account_layout", "shared") != "shared"
+        own = about == "network" or about == "container" and (alone or lab.get("account_layout", "shared") != "shared")
         rows.append(
             dict(
                 time=datetime.datetime.fromtimestamp(e["ts"]).isoformat(" ", "minutes"),
                 lab=e["lab"],
                 title=lab.get("title") or e["lab"],
-                accounts=e["subjects"] if own and e["kind"] in ("started", "stopped", "restarted") else [],
+                accounts=[name for name in e["subjects"] if name] if own else [],
                 text=text,
+                rate=int(rate) if rate.isdigit() else None,
                 mark=mark,
                 level=LEVELS[mark],
+                # The pages of a lab that is gone are gone too. Its records stay.
+                about=about if lab or about == "network" else "",
             )
         )
     return rows

@@ -263,13 +263,26 @@ class RecordTests(unittest.TestCase):
         found = [dict(ts=at, kind=kind, lab=lab, subjects=[name]) for kind, lab, name in [("stopped", "box", "alice"), ("stopped", "one", "carol"), ("storage_high", "box", "Box")]]
         self.assertEqual([r["accounts"] for r in activity_view.alerts(found, labs)], [["alice"], [], []])
 
+    def test_heavy_network_use_names_its_accounts_and_leads_to_the_records(self):
+        import telemetry
+
+        labs = [dict(id="box", title="Box", account_layout="shared", users=["alice", "bob"])]
+        found = [dict(ts=0, kind=kind, lab=lab, subjects=names) for kind, lab, names in [("network_heavy:93400000", "box", ["bob", "alice"]), ("network_heavy:60000000", "box", [""]), ("stopped", "box", [""]), ("storage_high", "box", ["Box"]), ("mount_missing", "gone", ["Gone"]), ("network_heavy:60000000", "gone", ["carol"])]]
+        rows = activity_view.alerts(found, labs)
+        self.assertEqual([r["accounts"] for r in rows], [["bob", "alice"], [], [], [], [], ["carol"]])
+        self.assertEqual([r["rate"] for r in rows], [93400000, 60000000, None, None, None, 60000000])
+        # The pages of a lab that is gone are gone too.
+        self.assertEqual([r["about"] for r in rows], ["network", "network", "container", "disk", "", "network"])
+        # The words name the limit that is measured against.
+        self.assertEqual(rows[0]["text"], "네트워크 %d MB/s 초과" % (telemetry.HEAVY / 1e6))
+
     def test_every_kind_and_result_can_be_shown(self):
         self.assertEqual({kind for kind, _ in activity_view.ACTIONS.values()}, set(activity_view.KINDS))
         self.assertLessEqual(set(activity_view.JOBS), set(activity_view.ACTIONS))
         self.assertLessEqual(set().union(*activity_view.RESULTS.values()), set(activity_view.OUTCOMES))
         labels = [label for _, label in activity_view.ACTIONS.values()] + list(activity_view.KINDS.values())
-        labels += list(activity_view.OUTCOMES.values()) + [label for label, _ in activity_view.ALERTS.values()]
-        labels += [activity_view.LEVELS[mark] for _, mark in activity_view.ALERTS.values()]
+        labels += list(activity_view.OUTCOMES.values()) + [label for label, *_ in activity_view.ALERTS.values()]
+        labels += [activity_view.LEVELS[mark] for _, mark, _ in activity_view.ALERTS.values()]
         from i18n import TRANSLATIONS
 
         for label in labels:

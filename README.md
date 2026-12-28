@@ -14,6 +14,7 @@ The portal maps a GPU server into laboratories, accounts and shared storage. Ope
 - CPU/memory limits, online storage growth for managed ext4 loop devices and live file backups.
 - User/path storage accounting: allocated blocks, hidden caches, ranked paths and explicit partial results, with low-priority cached scans.
 - Minute-level CPU, memory, GPU, network packet/byte and runtime metrics; seven-day retention and 2-hour/24-hour/7-day views.
+- Network use, highest speed and its time per laboratory and per account, also for accounts that share one container; heavy use is noted among the server alerts.
 - Process names and status-change events; no command arguments, packet payloads or file contents are collected by monitoring.
 - English/Korean UI and access PDFs generated from registered configuration. Passwords are excluded from PDFs.
 

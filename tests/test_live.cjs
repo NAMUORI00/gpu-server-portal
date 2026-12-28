@@ -37,7 +37,7 @@ function open() {
     live.take({ ts: NOW + seconds, memory_used_gib: 100, cpu_ticks: { total: counted, idle }, gpus: [{ index: 0, util, used: 2048 }, { index: 1, util: null, used: 0 }] });
   };
   const drawn = (key, name, options) => {
-    const [area, line, guide, dot] = live.line(key, name, options).children.slice(2);
+    const [area, line, dot, guide] = live.line(key, name, options).children.slice(2);
     const pieces = line.d.split('M').filter(Boolean).map(piece => piece.split('L').map(p => p.split(' ').map(parseFloat)));
     return { pieces, dot: dot.d, guide };
   };

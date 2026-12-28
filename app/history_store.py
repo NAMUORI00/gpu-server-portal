@@ -329,8 +329,9 @@ def quarters(c, since, until, usage):
 def recent(c, since, until):
     """The minutes of the last hours as the start page draws them: one list per line, all as long as "ts".
 
-    Percent for the CPU and the GPUs, cores for a lab's CPU, GB of 1,024 MB for memory. None was not
-    measured. Samples are large, so only these figures are kept of each one while the next is read.
+    Percent for the CPU and the GPUs, cores for a lab's CPU, GB of 1,024 MB for memory, bytes a second for
+    a lab's network. None was not measured. Samples are large, so only these figures are kept of each one
+    while the next is read.
     """
     rows, last = [], {}
     figure = lambda value, unit=1: None if value is None else round(value / unit, 1)
@@ -349,6 +350,8 @@ def recent(c, since, until):
             for name, key, unit in (("cpu", "cpu", 100), ("memory", "memory_used", 2**30)):
                 known = [a[key] for a in containers if a.get(key) is not None]
                 row[name + "-" + lab] = figure(sum(known), unit) if known else None
+            known = [a["rates"]["rx"] + a["rates"]["tx"] for a in containers if a.get("rates")]
+            row["network-" + lab] = round(sum(known)) if known else None
         rows.append(row)
     return dict(
         lines={name: [row.get(name) for row in rows] for name in sorted({name for row in rows for name in row})},
@@ -357,7 +360,7 @@ def recent(c, since, until):
 
 
 def trend(c, since, until, lab, user, usage):
-    """How the use of one account, or of a whole lab without `user`, went over a period.
+    """How the use of one account, or of a whole lab without `user`, went over a period, and its totals.
 
     At most 125 points. Hours are drawn from the minute samples, longer periods from the
     quarter-hour totals behind the usage table.
@@ -366,7 +369,7 @@ def trend(c, since, until, lab, user, usage):
     unit = 60 if until - since <= 6 * 3600 else STEP
     step = max(1, -(-(until - since) // (125 * unit))) * unit
     if unit == STEP:
-        pieces = quarters(c, since, until, usage)
+        pieces = list(quarters(c, since, until, usage))
     else:
         samples = [
             json.loads(r[0])
@@ -377,4 +380,15 @@ def trend(c, since, until, lab, user, usage):
             for a, b in zip(samples, samples[1:])
             if b["ts"] - a["ts"] <= usage.GAP
         ]
-    return dict(step=step, from_ts=since, to_ts=until, points=usage.trend(pieces, lab, user, step))
+    totals = usage.report(usage.merge([usage.only(p[2], lab, user) for p in pieces], since), since, until)
+    if user is None:
+        row = next((l for l in totals["labs"] if l["lab"] == lab), {})
+    else:
+        row = next((e for e in totals["subjects"] if (e["lab"], e["user"]) == (lab, user)), {})
+    return dict(
+        step=step,
+        from_ts=since,
+        to_ts=until,
+        points=usage.trend(pieces, lab, user, step),
+        total={k: row.get(k) for k in ("rx", "tx", *usage.no_peaks())},
+    )
