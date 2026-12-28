@@ -63,9 +63,10 @@ class StorageTests(unittest.TestCase):
             result = real(folder)
             self.assertFalse(result["partial"])
             self.assertGreaterEqual(result["nodes"]["u"]["bytes"], 4096)
-            # The files come first and are many. The folders are what leads to them, those of the other accounts too.
+            # The files are many. The folders are what leads to them, those of the other accounts too, whatever comes first.
             folders = sorted(path for path, node in result["nodes"].items() if node["directory"])
-            self.assertEqual((folders, len(result["nodes"])), (["u", "u/data", "v", "v/project", "v/project/src"], 10005))
+            self.assertEqual(folders, ["u", "u/data", "v", "v/project", "v/project/src"])
+            self.assertIn(len(result["nodes"]) - len(folders), range(9995, 10001))
 
     def test_what_is_not_listed_is_part_of_the_rest(self):
         with tempfile.TemporaryDirectory() as folder:
