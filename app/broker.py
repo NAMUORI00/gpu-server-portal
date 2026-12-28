@@ -135,6 +135,7 @@ def snapshot():
                 account_layout=s.get('account_layout', 'separate'),
                 account_backend=s.get('account_backend', 'bind_files'),
                 home_only=s.get('account_layout') == 'shared' and not s.get('shared_folder'),
+                shared_folder=bool(s.get('shared_folder')),
                 gpu=s["index"],
                 gpu_indices=s.get("indices", [s["index"]]),
                 managed=s.get("managed", False),
@@ -412,6 +413,7 @@ def process_request(req):
                 import hotops
 
                 result = hotops.dispatch(req)
+                CACHE.clear()
             else:
                 result = operate(req)
         if req.get("action") not in {

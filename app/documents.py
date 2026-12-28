@@ -29,21 +29,21 @@ WORDS = {
         own_port="계정별\u00a0포트",
         home="개인 폴더",
         terminal=("터미널에 입력", "`{}`"),
-        password=("비밀번호 입력", "처음이면 `yes`를 먼저 입력하세요. 전달받은 비밀번호는 입력해도 보이지 않습니다."),
+        password=("비밀번호 입력", "처음 접속할 때는 `yes`를 먼저 입력하세요. 전달받은 비밀번호는 입력해도 보이지 않습니다."),
         code=("VS Code 사용", "Remote - SSH 확장을 설치하고 같은 명령으로 접속하세요."),
         gpus="{1} {0}개, GPU 메모리 각 {2}",
-        gpu="{1}, GPU 메모리 {2}",
+        gpu="{1} {0}개, GPU 메모리 {2}",
         core="{} 코어",
         cores="{} 코어",
         up_to="최대 {}",
         no_limit="제한 없음",
         whole_server="서버 전체 {}",
-        by_server="서버 전체가 제한 없이 함께 사용",
+        by_server="모든 연구실이 제한 없이 함께 사용",
         by_lab="연구실 전체가 함께 사용",
         private="`{}` 개인 폴더, 다른 일반 사용자는 볼\u00a0수\u00a0없음",
         common="`/shared` 연구실 계정이 함께 쓰는 폴더",
         standard=("일반 사용자", "개인 폴더에 패키지 설치 가능"),
-        admin=("컨테이너 관리자", "sudo로 시스템 패키지 설치 가능"),
+        admin=("컨테이너 관리자", "`sudo`로 시스템 패키지 설치 가능"),
         passwd="접속한 뒤 `passwd` 입력",
         labels=dict(
             gpu="GPU",
@@ -74,23 +74,23 @@ WORDS = {
         port="port\u00a0{}",
         own_port="own\u00a0port",
         home="Personal folder",
-        terminal=("In a terminal", "`{}`"),
-        password=("Password", "Answer `yes` the first time. Your password stays hidden as you type."),
-        code=("In VS Code", "Install the Remote - SSH extension and connect with the same command."),
-        gpus="{0} x {1}, {2} of GPU memory each",
-        gpu="{1}, {2} of GPU memory",
+        terminal=("Use a terminal", "`{}`"),
+        password=("Enter password", "Type `yes` the first time you connect. The password stays hidden as you type."),
+        code=("Use VS Code", "Install the Remote - SSH extension and connect with the same command."),
+        gpus="{0} \u00d7 {1}, {2} of GPU memory each",
+        gpu="{0} \u00d7 {1}, {2} of GPU memory",
         core="{} core",
         cores="{} cores",
         up_to="up to {}",
         no_limit="no limit",
         whole_server="{} in the whole server",
-        by_server="shared server-wide without a limit",
+        by_server="shared by all labs, no limit",
         by_lab="shared by the lab",
-        private="`{}` personal, closed to other standard users",
-        common="`/shared` shared by the accounts of the lab",
+        private="`{}` personal folder, other standard users cannot open it",
+        common="`/shared` folder for all accounts of the lab",
         standard=("Standard user", "can install packages in the personal folder"),
-        admin=("Container admin", "can install system packages with sudo"),
-        passwd="Change it with `passwd` after signing in",
+        admin=("Container admin", "can install system packages with `sudo`"),
+        passwd="Run `passwd` after signing in",
         labels=dict(
             gpu="GPU",
             cpu="CPU",
@@ -100,7 +100,7 @@ WORDS = {
             image="Image",
             home="Folders",
             permissions="Permissions",
-            password_change="Password",
+            password_change="Change password",
         ),
     ),
 }
@@ -112,8 +112,8 @@ ICONS = dict(
     environment="image",
     image="image",
     home="folder",
-    permissions="person",
-    password_change="key",
+    permissions="shield",
+    password_change="lock",
 )
 
 
@@ -195,7 +195,7 @@ def compose(settings, data, lab, accounts, lang="ko", note="", selected_accounts
             words["own_container" if layout == "separate" else "lab_container"],
             ", ".join(filter(None, [host, words["port"].format(port) if port else words["own_port"] if users else ""])),
         ),
-        ("home", "home", words["home"], f"`/home/{person}`"),
+        ("home", "home", words["home"], f"`{home(person)}`"),
     ]
     steps = [
         ("terminal", words["terminal"][0], words["terminal"][1].format(connect(port or words["any_port"], person, host or words["any_host"]))),
@@ -227,6 +227,10 @@ def compose(settings, data, lab, accounts, lang="ko", note="", selected_accounts
     )
 
 
+def home(person):
+    return "/root" if person == "root" else "/home/" + person
+
+
 def _resources(data, lab, accounts, words, layout, environment, person):
     """What the accounts work with, as (id, text) pairs. An empty text is a thing that is not known."""
     say = lambda *parts: ", ".join(filter(None, parts))
@@ -236,6 +240,7 @@ def _resources(data, lab, accounts, words, layout, environment, person):
     total = memory(data["memory_total_gib"]) if data.get("memory_total_gib") else ""
     size = lab.get("storage_gb") if lab.get("storage_gb") is not None else lab.get("allocated_gb")
     cores = lambda n: words["core" if n == 1 else "cores"].format(_number(n))
+    cpu = say(model, cores(data["cpu_count"]) if data.get("cpu_count") else "")
 
     def limits(key, amount, server, limited, free):
         """One line when the accounts have one limit. Else the server, then a line for each limit with its accounts."""
@@ -249,9 +254,10 @@ def _resources(data, lab, accounts, words, layout, environment, person):
 
     def permissions():
         """Sudo is promised only where the settings of the container let it work."""
-        known = [u for u in accounts if u.get("permissions")]
+        people = [u for u in accounts if u["name"] != "root"]
+        known = [u for u in people if u.get("permissions")]
         admins = [u["name"] for u in known if u["permissions"].get("container_sudo") and u["permissions"].get("status") == "configured"]
-        if len(admins) in (0, len(accounts)):
+        if len(admins) in (0, len(people)):
             return ", ".join(words["admin" if admins else "standard"]) if known else ""
         return "{}: {}\n{} ({}): {}".format(*words["standard"], words["admin"][0], ", ".join(admins), words["admin"][1])
 
@@ -260,7 +266,7 @@ def _resources(data, lab, accounts, words, layout, environment, person):
         if g["index"] in lab.get("gpu_indices", [lab.get("gpu")]):
             kind = (g.get("name") or "GPU", memory(g["total"] / 1024))
             kinds[kind] = kinds.get(kind, 0) + 1
-    folders = [words["private"].format("/home/" + person) if layout else ""]
+    folders = [words["private"].format(home(person)) if layout else ""]
     if lab.get("shared_folder", layout == "shared" and not lab.get("home_only")):
         folders.append(words["common"])
     # The fingerprint of an image tells a reader nothing.
@@ -269,7 +275,7 @@ def _resources(data, lab, accounts, words, layout, environment, person):
     image = named(lab.get("image") or "")
     return [
         ("gpu", "\n".join(words["gpus" if n > 1 else "gpu"].format(n, *kind) for kind, n in kinds.items())),
-        ("cpu", limits("cpu", cores, model, lambda own: begin(say(model, own)), model)),
+        ("cpu", limits("cpu", cores, cpu, lambda own: begin(say(model, own)), cpu and begin(say(cpu, words["by_server"])))),
         ("memory", limits("ram", memory, words["whole_server"].format(total) if total else "", begin, begin(say(total, words["by_server"])))),
         ("storage", say(disk(size), words["by_lab"]) if size is not None else ""),
         ("environment", environment),

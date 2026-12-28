@@ -66,7 +66,7 @@
   const labAt = (id) => data.labs.find((lab) => lab.id === id);
   const labPath = (id, part) => "/labs/" + encodeURIComponent(id) + (part ? "/" + part : "");
   const memoryOf = (gpu) => U.memoryPair(gpu.used / 1024, gpu.total / 1024);
-  const accounts = (n) => t("#accounts") + " " + n; // the plural in English
+  const accounts = (n) => fill(n === 1 ? "#one-account" : "#many-accounts", { n });
   const degrees = (gpu) => (U.missing(gpu.temp) ? "" : gpu.temp + " °C");
   // On the map a lab keeps its colour: its mark, its wires and the lines of its GPUs.
   const labColor = (lab) => "var(--lab-" + (data.labs.indexOf(lab) % 6) + ")";
@@ -374,6 +374,11 @@
         el("p", "meta-line", P.state(...about[0]), el("span", "", t(about[1])), ...(about[2] ? [] : [el("span", "tag", t("읽기 전용"))])),
       ),
     ]);
+    put($("lab-window-late"), late ? [
+      lasting("window-late", data.updated, () =>
+        el("p", "meta-line", P.state("is-warn", "새 값을 받지 못함"), el("span", "note", fill("{time} 기준", { time: data.updated }))),
+      ),
+    ] : []);
     put($("lab-window-usage"), usageRows(lab));
     lead("", labPath(lab.id));
     lead("records", "/records?lab=" + encodeURIComponent(lab.id));

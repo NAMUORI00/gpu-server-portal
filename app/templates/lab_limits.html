@@ -7,7 +7,7 @@
 {% set several = not shared and limits.list|length > 1 %}
 {%- macro usage_time() -%}<div class="meta-line"><span data-usage-time>재는 중</span><a href="/records?lab={{lab.id|urlencode}}">지난 사용량</a></div>{%- endmacro -%}
 {# Somebody set this number, so it is written in full and not rounded like a measured one. #}
-{%- macro limit(value, unit) -%}{% if value %}{{'{:,.2f}'.format(value).rstrip('0').rstrip('.')}} {{unit}}{% else %}제한 없음{% endif %}{%- endmacro -%}
+{%- macro limit(value, unit) -%}{% if value %}{{'{:,.2f}'.format(value).rstrip('0').rstrip('.')}} {% if value == 1 and unit == '코어' %}<span data-word="#core">코어</span>{% else %}{{unit}}{% endif %}{% else %}제한 없음{% endif %}{%- endmacro -%}
 <div data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if shared else 'no' }}">
 {% if not shared %}
 <section class="section">
@@ -51,7 +51,7 @@
     {% set value = first[kind] %}
     <div class="row limit-row" role="group" aria-label="{{name}} 한도" data-limit="{{kind}}">
       <div><h3>{{name}}</h3>{% if shared %}<p><span>현재 사용량</span> <span class="nowrap" data-total-detail="{{ 'cpu' if kind == 'cpu' else 'memory' }}">재는 중</span></p>{% endif %}</div>
-      <button type="button" role="switch" class="toggle" aria-checked="{{ 'true' if value else 'false' }}" aria-label="{{name}} 한도"{{ ' disabled' if not lab.writable else '' }}><i></i></button>
+      <label class="limit-on"><span>한도</span><button type="button" role="switch" class="toggle" aria-checked="{{ 'true' if value else 'false' }}" aria-label="{{name}} 한도"{{ ' disabled' if not lab.writable else '' }}><i></i></button></label>
       <input type="hidden" name="{{kind}}" value="{{ '%.12g'|format(value) }}">
       <span class="note" data-limit-off{{ ' hidden' if value else '' }}>제한 없음</span>
       <input type="range" min="{{low}}" max="{{total}}" step="{{low}}" value="{{ '%.12g'|format(value or [start, total]|min) }}" data-pair="{{kind}}-value" aria-label="{{name}} 한도"{{ '' if value and lab.writable else ' disabled' }}{{ '' if value else ' hidden' }}>
@@ -59,7 +59,7 @@
     </div>
     {% endfor %}
   </div>
-  {% if lab.writable %}<div class="apply-bar"><p role="status">{% for name, value, unit in [('CPU', first.cpu, '코어'), ('메모리', first.ram, 'GB')] %}<span class="part"><span>{{name}}</span> {{limit(value, unit)}}</span>{% endfor %}</p><button type="button" disabled>되돌리기</button><button class="primary" disabled>한도 적용</button></div>{% endif %}
+  {% if lab.writable %}<div class="apply-bar"><p role="status"></p><button type="button" disabled>변경 취소</button><button class="primary" disabled>한도 적용</button></div>{% endif %}
 </form>
 </div>
 <script src="/static/lab-configuration.js" defer></script>

@@ -46,13 +46,14 @@
         !text.toLocaleLowerCase().includes(words);
       if (!row.hidden) found++;
     }
-    document.querySelector("[data-account-count]").textContent = found;
+    document.querySelector("[data-account-count]").textContent = t(found === 1 ? "#one-account" : "#many-accounts").replace("{n}", found);
     document.querySelector("[data-account-empty]").hidden = found > 0 || !rows.length;
   }
   if (search) {
-    search.addEventListener("input", find);
-    filter.addEventListener("change", find);
-    window.addEventListener("pageshow", find);
+    const look = () => (window.orviaTrReady || Promise.resolve()).then(find);
+    search.addEventListener("input", look);
+    filter.addEventListener("change", look);
+    window.addEventListener("pageshow", look);
   }
 
   /* An end date that is past or comes within two weeks gets a mark. */
@@ -63,11 +64,15 @@
 
   /* The address names the account whose window is open: other pages lead to it, and going back closes it. */
   const windows = [...document.querySelectorAll("dialog.drawer")];
-  let cameFromList = false;
+  let cameFromList = false,
+    last = null;
+  // A change of the address takes the keyboard away from the list. After the window it goes back to the account there.
+  const back = () => last && !last.open && document.querySelector('a[href="#' + CSS.escape(last.id) + '"]')?.focus();
   function open() {
     for (const dialog of windows) {
       const named = location.hash === "#" + dialog.id;
       if (named && !dialog.open) {
+        last = dialog;
         dialog.showModal();
         dialog.dispatchEvent(new Event("opened"));
       } else if (!named && dialog.open) dialog.close();
@@ -75,14 +80,17 @@
   }
   windows.forEach((dialog) =>
     dialog.addEventListener("close", () => {
-      if (location.hash !== "#" + dialog.id) return;
-      if (cameFromList) history.back();
-      else history.replaceState(null, "", location.pathname + location.search);
+      if (location.hash === "#" + dialog.id) {
+        if (cameFromList) return history.back();
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+      back();
     }),
   );
   window.addEventListener("hashchange", () => {
     cameFromList = true;
     open();
+    back();
   });
   open();
 
@@ -95,11 +103,11 @@
           "[" + lab + "] " + t("GPU 서버 접속 안내"),
           "- " + t("계정") + ": " + user,
           "- " + t("접속 명령") + ": " + command,
-          "- " + t("개인 폴더") + ": /home/" + user,
+          "- " + t("개인 폴더") + ": " + (user === "root" ? "/root" : "/home/" + user),
           "- " + t("터미널 안내") + ": " + t("PowerShell 또는 터미널에 위 명령어를 붙여넣고 비밀번호를 입력하세요."),
           "- VS Code: " + t("Remote - SSH 확장 설치 후 Connect to Host에 위 주소를 입력하세요."),
         ].join("\n"),
-        "접속 안내 문구를 복사했습니다.",
+        "접속 안내를 복사했습니다.",
       );
     }),
   );

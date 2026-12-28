@@ -6,6 +6,6 @@
   {{parts.icon(picture, 'is-picture')}}
   <h1>{{title}}</h1>
   <p>{{text}}</p>
-  <a class="button primary" href="/">{{ '현황 보기' if session.linux_token else '로그인' }}</a>
+  <a class="button primary" href="{{again or '/'}}">{{ '다시 시도' if again else '현황으로 가기' if session.linux_token else '로그인' }}</a>
 </section>
 {% endblock %}

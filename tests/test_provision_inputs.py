@@ -1,4 +1,4 @@
-import pathlib, sys, unittest
+import pathlib, sys, tempfile, unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
@@ -14,6 +14,20 @@ class ProvisionInputs(unittest.TestCase):
         for p, t in [("other", "tag"), ("cuda", "tag;command"), ("cuda", "centos7")]:
             with self.assertRaises(ValueError):
                 environments.reference(p, t)
+
+    def test_an_environment_change_hands_on_that_a_gpu_stays_shared(self):
+        """reconfigure.apply refuses a GPU that another lab has as well, unless somebody has said that this is known."""
+        request = dict(lab="alpha", confirm="alpha", ack_downtime="yes", ack_recreate="yes", ack_shared="yes")
+        job = dict(id="job", kind="environment", lab="alpha", state="queued", message="")
+        hot = environments.hotops
+        with tempfile.TemporaryDirectory() as folder:
+            place = pathlib.Path(folder)
+            with patch.object(hot, "STATE", place), patch.object(hot, "ETC", place), patch.object(hot, "JOB_LOCK"), patch.object(hot, "save"), patch.object(
+                hot, "run", return_value="sha256:built"
+            ), patch.object(hot, "build_source", return_value="base"), patch.object(environments.reconfigure, "apply") as change:
+                environments.worker(request, "nvcr.io/nvidia/pytorch:26.09-py3", [dict(Id="a", Name="/box")], dict(users=[dict(name="alice", uid=1000)], index=3), job)
+        self.assertEqual(job["state"], "complete")
+        self.assertEqual({key: change.call_args.args[0][key] for key in ("ack_shared", "gpu_selection")}, dict(ack_shared="yes", gpu_selection="3"))
 
     def test_duplicate_account_rejected(self):
         with self.assertRaises(ValueError):

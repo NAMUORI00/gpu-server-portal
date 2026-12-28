@@ -81,7 +81,16 @@
      the lines are sorted by the first one, which has the bar.
      both: what that one is made of, told in the window only.
      peak: where the most of one minute and its time are found. point and write: the line over time. */
-  const PEAK_TIME = "최대 사용 시각";
+  const PEAK_TIME = "최대 사용 시각",
+    FASTEST_TIME = "최고 속도 시각",
+    // Where nothing was used there is no time of the most.
+    at = (key) => (r) => (r[key + "_peak"] ? r[key + "_peak_ts"] : null),
+    // What is missing in the values of an account, by the item.
+    MISSING = {
+      network: ["network_partly", "이 기간에는 계정별로 재지 못한 때가 있습니다."],
+      storage: ["storage_partly", "일부 폴더를 재지 못해 계정별 크기가 실제보다 작을 수 있습니다."],
+    },
+    missing = (key, rows) => key in MISSING && rows.some((r) => r[MISSING[key][0]]) && MISSING[key][1];
   const ITEMS = {
     gpu: {
       name: "GPU 메모리",
@@ -90,7 +99,7 @@
       columns: [
         ["사용 시간", (r) => r.gpu_busy, duration],
         ["최대 GPU 메모리", (r) => r.gpu_peak, U.memoryMib, "최대 사용량"],
-        [PEAK_TIME, (r) => r.gpu_peak_ts, when],
+        [PEAK_TIME, at("gpu"), when],
       ],
       peak: "gpu",
       point: (p) => over(p.gpu, 1024),
@@ -117,7 +126,7 @@
       columns: [
         ["평균 사용량", (r) => r.memory_avg, U.memoryBytes],
         ["최대 사용량", (r) => r.memory_peak, U.memoryBytes],
-        [PEAK_TIME, (r) => r.memory_peak_ts, when],
+        [PEAK_TIME, at("memory"), when],
       ],
       peak: "memory",
       point: (p) => over(p.memory, U.GIB),
@@ -129,7 +138,7 @@
       columns: [
         ["평균 사용량", (r) => r.cpu_avg, cores],
         ["최대 사용량", (r) => r.cpu_peak, cores],
-        [PEAK_TIME, (r) => r.cpu_peak_ts, when],
+        [PEAK_TIME, at("cpu"), when],
       ],
       peak: "cpu",
       point: (p) => over(p.cpu, 100),
@@ -142,7 +151,7 @@
       columns: [
         ["전송량", (r) => plus(r.rx, r.tx), U.transfer],
         ["최고 속도", (r) => r.network_peak, U.rate],
-        [PEAK_TIME, (r) => r.network_peak_ts, when],
+        [FASTEST_TIME, at("network"), when],
       ],
       both: [
         ["받음", (r) => r.rx, U.transfer],
@@ -151,6 +160,7 @@
       peak: "network",
       point: (p) => p.network,
       write: U.rate,
+      note: "전송량은 받은 양과 보낸 양의 합이고, 최고 속도는 1분 평균 가운데 가장 높은 값입니다.",
     },
     disk: {
       name: "디스크 입출력",
@@ -158,7 +168,7 @@
       columns: [
         ["입출력량", (r) => plus(r.read, r.write), U.transfer],
         ["최고 속도", (r) => r.io_peak, U.rate],
-        [PEAK_TIME, (r) => r.io_peak_ts, when],
+        [FASTEST_TIME, at("io"), when],
       ],
       both: [
         ["읽기", (r) => r.read, U.transfer],
@@ -167,6 +177,7 @@
       peak: "io",
       point: (p) => p.io,
       write: U.rate,
+      note: "입출력량은 읽은 양과 쓴 양의 합이고, 최고 속도는 1분 평균 가운데 가장 높은 값입니다.",
     },
   };
   // One figure of a lab or an account. The disk of a lab is told together with its size.
@@ -207,8 +218,6 @@
   const titleOf = (id) => data.latest.disks.find((d) => d.lab === id)?.title || id;
   // The line of a whole lab. Its own disk is measured directly, so it is not the sum of its folders.
   const ofLab = (l) => ({ ...l, user: "", storage_last: l.used_last, storage_last_ts: l.used_last_ts });
-  // An account of a shared container whose connections were counted for a part of the time only.
-  const partly = (r) => r.scope === "shared_member" && r.network_s < 0.9 * r.seconds;
 
   let offered = "";
   function renderLabChoice() {
@@ -233,17 +242,23 @@
       value = first[1](row),
       // Folders are drawn as a part of the disk they lie on, everything else against the largest value.
       size = item === ITEMS.storage && data.usage.labs.find((l) => l.lab === row.lab).capacity,
+      bar = value == null ? "" : P.bar(ratio(value, size || highest), first[0], Boolean(size) && !row.user),
       name = box("button", "link-button", row.user ? own(row.user) : P.labName(titleOf(row.lab)));
     name.type = "button";
     name.dataset.key = row.lab + "/" + row.user;
     name.onclick = () => open(row.lab, row.user);
+    if (bar && !size) bar.className += " is-bare";
+    // On a phone the second figure stands below the bar with its name and, being a highest value, with its time.
+    const [second, third] = rest.map((column) => figure(item, column, row)),
+      none = () => (row.user ? quiet("재지 못함") : "");
     return box(
       "tr",
       "row-link" + (row.user ? "" : " is-lab"),
       box("td", "cell-title", name),
-      box("td", "usage-bar", value == null ? "" : P.bar(ratio(value, size || highest), first[0], Boolean(size) && !row.user)),
+      box("td", "usage-bar", bar),
       box("td", "num usage-amount", figure(item, first, row) ?? quiet("재지 못함")),
-      ...rest.map((column) => box("td", "num usage-more", figure(item, column, row) ?? (row.user ? quiet("재지 못함") : ""))),
+      box("td", "num usage-more", node("span", t(rest[0][0]), "cell-label"), second ?? none(), item.peak && third ? node("span", ", " + third, "on-phone") : ""),
+      box("td", "num usage-when", third ?? none()),
       box("td", "cell-go", P.icon("next")),
     );
   }
@@ -310,11 +325,12 @@
     );
     el("usage-rows").replaceChildren(...lines);
     el("usage-item").value = metric;
-    const members = subjects.filter((r) => r.scope === "shared_member" && (!lab || r.lab === lab));
+    const shown = subjects.filter((r) => !lab || r.lab === lab),
+      members = shown.filter((r) => r.scope === "shared_member");
     el("usage-note").textContent = [
       item.note,
       item === ITEMS.network && members.length && "시스템이 쓴 양과 아주 짧은 연결은 계정별 값에 들어가지 않습니다.",
-      item === ITEMS.network && members.some(partly) && "이 기간에는 계정별로 재지 못한 때가 있습니다.",
+      missing(metric, shown),
       !item.members && members.length && "컨테이너 하나를 함께 쓰는 연구실은 계정별로 잴 수 없어 연구실 합계만 보여 줍니다.",
       !complete && "이 기간의 앞부분은 계정별 기록을 시작하기 전이라 빠져 있습니다.",
     ]
@@ -389,10 +405,11 @@
         const points = trend.points.map((p) => ({ ts: p.ts, value: item.point(p) })),
           [first, ...rest] = item.columns,
           known = [first, ...(item.both || []), ...rest].map((column) => [column[3] || column[0], figure(item, column, row)]).filter(([, text], i) => !i || text != null),
-          peak = { ts: row[item.peak + "_peak_ts"], value: item.point({ [item.peak]: row[item.peak + "_peak"] }) },
+          peak = { ts: at(item.peak)(row), value: item.point({ [item.peak]: row[item.peak + "_peak"] }) },
           part = box("section", "trend", title(item.icon, item.name));
         if (item === ITEMS.network && lost) known.push(["오류와 버려진 조각", String(lost)]);
         part.append(facts(known.map(([label, text]) => [label, text ?? t("재지 못함")]), " is-inline"));
+        if (missing(key, [row])) part.append(node("p", t(missing(key, [row])), "note"));
         // Folders are measured only now and then: join what there is instead of showing dots.
         V.chart(part, item === ITEMS.storage ? points.filter((p) => p.value != null) : points, {
           label: t(item.name),
@@ -436,7 +453,8 @@
       if (g.status === "partial") value.append(node("p", t("재지 못한 작업이 있어 실제보다 적을 수 있습니다."), "note"));
       return ["GPU " + g.index, value];
     });
-    const rates = a.rates || a.sockets?.rates;
+    // What is off uses nothing.
+    const rates = a.running ? a.rates || a.sockets?.rates : { rx: 0, tx: 0 };
     return [
       box(
         "section",
@@ -445,12 +463,12 @@
         facts([
           ["상태", P.state(a.running ? "is-ok" : "is-warn", a.running ? "실행 중" : "꺼져 있음")],
           ...(gpus.length ? gpus : [["GPU", t(Array.isArray(a.gpu_usage) ? "배정된 GPU 없음" : "재지 못함")]]),
-          ["메모리", U.memoryBytes(a.memory_used ?? U.dockerBytes(a.memory)[0])],
+          ["메모리", U.memoryBytes(a.running ? (a.memory_used ?? U.dockerBytes(a.memory)[0]) : 0)],
           ["네트워크", rates ? t("받음") + " " + U.rate(rates.rx) + ", " + t("보냄") + " " + U.rate(rates.tx) : t("재지 못함")],
           ...(a.scope === "shared_container"
             ? []
             : [
-                ["CPU", cores(a.cpu)],
+                ["CPU", cores(a.running ? a.cpu : 0)],
                 ["실행 중인 프로그램", own((a.processes || []).map((p) => p.name + " " + p.count).join(", ") || t("없음"))],
               ]),
         ]),
@@ -476,9 +494,14 @@
       gb = (mib) => over(mib, 1024),
       known = (value, unit) => (value == null ? t("재지 못함") : Math.round(value) + " " + unit),
       // A phone leaves out who has nothing and nobody.
-      names = (cls, list) =>
-        list.length ? box("td", cls, ...list.flatMap((name, i) => (i ? [", ", name] : [name]))) : box("td", cls + " is-none", quiet("없음")),
-      unassigned = (!late && d.gpu_attribution?.unassigned) || [];
+      names = (cls, list, unsure = false) =>
+        list.length
+          ? box("td", cls, ...list.flatMap((name, i) => (i ? [", ", name] : [name])))
+          : box("td", cls + (unsure ? "" : " is-none"), quiet(unsure ? "재지 못함" : "없음")),
+      unassigned = (!late && d.gpu_attribution?.unassigned) || [],
+      // Which account a job belongs to could not be looked up: for all GPUs, or for this one.
+      unsure = (g) =>
+        d.gpu_attribution?.status === "unavailable" || d.accounts.some((a) => (a.gpu_usage || []).some((u) => u.index === g.index && u.status === "unavailable"));
     el("state-time").textContent = asOf();
     el("state-gpus").replaceChildren(
       ...d.gpus.map((g) => {
@@ -490,12 +513,12 @@
           "tr",
           "",
           node("td", "GPU " + g.index, "cell-title"),
-          names("device-lab", labs.map((l) => P.labName(l.title))),
+          names("device-lab", [...labs.map((l) => P.labName(l.title)), ...(g.external_containers || []).map((c) => own(c.name))]),
           names("device-users", [
             ...using.map((a) => own(a.user)),
             ...outside.map((c) => own(c.name)),
             ...(unknown ? [P.state("is-warn", "알 수 없음")] : []),
-          ]),
+          ], unsure(g)),
           box("td", "num device-load", node("span", t("사용률") + " ", "on-phone"), U.percent(g.util)),
           box("td", "device-amount", withBar(U.memoryPair(gb(g.used), gb(g.total)), ratio(g.used, g.total), "GPU 메모리", false)),
           box("td", "num device-heat", g.temperature >= 85 ? P.state("is-warn", known(g.temperature, "°C")) : known(g.temperature, "°C")),
@@ -503,8 +526,9 @@
         );
       }),
     );
+    const first = (l) => Math.min(...(l.gpu_indices || []), 999);
     el("state-disks").replaceChildren(
-      ...d.disks.map((s) => {
+      ...[...d.disks].sort((a, b) => first(a) - first(b)).map((s) => {
         const name = box("a", "", P.labName(s.title)),
           off = s.mounted === false,
           full = ratio(s.used, s.capacity),
@@ -544,9 +568,15 @@
     el("records-view").hidden = !data.latest;
     if (!devices) {
       // Older days have the figures of the whole server, but none of single accounts.
-      const accounts = Boolean(data.latest && data.usage.labs.length);
+      const accounts = Boolean(data.latest && data.usage.labs.length),
+        labless = !data.historical && data.latest?.disks.length === 0,
+        way = el("usage-none-way");
       el("usage-none").hidden = accounts;
-      el("usage-none-text").textContent = t(data.latest ? "이 기간은 계정별로 기록하기 전이라 서버 전체 추이만 보여 줍니다." : "선택한 기간에 기록이 없습니다.");
+      el("usage-none-text").textContent = t(
+        labless ? "등록된 연구실이 없습니다." : data.latest ? "이 기간은 계정별로 기록하기 전이라 서버 전체 추이만 보여 줍니다." : "선택한 기간에 기록이 없습니다.",
+      );
+      way.href = labless ? "/labs/add" : "/records";
+      way.textContent = t(labless ? "연구실 추가" : "조건 지우기");
       el("usage-table").hidden = el("usage-csv").hidden = el("usage-lab").disabled = el("usage-item").disabled = !accounts;
     }
     if (!data.latest) {
@@ -625,8 +655,8 @@
     at.max = today;
     at.value = asked.get(["start", "end"][i]) || today;
     at.value ||= today; // A date that does not exist is dropped by the box itself.
-    at.onchange = () => dates.every((other) => other.value) && load(true);
   });
+  window.orviaDates(...dates, () => load(true));
   if (asked.has("start") && asked.has("end")) range.value = "custom";
   else if (["24", "2"].includes(asked.get("hours"))) range.value = asked.get("hours");
   range.onchange = () => load(true);

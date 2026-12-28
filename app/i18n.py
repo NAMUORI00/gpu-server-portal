@@ -60,6 +60,17 @@ def day_name(text, near=True):
     return name + (", %d" % day.year if day.year != today.year else "")
 
 
+def moment(text, near=True, end=16):
+    """'2026-12-24 14:02:11' as '어제 14:02' or '12월 24일 (목) 14:02', 'Yesterday 14:02' or 'Thu, Dec 24, 14:02'."""
+    day = day_name(text[:10], near)
+    return day + (", " if language() != "ko" and day[-1].isdigit() else " ") + text[11:end]
+
+
+def account_count(n):
+    """'계정 12', '12 accounts', '1 account'."""
+    return TRANSLATIONS[language()]["#one-account" if n == 1 else "#many-accounts"].replace("{n}", str(n))
+
+
 class LocalizedHTML(HTMLParser):
     """The words of a page in the language of the reader.
 
@@ -101,6 +112,8 @@ class LocalizedHTML(HTMLParser):
                     k + '="' + escape(translate(v, self.lang), quote=True) + '"',
                 )
         self.parts.append(raw)
+        if tag == "textarea":  # what somebody typed
+            self.kept, self.kept_depth = tag, 1
 
     def handle_endtag(self, tag):
         self.parts.append("</" + tag + ">")

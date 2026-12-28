@@ -14,9 +14,9 @@
 <div id="notices" hidden></div>
 
 <div class="strip" id="server-use">
-  {% for key, name, picture in [('gpu', 'GPU', 'gpu'), ('cpu', 'CPU', 'cpu'), ('memory', '메모리', 'memory'), ('disk', '디스크', 'disk')] %}
+  {% for key, name, word in [('gpu', 'GPU', ''), ('cpu', 'CPU', ''), ('memory', '메모리', ''), ('disk', '연구실 디스크', '#lab-disks')] %}
   <section data-live="{{key}}">
-    <h2>{{parts.icon(picture)}}{{name}}</h2>
+    <h2>{{parts.icon(key)}}<span{% if word %} data-word="{{word}}"{% endif %}>{{name}}</span></h2>
     <p class="amount"><strong data-figure>&nbsp;</strong><span data-amount></span></p>
     <div class="live-line">{% if key == 'disk' %}<progress class="bar" max="100" aria-label="디스크 사용량"></progress>{% endif %}</div>
   </section>
@@ -47,8 +47,9 @@
 </section>
 
 <dialog class="drawer lab-window" id="lab-window" aria-labelledby="lab-window-name">
-  <div class="panel-head"><h2 id="lab-window-name"></h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
+  <div class="panel-head"><h2 id="lab-window-name" tabindex="-1" autofocus></h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
   <div class="section-head"><div id="lab-window-about"></div><a class="button" data-to="">연구실 열기</a></div>
+  <div id="lab-window-late" role="status"></div>
   <section class="section">
     <div class="section-head"><h3>사용량</h3><a data-to="records">지난 사용량</a></div>
     <div class="live-rows" id="lab-window-usage"></div>

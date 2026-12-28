@@ -6,6 +6,7 @@ import sys
 import pathlib
 import re
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -41,6 +42,7 @@ class NavigationTests(unittest.TestCase):
         self.stub = patch.object(self.web, 'call', side_effect=self.call)
         self.stub.start()
         self.addCleanup(self.stub.stop)
+        self.web.notices.clear()
         self.client = self.web.app.test_client()
         with self.client.session_transaction() as session:
             session.update(linux_token='test-token', username='review', csrf='test-csrf', language='ko')
@@ -52,7 +54,8 @@ class NavigationTests(unittest.TestCase):
         if action == 'linux_login': return {'username': 'review', 'token': 'test-token'}
         if action == 'status': return self.data
         if action == 'catalog': return self.catalog
-        if action in {'files', 'docker_detail'}: raise ValueError('test only')
+        if action == 'files': raise ValueError('test only')
+        if action == 'docker_detail': raise ValueError('컨테이너를 찾을 수 없습니다.')
         if action == 'provision_plans': return self.new_labs
         if action == 'provision_sources': return dict(bases=[], registered=[])
         if action == 'records' or request.get('alerts'): return self.found
@@ -65,10 +68,34 @@ class NavigationTests(unittest.TestCase):
         self.stub.stop()
         self.addCleanup(self.stub.start)
         with patch.object(self.web.socket, 'socket') as wire:
-            wire.return_value.__enter__.return_value.makefile.return_value.readline.return_value = b'{"ok": false, "error": ""}'
+            wire.return_value.__enter__.return_value.makefile.return_value.readline.return_value = b'{"ok": false, "error": ""}\n'
             for action, words in [('grow', '디스크를 확장하지 못했습니다'), ('password', '관리 작업 실패')]:
                 with self.subTest(action=action), self.web.app.test_request_context('/'):
                     with self.assertRaisesRegex(ValueError, words): self.web.call({'action': action})
+
+    def test_what_a_page_asks_again_and_again_is_marked_and_writes_no_cookie(self):
+        self.stub.stop()
+        self.addCleanup(self.stub.start)
+        sent, answers = [], {'linux_session': {'username': 'review'}, 'status': self.data, 'catalog': self.catalog, 'telemetry': {}}
+        with patch.object(self.web.socket, 'socket') as wire:
+            broker = wire.return_value.__enter__.return_value
+            broker.sendall.side_effect = lambda line: sent.append(json.loads(line))
+            broker.makefile.return_value.readline.side_effect = lambda _: (json.dumps(dict(ok=True, data=answers[sent[-1]['action']])) + '\n').encode()
+            # A late answer would bring back the cookie of the time when the page asked.
+            self.assertNotIn('Set-Cookie', self.client.get('/api/status').headers)
+            self.client.get('/labs')
+            # The file of the records is asked for by a person, who waits longer.
+            self.client.get('/api/telemetry/usage.csv')
+        self.assertEqual({(s['action'], s['_poll']) for s in sent if s['action'] != 'linux_session'}, {('status', True), ('status', False), ('telemetry', False)})
+
+    def test_an_answer_that_was_cut_off_counts_as_a_lost_connection(self):
+        self.stub.stop()
+        self.addCleanup(self.stub.start)
+        with patch.object(self.web.socket, 'socket') as wire, self.web.app.test_request_context('/'):
+            for line in [b'', b'{"ok": true, "data": {"lab']:
+                wire.return_value.__enter__.return_value.makefile.return_value.readline.return_value = line
+                with self.subTest(line=line), self.assertRaises(ConnectionError) as lost: self.web.call({'action': 'grow'})
+                self.assertIn('작업이 시작되었는지', self.web.why(lost.exception))
 
     def test_wrong_addresses_stay_in_the_frame_of_the_site(self):
         page = self.client.get('/labs/nothing')
@@ -90,6 +117,62 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(plain.status_code, 404)
         self.assertNotIn('주 메뉴', plain.get_data(as_text=True))
 
+    def test_work_on_a_container_keeps_its_name_when_its_job_is_old(self):
+        """The list of jobs has an end; the records of the containers reach further back."""
+        at = lambda hours: time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time() - hours * 3600))
+        record = lambda hours, user, state: dict(lab='alpha', user=user, time=at(hours), state=state)
+        self.catalog.update(jobs=[dict(id='1-gpu', lab='alpha', kind='gpu', state='complete', message='', time=at(9))],
+            maintenance=[record(9, 'all', 'complete'), record(30, 'all', 'complete'), record(50, 'alice', 'snapshot_saved'), record(.1, 'alice', 'snapshot_saved')])
+        self.assertEqual([(row['name'], row['state']) for row in self.web.container_work(self.catalog, 'alpha')],
+            [('다시 만들기', 'snapshot_saved'), ('GPU 배정 변경', 'complete'), ('GPU나 개발환경 변경', 'complete'), ('다시 만들기', 'interrupted')])
+
+    def test_a_container_that_is_gone_stays_in_the_list_of_its_lab(self):
+        self.data['labs'][0].update(account_layout='separate', users=[dict(name='alice', container='box-1', status='running', port=2208), dict(name='bob', container='box-2', status='not_created', port=2209)])
+        self.catalog['labs'][0].update(account_layout='separate', users=[dict(self.catalog['labs'][0]['users'][0], container='box-1', hostname='box-1')])
+        html = self.client.get('/containers/alpha').get_data(as_text=True)
+        row = next(row for row in re.findall(r'<tr>.*?</tr>', html, re.S) if 'box-2' in row)
+        self.assertIn('미생성', row)
+        self.assertIn('bob', row)
+        self.assertNotIn('<form', row)
+        html = self.client.get('/containers?state=all').get_data(as_text=True)
+        self.assertIn('미생성', next(row for row in re.findall(r'<tr.*?</tr>', html, re.S) if 'box-2' in row))
+
+    def test_a_disk_grows_no_further_than_the_server_has_room(self):
+        self.data['labs'][0].update(allocated_gb=1000, storage_gb=983.2, used_gb=300, storage_path='/srv/labs/alpha', storage_file='/srv/labs/alpha.ext4')
+        self.catalog['storage_limit'] = 10000
+        def page(): return self.client.get('/labs/alpha/storage').get_data(as_text=True)
+        def most(): return re.search(r'name="size_gb"[^>]*max="(\d+)"', page())[1]
+        self.assertEqual(most(), '10000')
+        room = self.data['host_storage'] = dict(path='/srv/labs', total_gb=28000.0, free_gb=622.5)
+        self.assertEqual(most(), '1612')
+        self.assertIn('<dt>서버에 남은 용량</dt><dd>622 GB</dd>', page())
+        self.assertIn('+500 GB', page())
+        self.assertNotIn('+1 TB', page())
+        # What was measured says nothing about a disk that lies elsewhere.
+        room['path'] = '/other'
+        self.assertEqual(most(), '10000')
+        self.assertNotIn('서버에 남은 용량', page())
+        room.update(path='/srv/labs', free_gb=9.0)
+        self.assertIn('서버에 남은 용량이 없어 확장할 수 없습니다.', page())
+        self.assertNotIn('name="size_gb"', page())
+
+    def test_an_environment_change_names_the_labs_that_share_the_gpu(self):
+        self.data['gpus'] = [dict(index=0, driver='570', util=0, used=0, total=1024, external_containers=[])]
+        def page(): return self.client.get('/containers/alpha/images').get_data(as_text=True)
+        self.assertIn('name="ack_shared" value=""', page())
+        self.assertNotIn('data-shared-with', page())
+        self.data['labs'].append(dict(self.data['labs'][0], id='beta', title='Beta', users=[]))
+        self.assertIn('data-shared-with="GPU 0: Beta"', page())
+
+    def test_no_right_is_offered_that_would_not_arrive(self):
+        """The rule for sudo is part of the image; an /etc on the disk of the lab hides it."""
+        def offered(): return re.findall(r'type="(\w+)" name="permission_profile" value="(\w+)"', self.client.get('/containers/alpha/images').get_data(as_text=True))
+        self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
+        self.data['labs'][0]['account_backend'] = 'native_etc'
+        self.assertEqual(offered(), [('hidden', 'standard')])
+        self.data['labs'][0]['root_access'] = True
+        self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
+
     def test_get_pages_are_read_only_and_shared_container_listed_once(self):
         for route in ['/labs/add', '/labs/add/new', '/labs/add/existing', '/containers', '/containers/alpha', '/containers/alpha/images']:
             response = self.client.get(route)
@@ -100,12 +183,108 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(rows[0]['accounts'], ['alice', 'bob'])
         html = self.client.get('/containers/alpha').get_data(as_text=True)
         self.assertIn('alice, bob', html)
-        self.assertIn('공용 컨테이너 작업은 연결된 모든 계정에 함께 영향을 줍니다.', html)
+        self.assertIn('공용 컨테이너이므로 모든 계정에 함께 적용됩니다.', html)
         self.assertIn('name="expected_fingerprint"', html)
         self.assertIn('name="ack_downtime"', html)
         self.assertIn('data-affected-accounts="alice, bob"', html)
         self.assertIn('href="/containers" class="active"', html)
         self.assertNotIn('href="/labs" class="active"', html)
+
+    def test_a_list_of_work_keeps_the_work_of_its_lab_and_kind(self):
+        job = lambda n, lab, **more: dict(id='%d-x' % n, lab=lab, state='complete', message='', time='2026-01-01 00:00:00', **more)
+        self.catalog['jobs'] = [job(n, 'beta', kind='account') for n in range(30)] + [job(40, 'alpha', kind='gpu'), job(41, 'alpha')]
+        asked = lambda query: [j['id'] for j in self.client.get('/api/catalog' + query).get_json()['jobs']]
+        self.assertEqual(asked(''), ['%d-x' % n for n in range(20)])
+        self.assertEqual(asked('?lab=alpha&kind='), ['40-x', '41-x'])
+        self.assertEqual((asked('?lab=alpha&kind=gpu'), asked('?lab=alpha&kind=backup')), (['40-x'], ['41-x']))
+
+    def test_a_page_that_has_to_wait_for_an_action_says_so(self):
+        def busy(request):
+            if request['action'] in {'status', 'docker_detail'}: raise ValueError(reason)
+            return self.call(request)
+        self.web.app.testing = False
+        self.addCleanup(setattr, self.web.app, 'testing', True)
+        with patch.object(self.web, 'call', side_effect=busy) as web, self.assertLogs(self.web.app.logger, 'ERROR'):
+            for reason, code, words in [(__import__('linux_auth').BUSY, 503, '진행 중인 관리 작업이 끝난 뒤에'), ('Expecting value', 500, '서버에서 오류가 났습니다')]:
+                answer = self.client.get('/labs/alpha?from=map')
+                self.assertEqual(answer.status_code, code)
+                self.assertIn('href="/labs/alpha?from=map">다시 시도', answer.get_data(as_text=True))
+                self.assertIn(words, answer.get_data(as_text=True))
+                self.assertNotIn('Expecting value', answer.get_data(as_text=True))
+            reason = __import__('linux_auth').BUSY
+            answer = self.client.get('/')
+            self.assertEqual(answer.status_code, 503)
+            self.assertIn('진행 중인 관리 작업이 끝난 뒤에', answer.get_data(as_text=True))
+            # A container is told to be gone only when it is.
+            for reason, code in [(reason, 503), ('관리 작업 실패. 서버 로그를 확인하세요.', 500), ('컨테이너를 찾을 수 없습니다.', 404)]:
+                self.assertEqual(self.client.get('/containers/docker/' + 'a' * 64).status_code, code)
+            # The guide is refused in the same way, its file without asking a second time, and leads back to its page.
+            reason = __import__('linux_auth').BUSY
+            self.assertIn('href="/manual?lab=alpha">다시 시도', self.client.get('/manual?lab=alpha').get_data(as_text=True))
+            asked = web.call_count
+            answer = self.client.post('/manual/pdf', data={'csrf': 'test-csrf', 'lab': 'alpha', 'document_language': 'en', 'note': 'typed'})
+            self.assertEqual((answer.status_code, web.call_count - asked), (503, 2))
+            self.assertIn('href="/manual?lab=alpha&amp;document_language=en">다시 시도', answer.get_data(as_text=True))
+        reason = 'Expecting value'
+        with patch.object(self.web, 'call', side_effect=busy): self.assertIn('서버 연결 끊김', self.client.get('/').get_data(as_text=True))
+
+    def test_a_file_of_the_records_that_is_refused_says_why_and_leads_back(self):
+        # Pressed by a person, who sees a page and does not save an error as a file.
+        def refused(request):
+            if request['action'] != 'linux_session': raise ValueError(__import__('linux_auth').BUSY)
+            return self.call(request)
+        with patch.object(self.web, 'call', side_effect=refused):
+            answer = self.client.get('/api/telemetry/usage.csv?hours=24')
+            page = answer.get_data(as_text=True)
+            self.assertEqual((answer.status_code, answer.mimetype), (400, 'text/html'))
+            self.assertIn('끝난 뒤 다시 시도하세요.', page)
+            self.assertIn('href="/records?hours=24">다시 시도', page)
+        away = self.web.app.test_client().get('/api/telemetry/usage.csv?hours=24')
+        self.assertEqual((away.status_code, away.headers['Location'].split('?')[0]), (302, '/login'))
+
+    def test_a_refusal_waits_for_the_page_with_the_form(self):
+        busy = __import__('linux_auth').BUSY
+        def refused(request):
+            if request['action'] != 'linux_session': raise ValueError(busy)
+            return self.call(request)
+        told = lambda answer: answer.get_data(as_text=True).count('<p class="notice is-bad"')
+        self.web.app.testing = False
+        self.addCleanup(setattr, self.web.app, 'testing', True)
+        for address, data, page in [('/hot-action', dict(action='account_create', lab='alpha', new_user='carol'), '/labs/alpha/accounts'),
+                                    ('/labs/add/existing', dict(id='new', container='ready'), '/labs/add/existing')]:
+            with self.subTest(address=address):
+                with patch.object(self.web, 'call', side_effect=refused), self.assertLogs(self.web.app.logger, 'ERROR'):
+                    answer = self.client.post(address, data=dict(data, csrf='test-csrf'), follow_redirects=True)
+                    self.assertEqual((answer.status_code, told(answer)), (503, 1))
+                    self.assertIn('href="%s">다시 시도' % page, answer.get_data(as_text=True))
+                    self.assertEqual(told(self.client.get(page)), 1)
+                self.assertEqual([told(self.client.get(page)) for again in range(2)], [1, 0])
+
+    def test_the_answer_of_an_action_leaves_the_cookie_alone(self):
+        """It can come minutes later: the sign-in or the language may be another one by then."""
+        rename = dict(csrf='test-csrf', action='container_rename', lab='alpha', container_name='renamed')
+        said = lambda page: page.get_data(as_text=True).count('<p class="notice is-ok"')
+        answer = self.client.post('/hot-action', data=rename)
+        self.assertNotIn('Set-Cookie', answer.headers)
+        stranger = self.web.app.test_client()
+        with stranger.session_transaction() as session: session.update(linux_token='another', username='other', csrf='c')
+        self.assertEqual([said(who.get('/labs')) for who in (stranger, self.client, self.client)], [0, 1, 0])
+        # A page that was asked for before the action ended leaves its result to the page that comes after the action.
+        def meanwhile(request):
+            if request['action'] == 'status' and not action.ident:
+                action.start()
+                action.join()
+            return self.call(request)
+        done = []
+        action = threading.Thread(target=lambda: done.append(self.client.post('/hot-action', data=rename).status_code))
+        with patch.object(self.web, 'call', side_effect=meanwhile):
+            waiting = self.web.app.test_client()
+            with waiting.session_transaction() as session: session.update(linux_token='test-token', username='review', csrf='test-csrf')
+            self.assertEqual((said(waiting.get('/labs')), done, said(self.client.get('/labs'))), (0, [302], 1))
+        # Nothing is kept longer than a sign-in lasts.
+        self.client.post('/hot-action', data=rename)
+        with patch.object(self.web.time, 'monotonic', return_value=time.monotonic() + 1801): stranger.post('/hot-action', data=dict(rename, csrf='c'))
+        self.assertEqual(list(self.web.notices), ['another'])
 
     def test_free_gpu_count_leaves_out_gpus_in_use_elsewhere(self):
         gpu = lambda index, **more: dict(dict(index=index, util=0, used=4, total=143771, temp=30), **more)
@@ -113,7 +292,7 @@ class NavigationTests(unittest.TestCase):
             gpu(0), gpu(1), gpu(2, external_containers=[dict(name='other-service')]), gpu(3, unresolved_work=True), gpu(4, util=5), gpu(5, used=900)])
         self.data['labs'][0].update(storage_gb=100, used_gb=10)
         html = self.client.get('/labs/alpha/gpu').get_data(as_text=True)
-        self.assertIn('<span>빈 GPU</span> 1 / 6', html)
+        self.assertIn('<p class="note"><span>빈 GPU</span> 1</p>', html)
 
     def test_accounts_have_a_row_and_a_window_with_their_forms_in_both_layouts(self):
         self.data.update(cpu_count=8, memory_total_gib=64, gpus=[dict(index=0, util=0, used=4, total=143771, temp=30)])
@@ -254,7 +433,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual((asked['lab'], asked['page']), ('alpha', 1))
 
     def test_dates_that_make_no_sense_give_the_usual_period_and_say_so(self):
-        note, today = '날짜를 다시 확인해 주세요.', datetime.date.today()
+        note, today = '날짜를 다시 확인하세요.', datetime.date.today()
         html, asked = self.asked('/records/work?days=custom&start=2026-03-01&end=2999-01-01')
         self.assertEqual((asked['start'], asked['end']), ('2026-03-01', today.isoformat()))
         self.assertNotIn(note, html)
@@ -272,7 +451,7 @@ class NavigationTests(unittest.TestCase):
         html = self.client.get('/records/work?days=30&lab=alpha&who=al%26').get_data(as_text=True)
         rows = html.split('<tbody>')[1].split('</tbody>')[0].split('</tr>')
         self.assertIn('CPU와 메모리 한도 변경', rows[0])
-        self.assertNotIn('class="state', rows[0])
+        self.assertIn('<span class="state is-done">완료</span>', rows[0])
         self.assertIn('<span class="state is-bad">권한 거부</span>', rows[1])
         self.assertIn('alice', rows[1])
         self.assertIn('알 수 없음', rows[2])
@@ -302,7 +481,7 @@ class NavigationTests(unittest.TestCase):
         html = self.client.get('/records/alerts').get_data(as_text=True)
         self.assertIn('<span class="state is-bad">위험</span>', html)
         self.assertIn('<td class="cell-title">디스크 연결 끊김</td>', html)
-        self.assertRegex(html, r'네트워크 50 MB/s 초과 <span class="note">93\.4 MB/s</span>')
+        self.assertRegex(html, r'네트워크 50 MB/s 초과 <span class="note nowrap"><span data-word="#lab-total">연구실 합계</span> 93\.4 MB/s</span>')
         links = ['/labs/alpha/storage', '/containers/alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;metric=network&amp;lab=alpha', '/records?start=2026-03-02&amp;end=2026-03-02&amp;lab=gone']
         self.assertEqual(re.findall(r'record-by">\s*<a href="([^"]+)"', html), links)
 
@@ -359,6 +538,22 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(visitor.get('/').headers['Location'], '/login')
         self.assertFalse(any(c['action'] == 'status' for c in self.calls))
 
+    def test_a_form_sent_after_the_sign_in_ended_is_told_and_the_language_stays(self):
+        def ended(request):
+            if request['action'] == 'linux_session': raise ValueError('session ended')
+            return self.call(request)
+        told = 'Your sign-in had ended, so the request was not carried out.'
+        for address, expected in (('/labs/alpha/limits', True), ('/logout', False)):
+            with self.subTest(address=address), patch.object(self.web, 'call', side_effect=ended):
+                visitor = self.web.app.test_client()
+                with visitor.session_transaction() as session: session.update(linux_token='test-token', username='review', csrf='test-csrf', language='en')
+                answer = visitor.post(address, data={'csrf': 'test-csrf'})
+                self.assertEqual((answer.status_code, answer.headers['Location']), (302, '/login'))
+                page = visitor.get('/login').get_data(as_text=True)
+                self.assertIn('lang="en"', page)
+                self.assertEqual(told in page, expected)
+        self.assertEqual([c['action'] for c in self.calls if c['action'].startswith(('set', 'limit'))], [])
+
     def test_sign_in_never_leads_off_the_site_or_to_something_that_is_not_a_page(self):
         for target in ['https://outside.example/labs', '//outside.example/', '/%5coutside.example', '/%2foutside.example', 'javascript:alert(1)',
                        '/login?next=/labs', '/language?lang=en', '/logout', '/api/status', '/static/style.css', '', 'labs']:
@@ -378,10 +573,17 @@ class NavigationTests(unittest.TestCase):
         self.assertIn('로그인하면 보려던 화면으로 이동합니다.', visitor.get('/login?next=/labs').get_data(as_text=True))
         self.assertNotIn('로그인하면 보려던 화면으로 이동합니다.', visitor.get('/login').get_data(as_text=True))
 
+    def test_only_a_password_that_was_looked_at_counts_as_an_attempt(self):
+        with patch.dict(self.web.attempts, clear=True):
+            for reason, code in [(OSError('gone'), 200), (ValueError('test only'), 429)]:
+                with patch.object(self.web, 'call', side_effect=reason):
+                    answers = [self.sign_in(self.web.app.test_client(), '/login').status_code for n in range(9)]
+                self.assertEqual(answers, [200] * 8 + [code])
+
     def test_english_navigation(self):
         with self.client.session_transaction() as session: session['language']='en'
         html=self.client.get('/labs/add').get_data(as_text=True)
         self.assertIn('Add lab', html)
         self.assertIn('Connect existing container', html)
         menu = html[html.index('class="nav"'):html.index('</aside>')]
-        self.assertEqual(re.findall(r'<span[^>]*>([^<]+)</span>', menu), ['Overview', 'Labs', 'Containers', 'Records', 'Access guide'])
+        self.assertEqual(re.findall(r'<span[^>]*>([^<]+)</span>', menu), ['Dashboard', 'Labs', 'Containers', 'History', 'Access guide'])

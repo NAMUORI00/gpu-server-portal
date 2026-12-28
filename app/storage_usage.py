@@ -28,7 +28,7 @@ def scan(root, seconds=45, max_entries=10000000):
     root_fd = os.open(root, flags)
     device = os.fstat(root_fd).st_dev
 
-    def walk(fd, path, depth):
+    def walk(fd, path, depth, listed=True):
         nonlocal count, partial
         total = os.fstat(fd).st_blocks * 512
         with os.scandir(fd) as iterator:
@@ -39,9 +39,8 @@ def scan(root, seconds=45, max_entries=10000000):
                 count += 1
                 if entry.name in {".admin", "lost+found"}:
                     continue
-                if any(ord(c) < 32 for c in entry.name):
-                    partial = True
-                    continue
+                # A name that no text can hold is counted, only not listed, nor is anything in it.
+                named = listed and depth < 4 and not any(ord(c) < 32 or "\ud800" <= c <= "\udfff" for c in entry.name)
                 child = path + "/" + entry.name if path else entry.name
                 try:
                     meta = entry.stat(follow_symlinks=False)
@@ -64,20 +63,21 @@ def scan(root, seconds=45, max_entries=10000000):
                                 if (opened.st_dev, opened.st_ino) != key:
                                     partial = True
                                     continue
-                                size = walk(child_fd, child, depth + 1)
+                                size = walk(child_fd, child, depth + 1, named)
                             finally:
                                 os.close(child_fd)
                     total += size
-                    # Store directory detail to four levels; scan all descendants.
-                    if depth < 4:
+                    # Store directory detail to four levels; scan all descendants. A folder comes after what is in
+                    # it, so files take only half of the list: a data set of pictures would leave no room for folders.
+                    if named:
                         if len(nodes) >= 20000 and depth == 0:
                             removable = next((p for p in nodes if "/" in p), None)
                             if removable is not None:
                                 nodes.pop(removable)
-                        if len(nodes) < 20000:
+                        if len(nodes) < (20000 if directory else 10000):
                             nodes[child] = dict(bytes=size, directory=directory)
-                        else:
-                            partial = True
+                except FileNotFoundError:  # It was deleted meanwhile.
+                    continue
                 except OSError:
                     partial = True
         return total
@@ -225,6 +225,9 @@ def get(req):
         if p.startswith(prefix) and "/" not in p[len(prefix) :]
     ]
     entries.sort(key=lambda e: (-e["bytes"], e["name"]))
+    selected = data["nodes"][path]["bytes"] if path else data["measured"]
+    # What is counted and not listed, because there are too many names. A folder itself takes a little too.
+    unlisted = selected - sum(e["bytes"] for e in entries)
     accounts = [
         dict(
             name=u["name"],
@@ -242,8 +245,8 @@ def get(req):
         parent=path.rpartition("/")[0],
         accounts=accounts,
         entries=entries[:30],
-        remaining=sum(e["bytes"] for e in entries[30:]),
-        selected=data["nodes"][path]["bytes"] if path else data["measured"],
+        remaining=sum(e["bytes"] for e in entries[30:]) + (unlisted if unlisted > max(10**6, selected / 100) else 0),
+        selected=selected,
         **{
             k: data[k]
             for k in ["used", "capacity", "partial", "scanned_at", "measured"]

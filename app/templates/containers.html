@@ -9,21 +9,21 @@
     {% for key, label in [('running', '실행 중'), ('stopped', '꺼져 있음'), ('all', '전체')] %}<a href="?state={{key}}{{ '&q=' ~ query|urlencode if query else '' }}"{% if key == state %} class="active" aria-current="true"{% endif %}><span>{{label}}</span><small>{{counts[key]}}</small></a>{% endfor %}
   </nav>
   <input type="hidden" name="state" value="{{state}}">
-  <div class="search-row"><label class="search-field"><span class="sr-only">컨테이너 검색</span>{{parts.icon('search')}}<input type="search" name="q" value="{{query}}" placeholder="이름, 이미지, ID"></label><button>검색</button></div>
+  <div class="search-row"><label class="search-field"><span class="sr-only">컨테이너 검색</span>{{parts.icon('search')}}<input type="search" name="q" value="{{query}}" placeholder="이름, 연구실, 이미지, ID"></label><button>검색</button></div>
 </form>
 
 <div class="table-box">
   <table class="stack-phone is-brief container-table" aria-label="컨테이너 목록">
-    <thead><tr><th>이름</th><th>연구실</th><th>상태</th><th>GPU</th><th class="num" data-word="#accounts">계정</th><th>이미지</th><th class="cell-go"></th></tr></thead>
+    <thead><tr><th>이름</th><th>연구실</th><th>상태</th><th>GPU 번호</th><th class="num" data-word="#accounts">계정</th><th>이미지</th><th class="cell-go"></th></tr></thead>
     <tbody>
     {% for group in groups %}
       {% for row in group.rows %}
       <tr class="row-link">
         <td class="cell-title"><a href="{{row.href}}" translate="no">{{row.name}}</a></td>
-        <td>{% if group.lab %}{{parts.lab_name(group.lab.title)}}{% else %}<span class="note">없음</span>{% endif %}</td>
+        <td class="container-lab">{% if group.lab %}{{parts.lab_name(group.lab.title)}}{% else %}<span class="note off-phone">없음</span>{% endif %}</td>
         <td>{{parts.container_state(row.state, group.lab)}}</td>
         <td>{% if row.gpus %}<span class="on-phone">GPU </span>{{ row.gpus|join(', ') if row.gpus|length < 8 else row.gpus|first ~ '~' ~ row.gpus|last }}{% endif %}</td>
-        <td class="num">{% if row.accounts %}<span class="on-phone" data-word="#accounts">계정 </span>{{row.accounts|length}}{% endif %}</td>
+        <td class="num">{% if row.accounts %}{{parts.accounts(row.accounts|length)}}{% endif %}</td>
         <td class="cell-cut{% if row.image.startswith('sha256:') %} is-id{% endif %}" title="{{row.image}}">{{parts.image_name(row.image)}}</td>
         <td class="cell-go">{{parts.icon('next')}}</td>
       </tr>

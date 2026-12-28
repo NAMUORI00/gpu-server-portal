@@ -6,9 +6,9 @@
 {% block content %}
 {# What several of the parts below need: the GPUs of the lab and how much they are used, the disk, how the accounts are laid out. #}
 {% set lab_idxs = lab.gpu_indices or [lab.gpu] %}
-{% set ns = namespace(free=0, count=0, used=0.0, total=0.0, util=0) %}
+{% set ns = namespace(free=[], count=0, used=0.0, total=0.0, util=0) %}
 {% for g in data.gpus %}
-  {% if gpus.state(g, data.labs) == 'free' %}{% set ns.free = ns.free + 1 %}{% endif %}
+  {% if gpus.state(g, data.labs) == 'free' %}{% set ns.free = ns.free + [g.index] %}{% endif %}
   {% if g.index in lab_idxs %}
     {% set ns.count = ns.count + 1 %}
     {% set ns.util = ns.util + g.util %}
@@ -24,15 +24,31 @@
 
 <section class="page-head">
   {{parts.up('/labs', '연구실', word='#labs')}}
-  <h1>{{parts.lab_name(lab.title)}}</h1>
-  <div class="page-actions"><a class="button" href="/?lab={{lab.id}}">{{parts.icon('map')}}연결도</a><a class="button" href="/manual?lab={{lab.id}}">{{parts.icon('guide')}}이용 안내서</a></div>
+  <div class="page-name"><h1>{{parts.lab_name(lab.title)}}</h1>{% if lab.writable %}<button type="button" class="icon-button" data-open="rename-lab" aria-label="이름 바꾸기" title="이름 바꾸기">{{parts.icon('edit')}}</button>{% endif %}</div>
+  <div class="page-actions{{ '' if part == 'overview' else ' is-extra' }}"><a class="button" href="/?lab={{lab.id}}">{{parts.icon('map')}}연결도</a><a class="button" href="/manual?lab={{lab.id}}">{{parts.icon('guide')}}이용 안내서</a></div>
   <div class="meta-line">{{parts.lab_state(lab)}}<span>{{ '공용 컨테이너' if shared else '계정별 컨테이너' }}</span>{% if shared and lab.users %}<span><span>SSH 포트</span> {{lab.users[0].port}}</span>{% endif %}{% if not lab.writable %}<span class="tag">읽기 전용</span>{% endif %}</div>
 </section>
-<nav class="tabs" aria-label="연구실 메뉴">
-  {% for key, href, name, picture in [('overview', '', '개요', 'usage'), ('accounts', '/accounts', '계정', 'people'), ('gpu', '/gpu', 'GPU', 'gpu'), ('limits', '/limits', 'CPU와 메모리', 'cpu'), ('storage', '/storage', '디스크', 'disk'), ('backups', '/backups', '백업', 'backup')] %}
+<nav class="tabs lab-tabs" aria-label="연구실 메뉴">
+  {% for key, href, name, picture in [('overview', '', '개요', 'summary'), ('accounts', '/accounts', '계정', 'people'), ('gpu', '/gpu', 'GPU', 'gpu'), ('limits', '/limits', 'CPU와 메모리', 'cpu'), ('storage', '/storage', '디스크', 'disk'), ('backups', '/backups', '백업', 'backup')] %}
   {% set on = part == key or (key == 'storage' and part == 'files') %}
   <a href="/labs/{{lab.id}}{{href}}"{% if on %} class="active" aria-current="{{ 'page' if part == key else 'true' }}"{% endif %}>{{parts.icon(picture)}}<span{% if key == 'accounts' %} data-word="#accounts"{% endif %}>{{name}}</span></a>
   {% endfor %}
 </nav>
 {% include 'lab_' ~ part ~ '.html' %}
+
+{% if lab.writable %}
+<dialog id="rename-lab" aria-labelledby="rename-lab-title">
+  <div class="panel-head"><h2 id="rename-lab-title">이름 바꾸기</h2><button type="button" class="icon-button" data-close aria-label="닫기" title="닫기">{{parts.icon('close')}}</button></div>
+  <form method="post" action="/hot-action" data-changed>
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <input type="hidden" name="action" value="metadata">
+    <input type="hidden" name="lab" value="{{lab.id}}">
+    <input type="hidden" name="confirm" value="{{lab.id}}">
+    <label for="lab-title">연구실 이름</label>
+    <input id="lab-title" name="title" value="{{lab.title}}" maxlength="100" required autocomplete="off" autofocus>
+    <div class="form-actions"><button type="button" data-close>취소</button><button class="primary">저장</button></div>
+  </form>
+</dialog>
+{% endif %}
+<script src="/static/accounts.js" defer></script>
 {% endblock %}

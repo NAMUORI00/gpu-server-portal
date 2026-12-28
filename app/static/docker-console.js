@@ -36,18 +36,17 @@
     return node;
   }
 
-  function render({ stats, gpu_memory: held, gpus: cards, processes }) {
+  function render({ stats, gpus: cards, processes }) {
     const cores = U.cores(stats?.CPUPerc ? parseFloat(stats.CPUPerc) / 100 : null),
       long = /^(\D+[\d.]+) (.+)$/.exec(cores),
       [used, limit] = U.dockerBytes(stats?.MemUsage),
       traffic = U.dockerBytes(stats?.NetIO),
-      total = cards.reduce((sum, card) => sum + card.total, 0);
+      memory = limit ? U.memoryPair(used / U.GIB, limit / U.GIB).split(" / ") : [U.memoryBytes(used)];
     // "Under 0.1 cores" is long for a figure: there the unit stands beside the number.
     put("cpu", long ? long[1] : cores, long ? long[2] : "");
-    put("memory", U.memoryBytes(used), limit ? "/ " + U.memoryBytes(limit) : "", (used / limit) * 100);
+    put("memory", memory[0], memory[1] ? "/ " + memory[1] : "", (used / limit) * 100);
     root.querySelectorAll('[data-use="network"] dd').forEach((dd, i) => (dd.textContent = U.transfer(traffic[i])));
     if (!gpus) return;
-    put("gpu", U.memoryMib(held), "/ " + U.memoryMib(total), (held / total) * 100);
     const rows = [];
     for (const card of cards) {
       const row = document.createElement("tr");
@@ -98,17 +97,18 @@
   say(false);
   window.setTimeout(refresh, 10000);
 
-  document.getElementById("docker-logs").addEventListener("click", async (event) => {
-    const button = event.currentTarget,
-      frame = document.getElementById("docker-log"),
+  let reading = false;
+  document.getElementById("docker-logs").addEventListener("click", async () => {
+    if (reading) return;
+    const frame = document.getElementById("docker-log"),
       copy = document.getElementById("docker-copy"),
       out = frame.querySelector("pre");
-    button.disabled = true;
+    reading = true;
     const logs = await read("logs").catch(() => null);
     out.textContent = !logs ? tr("로그를 읽지 못했습니다.") : (logs.text || tr("로그가 없습니다.")) + (logs.truncated ? "\n" + tr("(길어서 앞부분만 보여 줍니다)") : "");
     copy.dataset.copy = logs?.text || "";
     copy.hidden = !logs?.text;
-    frame.hidden = button.disabled = false;
+    frame.hidden = reading = false;
     out.scrollTop = out.scrollHeight;
   });
 })();

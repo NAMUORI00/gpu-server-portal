@@ -6,7 +6,7 @@
 <section class="panel sign-in">
   <h1>로그인</h1>
   {# base.html writes the same message above the page. Here it stands beside the fields it is about. #}
-  {% for message in get_flashed_messages() %}<p class="notice is-bad" role="alert">{{parts.icon('warn')}}<span>{{message}}</span></p>
+  {% for category,message in told() %}<p class="notice is-bad" role="alert">{{parts.icon('warn')}}<span>{{message}}</span></p>
   {% else %}{% if request.args.get('next') %}<p class="note">로그인하면 보려던 화면으로 이동합니다.</p>{% endif %}{% endfor %}
   <form method="post">
     <input type="hidden" name="csrf" value="{{session.csrf}}">

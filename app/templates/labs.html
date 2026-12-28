@@ -9,16 +9,16 @@
 </section>
 <div class="table-box">
   <table class="stack-phone is-brief" aria-label="연구실 목록">
-    <thead><tr><th>이름</th><th>상태</th><th>GPU</th><th>디스크</th><th class="num" data-word="#accounts">계정</th><th class="cell-go"></th></tr></thead>
+    <thead><tr><th>이름</th><th>상태</th><th>GPU 번호</th><th>디스크</th><th class="num" data-word="#accounts">계정</th><th class="cell-go"></th></tr></thead>
     <tbody>
-    {% for lab in data.labs %}
+    {% for lab in data.labs|by_gpu %}
     {% set disk_pct = (lab.used_gb / lab.storage_gb * 100) if lab.storage_gb and lab.used_gb is number else none %}
       <tr class="row-link">
         <td class="cell-title"><a href="/labs/{{lab.id}}">{{parts.lab_name(lab.title)}}</a>{% if not lab.writable %} <span class="tag">읽기 전용</span>{% endif %}</td>
         <td>{{parts.lab_state(lab)}}</td>
         <td><span class="on-phone">GPU </span>{{(lab.gpu_indices or [lab.gpu])|join(', ')}}</td>
         <td><span class="with-bar"><span><span class="on-phone">디스크 </span><span class="nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</span></span>{{units.bar(disk_pct, '디스크 사용량')}}</span></td>
-        <td class="num"><span class="on-phone" data-word="#accounts">계정 </span>{{lab.users|length}}</td>
+        <td class="num">{{parts.accounts(lab.users|length)}}</td>
         <td class="cell-go">{{parts.icon('next')}}</td>
       </tr>
     {% else %}<tr><td colspan="6"><p class="empty">{{parts.icon('lab', 'is-large')}}등록된 연구실이 없습니다.</p></td></tr>{% endfor %}

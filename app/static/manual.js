@@ -52,6 +52,7 @@
     try {
       sessionStorage.setItem("guide-note", note.value);
     } catch (_) {}
+    window.orviaKeepField(event.target);
     const values = new URLSearchParams({ lab: event.target.value, document_language: form.elements.document_language.value });
     location.href = "/manual?" + values;
   });

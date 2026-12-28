@@ -5,12 +5,12 @@
 {% include 'records_tabs.html' %}
 <p id="monitor-error" class="notice is-warn" role="status" hidden>{{parts.icon('warn')}}<span id="monitor-error-text"></span></p>
 <div id="records-view" data-view="state">
-  <div id="gpu-attribution" class="notice is-warn" hidden>{{parts.icon('warn')}}<div><strong>누구의 것인지 알 수 없는 GPU 작업</strong><ul id="unassigned"></ul></div></div>
+  <div id="gpu-attribution" class="notice is-warn" hidden>{{parts.icon('warn')}}<div><strong>소속을 알 수 없는 GPU 작업</strong><ul id="unassigned"></ul></div></div>
   <section id="server-state" class="section" aria-labelledby="state-gpu-title">
     <div class="section-head"><h2 id="state-gpu-title" class="with-icon">{{parts.icon('gpu')}}GPU</h2><p id="state-time" class="note"></p></div>
     <div class="table-box">
       <table class="stack-phone is-brief device-table" aria-label="GPU 상태">
-        <thead><tr><th>GPU</th><th>연구실</th><th>현재 사용</th><th class="num">사용률</th><th class="is-amount">GPU 메모리</th><th class="num">온도</th><th class="num">소비 전력</th></tr></thead>
+        <thead><tr><th>GPU</th><th>배정</th><th>현재 사용</th><th class="num">사용률</th><th class="is-amount">GPU 메모리</th><th class="num">온도</th><th class="num">소비 전력</th></tr></thead>
         <tbody id="state-gpus"><tr><td colspan="7" class="note">불러오는 중입니다.</td></tr></tbody>
       </table>
     </div>

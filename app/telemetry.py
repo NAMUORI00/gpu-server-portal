@@ -1,6 +1,6 @@
 """Minute-level infrastructure metrics; no command arguments or packet payloads."""
 
-import collections, json, os, pathlib, sqlite3, subprocess, threading, time
+import collections, json, math, os, pathlib, sqlite3, subprocess, threading, time
 import hotops
 import gpu_usage
 import history_store
@@ -137,15 +137,19 @@ def member_memory(container, identity, users, programs, proc="/proc"):
     }
 
 
-def with_rates(used, before, dt):
-    """What an account's connections carried so far, and a second since the sample before."""
-    if used and before and used["since"] == before["since"] and dt > 0:
-        used["rates"] = {k: max(0, used[k] - before[k]) / dt for k in ("rx", "tx")}
+def with_rates(used, before, now, dt, whole):
+    """What an account's connections carried so far, and a second since the sample before.
+
+    A look can have come late. No account moved more than its container did meanwhile, `whole` a second."""
+    if used and dt > 0:
+        if (now - dt) * 1000 <= used["since"] <= now * 1000:  # All of it was counted after that sample.
+            before = dict(used, rx=0, tx=0)
+        if before and used["since"] == before["since"]:
+            used["rates"] = {k: min(max(0, used[k] - before[k]) / dt, (whole or {}).get(k, math.inf)) for k in ("rx", "tx")}
     return used
 
 
 def sample(previous=None, processes=None):
-    now = int(time.time())
     config = hotops.cfg()
     accounts = []
     shared_totals = {}
@@ -158,6 +162,12 @@ def sample(previous=None, processes=None):
     )
     lookup = {o["Name"].lstrip("/"): o for o in objects}
     running = [n for n in names if n in lookup and lookup[n]["State"]["Running"]]
+    # All counters are read at one moment, the time of the sample. What docker needs longer for comes after them.
+    now = int(time.time())
+    counted = {
+        n: (network(pid), cgroup(pid), connections.read(lookup[n]["Id"], pid))
+        for n, pid in ((n, lookup[n]["State"]["Pid"]) for n in running)
+    }
     stats = {}
     if running:
         raw = hotops.run(
@@ -207,13 +217,12 @@ def sample(previous=None, processes=None):
                     pass
                 a["memory"] = st.get("MemUsage")
                 a["block_io"] = st.get("BlockIO")
-                exact = cgroup(o["State"]["Pid"])
+                a["network"], exact, _ = counted[name]
                 if exact:
                     a["memory_used"] = exact["memory"]
                     a["memory"] = memory_text(exact["memory"], a["memory"])
                     programs[name] = exact["programs"]
                     a["io"] = dict(read=exact["read"], write=exact["write"])
-                a["network"] = network(o["State"]["Pid"])
                 old = prior.get(name)
                 if (
                     old
@@ -280,9 +289,9 @@ def sample(previous=None, processes=None):
                 container, pid = members[0]["identity"], lookup[members[0]["container"]]["State"]["Pid"]
                 owners = {u["uid"]: u["name"] for u in s["users"] if isinstance(u.get("uid"), int) and u["uid"] > 0}
                 followed[container] = pid, owners
-                used = connections.read(container, pid) or {}
+                used = counted[members[0]["container"]][2] or {}
                 for a in members:
-                    a["sockets"] = with_rates(used.get(a["user"]), earlier.get((lab, a["user"])), dt)
+                    a["sockets"] = with_rates(used.get(a["user"]), earlier.get((lab, a["user"])), now, dt, shared_totals[lab]["rates"])
     connections.follow(followed)
     gpus = []
     raw = hotops.run(

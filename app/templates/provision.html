@@ -16,7 +16,7 @@
   <div class="panel lab-plan" data-plan="{{p.id}}"{{ ' hidden' if p.id in at_work else '' }}>
     <h3>{{parts.lab_name(p.title)}}</h3>
     <dl class="facts is-inline">
-      <div><dt>GPU</dt><dd>{{p.index}}</dd></div>
+      <div><dt>GPU 번호</dt><dd>{{p.index}}</dd></div>
       <div><dt>디스크</dt><dd>{{units.disk(p.storage_gb)}}</dd></div>
       <div><dt>계정</dt><dd translate="no">{{p.user}}</dd></div>
       <div><dt>SSH 포트</dt><dd>{{p.port}}</dd></div>
@@ -68,7 +68,7 @@
 {% else %}
 {# While a new lab waits or is being made, the form for the next one is out of the way. #}
 {% if waiting or at_work %}<details class="fold-button" id="another-lab"><summary class="button">{{parts.icon('add')}}다른 연구실 추가</summary>{% endif %}
-<form id="create-lab-form" class="wizard" method="post" action="/provision/prepare" data-review data-submit-label="연구실 만들기">
+<form id="create-lab-form" class="wizard" method="post" action="/provision/prepare" data-review data-submit-label="설정 저장">
   <input type="hidden" name="csrf" value="{{session.csrf}}">
   <input type="hidden" name="ack_shared" value="">
   <input type="hidden" name="image_mode" value="official">
@@ -148,7 +148,7 @@
             <strong translate="no">GPU {{g.index}}</strong>
             <span class="pick-who">
               {%- for lab in data.labs if g.index in (lab.gpu_indices or [lab.gpu]) %}{{parts.lab_name(lab.title)}}{{ ', ' if not loop.last or g.external_containers else '' }}{% endfor -%}
-              {%- if g.external_containers %}<span translate="no">{{gpus.outside_of(g)}}</span> <span class="tag">연구실 밖</span>{% elif not labs %}{% if gpus.state(g, data.labs) == 'free' %}<span class="state is-free">비어 있음</span>{% else %}<span class="state is-warn">소속을 알 수 없는 작업</span>{% endif %}{% endif -%}
+              {%- if g.external_containers %}<span translate="no">{{gpus.outside_of(g)}}</span> <span class="tag">연구실 밖</span>{% elif not labs %}{% if gpus.state(g, data.labs) == 'free' %}<span class="note">비어 있음</span>{% else %}<span class="state is-warn">소속을 알 수 없는 작업</span>{% endif %}{% endif -%}
             </span>
             <span class="pick-use"><span><span>사용률</span> {{units.percent(g.util)}}</span><span><span>GPU 메모리</span> {{units.memory_pair(g.used/1024, g.total/1024)}}</span></span>
           </label>
@@ -189,13 +189,13 @@
       </div>
     </section>
 
-    <div class="form-actions"><button id="wizard-back" type="button" hidden>이전</button><button id="wizard-next" class="primary" type="button">다음</button><button id="wizard-submit" class="primary" type="submit" hidden>연구실 만들기</button></div>
+    <div class="form-actions"><button id="wizard-back" type="button" hidden>이전</button><button id="wizard-next" class="primary" type="button">다음</button><button id="wizard-submit" class="primary" type="submit" hidden>설정 저장</button></div>
   </div>
 
   <aside class="wizard-summary" aria-labelledby="wizard-summary-title">
     <h2 id="wizard-summary-title">요약</h2>
     <dl class="facts">
-      {% for key, name, picture in [('title', '연구실', 'lab'), ('image', '이미지', 'image'), ('gpu', 'GPU', 'gpu'), ('storage', '디스크', 'disk'), ('user', '계정', 'person')] %}
+      {% for key, name, picture in [('title', '연구실', 'lab'), ('image', '이미지', 'image'), ('gpu', 'GPU 번호', 'gpu'), ('storage', '디스크', 'disk'), ('user', '첫 계정', 'person')] %}
       <div><dt>{{parts.icon(picture)}}{{name}}</dt><dd id="blueprint-{{key}}" translate="no"></dd></div>
       {% endfor %}
     </dl>

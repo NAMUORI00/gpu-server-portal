@@ -124,32 +124,35 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual((last["page"], last["pages"], [e["lab"] for e in last["events"]]), (2, 2, ["own"]))
 
     def test_recent_minutes_are_one_list_per_line(self):
-        gib = 2**30
+        gib, on = 2**30, dict(running=True)
         first = dict(
             ts=60, cpu_util=12.34, memory_used=3 * gib, gpus=[dict(index=0, util=50, used=2048)],
             disks=[dict(lab="own", mounted=False)],
             # Two containers of one lab are added up. The members of a shared one say nothing about its total.
-            accounts=[dict(lab="own", cpu=150, memory_used=gib, rates=dict(rx=10, tx=2.4)), dict(lab="own", cpu=None, memory_used=gib, rates=dict(rx=1, tx=0)), dict(lab="box", cpu=None, memory_used=9 * gib, sockets=dict(rx=5, tx=5, rates=dict(rx=5, tx=5)))],
-            shared_totals=dict(box=dict(cpu=250, memory_used=2 * gib, rates=dict(rx=70, tx=30))),
+            accounts=[dict(on, lab="own", cpu=150, memory_used=gib, rates=dict(rx=10, tx=2.4)), dict(on, lab="own", cpu=None, memory_used=gib, rates=dict(rx=1, tx=0)), dict(on, lab="box", cpu=None, memory_used=9 * gib, sockets=dict(rx=5, tx=5, rates=dict(rx=5, tx=5)))],
+            shared_totals=dict(box=dict(on, cpu=250, memory_used=2 * gib, rates=dict(rx=70, tx=30))),
         )
-        # The next minute the lab has stopped, the CPU was not measured and a second GPU has come.
+        # The next minute the first lab could not be measured, nor the CPU of the server, and a second GPU has come.
         second = dict(
             first, ts=120, cpu_util=None, gpus=first["gpus"] + [dict(index=1, util=0, used=0)],
-            accounts=[dict(lab="own", cpu=None, memory_used=None)], disks=[dict(lab="own", mounted=True), dict(lab="box", mounted=False), dict(lab="old")],
+            accounts=[dict(on, lab="own", cpu=None, memory_used=None)], disks=[dict(lab="own", mounted=True), dict(lab="box", mounted=False), dict(lab="old")],
         )
+        # Then both are switched off, which is not the same: they use nothing.
+        off = dict(running=False, cpu=None, memory_used=None, rates=None)
+        third = dict(second, ts=150, accounts=[dict(off, lab="own")], shared_totals=dict(box=off))
         with telemetry.database() as c:
-            c.executemany("INSERT INTO samples VALUES(?,?)", [(d["ts"], json.dumps(d)) for d in (first, second, dict(first, ts=180))])
+            c.executemany("INSERT INTO samples VALUES(?,?)", [(d["ts"], json.dumps(d)) for d in (first, second, third, dict(first, ts=180))])
             found = history_store.recent(c, 60, 180)
         self.assertEqual(
             found["lines"],
             {
-                "ts": [60, 120],
-                "cpu": [12.3, None],
-                "memory": [3, 3],
-                "gpu-0": [50, 50], "held-0": [2, 2],
-                "gpu-1": [None, 0], "held-1": [None, 0],
-                "cpu-own": [1.5, None], "memory-own": [2, None], "network-own": [13, None],
-                "cpu-box": [2.5, 2.5], "memory-box": [2, 2], "network-box": [100, 100],
+                "ts": [60, 120, 150],
+                "cpu": [12.3, None, None],
+                "memory": [3, 3, 3],
+                "gpu-0": [50, 50, 50], "held-0": [2, 2, 2],
+                "gpu-1": [None, 0, 0], "held-1": [None, 0, 0],
+                "cpu-own": [1.5, None, 0], "memory-own": [2, None, 0], "network-own": [13, None, 0],
+                "cpu-box": [2.5, 2.5, 0], "memory-box": [2, 2, 0], "network-box": [100, 100, 0],
             },
         )
         # Which disks are gone is what the last minute says.

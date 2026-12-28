@@ -1,34 +1,39 @@
 {% import '_units.html' as units %}
 {% import '_parts.html' as parts %}
 {% set size = (lab.allocated_gb or lab.storage_gb)|int %}
+{# What the server has left, if this disk lies on the part of the server that was measured. It keeps 10 GB free. #}
+{% set host = data.host_storage or {} %}
+{% set left = host.free_gb if host.free_gb and (lab.storage_file or '').startswith(host.path.rstrip('/') ~ '/') else none %}
+{% set most = storage_limit if left is none else [storage_limit, size + (left - 10)|int]|min %}
+{% set fixed = '읽기 전용 연구실의 디스크는 확장할 수 없습니다.' if not lab.writable else '기존 환경에서 연결한 디스크는 확장할 수 없습니다.' if lab.imported else '더 확장할 수 없는 최대 용량입니다.' if size >= storage_limit else '서버에 남은 용량이 없어 확장할 수 없습니다.' if most <= size else '' %}
 <section class="section">
-  <div class="section-head"><h2>디스크 사용량</h2></div>
+  <div class="section-head"><h2>디스크 사용량</h2>{% if not fixed %}<button type="button" data-open="grow-disk">{{parts.icon('grow')}}디스크 확장</button>{% endif %}</div>
   <div class="lab-disk"><strong class="figure nowrap">{{units.disk_pair(lab.used_gb, lab.storage_gb)}}</strong>{% if disk_pct is not none %}<span class="{{ 'is-bad' if disk_pct >= 85 else 'note' }}">{{units.percent(disk_pct)}}</span>{% endif %}{{units.bar(disk_pct, '디스크 사용량')}}</div>
   <dl class="facts is-wide">
-    <div><dt>배정 용량</dt><dd>{{"{:,}".format(size)}} GB</dd></div>
+    <div><dt>배정 용량</dt><dd>{{"{:,}".format(size)}} GB{% if fixed %}<p class="note">{{fixed}}</p>{% endif %}</dd></div>
     {% if lab.allocated_gb and lab.allocated_gb > lab.storage_gb %}<div><dt>사용 가능 용량</dt><dd>{{"{:,.0f}".format(lab.storage_gb)}} GB<p class="note">나머지는 파일 시스템이 사용합니다.</p></dd></div>{% endif %}
     {% if lab.storage_path %}<div><dt>저장 경로</dt><dd><code translate="no">{{lab.storage_path|path_parts}}</code></dd></div>{% endif %}
-    {% if lab.storage_file %}<div><dt>저장 파일</dt><dd><code translate="no">{{lab.storage_file|path_parts}}</code></dd></div>{% endif %}
+    {% if lab.storage_file %}<div><dt>디스크 파일</dt><dd><code translate="no">{{lab.storage_file|path_parts}}</code></dd></div>{% endif %}
   </dl>
 </section>
 
-{% if not lab.writable or lab.imported or size >= storage_limit %}
-<section class="section">
-  <div class="section-head"><h2>디스크 확장</h2><p class="note section-lead">{% if not lab.writable %}읽기 전용 연구실의 디스크는 확장할 수 없습니다.{% elif lab.imported %}기존 환경에서 연결한 디스크는 확장할 수 없습니다.{% else %}더 확장할 수 없는 최대 용량입니다.{% endif %}</p></div>
-</section>
-{% else %}
-<form method="post" action="/action" class="section lab-change" data-grow-form="{{size}}" data-review data-submit-label="디스크 확장" data-lab-title="{{lab.title}}" data-current="{{'{:,}'.format(size)}} GB">
-  <input type="hidden" name="csrf" value="{{session.csrf}}">
-  <input type="hidden" name="action" value="grow">
-  <input type="hidden" name="lab" value="{{lab.id}}">
-  <input type="hidden" name="confirm" value="{{lab.id}}">
-  <div class="section-head"><h2>디스크 확장</h2><p class="note section-lead">늘린 용량은 다시 줄일 수 없습니다.</p></div>
-  <div class="form-row form-narrow">
-    <div><label for="grow-by">늘릴 용량</label><select id="grow-by" data-grow-by><option value="0" selected>용량 선택</option>{% for more, name in [(500, '+500 GB'), (1000, '+1 TB'), (2000, '+2 TB'), (5000, '+5 TB')] if size + more <= storage_limit %}<option value="{{more}}">{{name}}</option>{% endfor %}<option value="other">직접 입력</option></select></div>
-    <div><label for="storage-value">확장 후 용량</label><span class="with-unit"><input type="number" id="storage-value" name="size_gb" min="{{size + 1}}" max="{{storage_limit}}" value="{{size}}" required><span>GB</span></span></div>
-  </div>
-  <div class="apply-bar"><p role="status"><span class="nowrap">{{"{:,}".format(size)}} GB</span></p><button type="button" disabled>되돌리기</button><button class="primary" disabled>디스크 확장</button></div>
-</form>
+{% if not fixed %}
+<dialog id="grow-disk" aria-labelledby="grow-disk-title">
+  <div class="panel-head"><h2 id="grow-disk-title">디스크 확장</h2><button type="button" class="icon-button" data-close aria-label="닫기" title="닫기">{{parts.icon('close')}}</button></div>
+  <form method="post" action="/action" data-grow-form="{{size}}" data-review data-submit-label="디스크 확장" data-lab-title="{{lab.title}}" data-current="{{'{:,}'.format(size)}} GB">
+    <input type="hidden" name="csrf" value="{{session.csrf}}">
+    <input type="hidden" name="action" value="grow">
+    <input type="hidden" name="lab" value="{{lab.id}}">
+    <input type="hidden" name="confirm" value="{{lab.id}}">
+    <dl class="facts"><div><dt>현재 용량</dt><dd>{{"{:,}".format(size)}} GB</dd></div>{% if left is not none %}<div><dt>서버에 남은 용량</dt><dd>{{"{:,.0f}".format(left)}} GB</dd></div>{% endif %}</dl>
+    <label for="grow-by">늘릴 용량</label>
+    <select id="grow-by" data-grow-by autofocus><option value="0" selected>용량 선택</option>{% for more, name in [(500, '+500 GB'), (1000, '+1 TB'), (2000, '+2 TB'), (5000, '+5 TB')] if size + more <= most %}<option value="{{more}}">{{name}}</option>{% endfor %}<option value="other">직접 입력</option></select>
+    <label for="storage-value">확장 후 용량</label>
+    <span class="with-unit"><input type="number" id="storage-value" name="size_gb" min="{{size + 1}}" max="{{most}}" value="{{size}}" required aria-describedby="grow-rule"><span>GB</span></span>
+    <p class="hint" id="grow-rule" role="status">늘린 용량은 다시 줄일 수 없습니다.</p>
+    <div class="form-actions"><button type="button" data-close>취소</button><button class="primary" disabled>다음</button></div>
+  </form>
+</dialog>
 {% endif %}
 
 {# Who takes how much of the disk, folder by folder. Filled in by storage-usage.js. #}
@@ -37,13 +42,13 @@
   <nav class="crumbs folder-path" id="usage-path" aria-label="폴더 경로" hidden></nav>
   <div class="table-box">
     <table class="stack-phone folder-table" id="usage-table" aria-label="폴더별 용량" hidden>
-      <thead><tr><th>이름</th><th class="num">비율</th><th class="num">용량</th><th class="cell-go"></th></tr></thead>
+      <thead><tr><th>이름</th><th class="is-bar">비중</th><th class="num">용량</th><th class="cell-go"></th></tr></thead>
       <tbody id="usage-rows"></tbody>
     </table>
     <p class="empty" id="usage-state" role="status">{{parts.icon('folder', 'is-large')}}<span>폴더 크기를 재고 있습니다.</span></p>
   </div>
   <p class="note" id="usage-remark" role="status" hidden></p>
-  <details class="fold"><summary>측정 방법</summary><p class="note">15분마다 폴더의 크기만 더하고 파일 내용은 읽지 않습니다. 재는 동안 바뀐 파일이나 관리용 파일 때문에 전체 사용량과 조금 다를 수 있습니다.</p></details>
+  <details class="fold"><summary>측정 방법</summary><p class="note">잰 지 15분이 지났으면 이 화면을 열 때 다시 잽니다. 폴더의 크기만 더하고 파일 내용은 읽지 않습니다. 계정 백업 같은 관리용 파일은 목록에 없어 전체 사용량과 다를 수 있습니다.</p></details>
 </section>
 <script src="/static/lab-configuration.js" defer></script>
 <script src="/static/storage-usage.js" defer></script>

@@ -12,7 +12,10 @@
   let timer,
     loading = false,
     asked = false,
-    drawn = 0; // when the network's last day was read
+    day = null, // the network's last day, read every ten minutes
+    drawn = 0, // when it was read
+    minute = null, // the newest minute
+    since = null; // the highest one since that day was read, which may be higher than all of that day
 
   const gib = (text) => {
     const [used] = U.dockerBytes(text);
@@ -41,7 +44,7 @@
   // Received and sent together, of one container or of all of them.
   const both = (rates) => (rates ? rates.rx + rates.tx : null);
   function traffic(data) {
-    if (data.shared) return both(data.shared.rates);
+    if (data.shared) return data.shared.running ? both(data.shared.rates) : 0;
     const known = data.accounts.map((a) => (a.running ? both(a.rates) : 0));
     return known.length && !known.includes(null) ? known.reduce((sum, n) => sum + n, 0) : null;
   }
@@ -56,9 +59,9 @@
     if (data.ts) window.orviaSeen?.(data.ts * 1000);
     root.querySelectorAll("[data-usage-time]").forEach((node) => {
       const at = data.ts && U.clock(data.ts * 1000);
-      node.textContent = !at ? t("재지 못함") : stale ? t("새 값이 오지 않음. 마지막 값") + " " + at : t("{time}에 잰 값").replace("{time}", at);
+      node.textContent = !at ? t("재지 못함") : stale ? t("새 값이 오지 않음. 마지막 값") + " " + at : t("{time} 기준").replace("{time}", at);
     });
-    // What an account's own container uses: nothing while it is off, unknown when it could not be measured.
+    // What a container uses: nothing while it is off, unknown when it could not be measured.
     const use = (a) => (stale || !a ? [null, null] : a.running ? [a.cpu == null ? null : a.cpu / 100, gib(a.memory)] : [0, 0]);
     // A page that came with the states names them (data-usage-state="running"). An older measurement does not take them back.
     const newer = typeof performance === "object" && data.ts * 1000 > performance.timeOrigin;
@@ -83,8 +86,8 @@
         node.textContent = node.dataset.usagePair === "cpu" ? U.coresPair(cores, node.dataset.limit) : U.memoryPair(used, node.dataset.limit);
       });
     });
-    // A lab on one shared container has a single figure. Without it the use is unknown, not zero.
-    if (data.shared) [cpu, memory, known] = [data.shared.cpu == null ? null : data.shared.cpu / 100, gib(data.shared.memory), !stale];
+    // A lab on one shared container has a single figure.
+    if (data.shared) [cpu, memory, known] = [...use(data.shared), !stale];
     else
       for (const [cores, used] of data.accounts.map(use)) {
         if (cores == null || used == null) known = false;
@@ -95,6 +98,9 @@
     total("memory", known ? memory : null, (data.memory_total || 0) / U.GIB, U.memoryPair);
     const now = stale ? null : traffic(data);
     amount("network", now == null ? null : U.rate(now));
+    minute = now == null ? null : { ts: data.ts, value: now };
+    if (minute && !(since?.value >= now)) since = minute;
+    renderNetwork();
     window.orviaLabUsage?.(data, stale);
   }
 
@@ -111,17 +117,22 @@
     const at = root.querySelector("[data-network-peak]");
     at.textContent = U.rate(rate);
     at.classList.toggle("is-none", rate == null);
-    root.querySelector("[data-network-when]").textContent = rate == null ? "" : U.when(ts * 1000);
+    root.querySelector("[data-network-when]").textContent = rate ? U.when(ts * 1000) : "";
   }
   // The last day of the network. Its highest minute is written beside it.
-  function renderNetwork({ points, total: most, from_ts: from, to_ts: to }) {
-    const known = points.filter((p) => p.network != null).map((p) => ({ ts: p.ts, value: p.network })),
-      peak = most.network_peak_ts ? { ts: most.network_peak_ts, value: most.network_peak } : null;
-    if (!line.node.isConnected) lineAt.append(line.node);
+  function renderNetwork() {
+    if (!day) return;
+    const known = day.points.filter((p) => p.network != null).map((p) => ({ ts: p.ts, value: p.network })),
+      { network_peak: value, network_peak_ts: ts } = day.total,
+      // A day without any traffic, or without any measurement, has no other highest than the newest minutes.
+      peak = since && (ts ? value < since.value : !known.some((p) => p.value)) ? since : ts ? { ts, value } : null;
+    if (!line.node.isConnected) lineAt.prepend(line.node);
     line.node.setAttribute("aria-hidden", "true");
-    line.draw(known, { from, to, top: Math.max(...known.map((p) => p.value), peak?.value || 0) || 1, gap: 3600 });
-    line.mark(peak);
-    highest(most.network_peak, most.network_peak_ts);
+    // The line is one of averages. It leads over the highest minute, so that the dot does not stand beside it.
+    if (peak) known.splice(known.filter((p) => p.ts < peak.ts).length, 0, peak);
+    line.draw(known, { from: day.from_ts, to: Math.max(day.to_ts, minute?.ts || 0), top: Math.max(...known.map((p) => p.value), peak?.value || 0) || 1, gap: 3600 });
+    line.mark(peak?.value ? peak : null);
+    highest(peak?.value, peak?.ts);
   }
 
   const get = async (address) => {
@@ -146,8 +157,10 @@
       }
     if (lineAt && Date.now() - drawn > 600000)
       try {
-        renderNetwork(await get("/api/telemetry/trend?hours=24&lab=" + encodeURIComponent(lab)));
+        day = await get("/api/telemetry/trend?hours=24&lab=" + encodeURIComponent(lab));
         drawn = Date.now();
+        since = minute;
+        renderNetwork();
       } catch (_) {
         if (!drawn) highest(null);
       }

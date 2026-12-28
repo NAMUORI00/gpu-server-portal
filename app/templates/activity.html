@@ -1,10 +1,9 @@
 {% extends 'base.html' %}
 {% import '_parts.html' as parts %}
-{% block title %}관리 작업 | 기록 | {% endblock %}
+{% block title %}작업 기록 | 기록 | {% endblock %}
 {% macro choice(name, label, all, options, chosen, hint=None) %}<select name="{{name}}" aria-label="{{label}}"{% if hint %} title="{{hint}}"{% endif %}><option value="">{{all}}</option>{% for key, text in options %}<option value="{{key}}"{{ ' selected' if key == chosen else '' }}>{{text}}</option>{% endfor %}</select>{% endmacro %}
 {% macro target(r) %}{% if r.lab == '서버' %}<span>서버</span>{% else %}{{parts.lab_name(r.lab)}}{% endif %}{% if r.user %} <span class="note" translate="no">{{r.user}}</span>{% endif %}{% endmacro %}
-{# What went well is the usual case and has no mark. #}
-{% macro outcome(r) %}{% if r.state == 'done' %}<span class="record-done">{{r.label_result}}</span>{% else %}<span class="state {{ {'failed':'is-bad','interrupted':'is-bad','denied':'is-bad','running':'is-busy','unknown':'is-warn'}.get(r.state, '') }}">{{r.label_result}}</span>{% endif %}{% endmacro %}
+{% macro outcome(r) %}<span class="state {{ {'done':'is-done','failed':'is-bad','interrupted':'is-bad','denied':'is-bad','running':'is-busy','unknown':'is-warn'}.get(r.state, '') }}">{{r.label_result}}</span>{% endmacro %}
 {% block content %}
 {% include 'records_tabs.html' %}
 <form method="get" class="list-tools record-filter" data-auto>
@@ -17,10 +16,10 @@
   </div>
   <div class="search-row"><label class="search-field"><span class="sr-only">계정 검색</span>{{parts.icon('search')}}<input type="search" name="who" value="{{choices.who}}" maxlength="128" placeholder="계정 이름"></label><button>검색</button></div>
 </form>
-{% if period.wrong %}<p class="notice is-warn" role="status">{{parts.icon('warn')}}<span>날짜를 다시 확인해 주세요. 우선 최근 기록을 보여 줍니다.</span></p>{% endif %}
+{% if period.wrong %}<p class="notice is-warn" role="status">{{parts.icon('warn')}}<span>날짜를 다시 확인하세요. 우선 최근 기록을 보여 줍니다.</span></p>{% endif %}
 <div class="table-box">
   {% if rows %}
-  <table class="stack-phone is-brief record-table" aria-label="관리 작업 기록">
+  <table class="stack-phone is-brief record-table" aria-label="작업 기록">
     <thead><tr><th>시각</th><th>작업</th><th>대상</th><th>관리자</th><th>결과</th><th class="cell-go"></th></tr></thead>
     <tbody>
     {% for r in rows %}
@@ -41,11 +40,11 @@
 
 {% for r in rows if r.job %}
 <dialog class="drawer record-window" id="job-{{r.job.id}}" aria-labelledby="job-{{r.job.id}}-title"{% if r.state == 'running' %} data-job="{{r.job.id}}"{% endif %}>
-  <div class="panel-head"><h2 id="job-{{r.job.id}}-title">{{r.label}}</h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
+  <div class="panel-head"><h2 id="job-{{r.job.id}}-title" tabindex="-1" autofocus>{{r.label}}</h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
   <dl class="facts">
     <div><dt>결과</dt><dd>{{outcome(r)}}</dd></div>
     <div><dt>내용</dt><dd data-job-message>{{r.job.message}}</dd></div>
-    <div><dt>시각</dt><dd>{{r.time[:10]|day_name(false)}} {{r.time[11:19]}}</dd></div>
+    <div><dt>시각</dt><dd>{{r.time|moment(false, 19)}}</dd></div>
     <div><dt>대상</dt><dd>{{target(r)}}</dd></div>
     <div><dt>관리자</dt><dd>{% if r.actor %}<span translate="no">{{r.actor}}</span>{% else %}알 수 없음{% endif %}</dd></div>
     {% if r.job.path %}<div><dt>저장 경로</dt><dd><code translate="no">{{r.job.path}}</code></dd></div>{% endif %}

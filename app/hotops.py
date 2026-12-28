@@ -104,8 +104,11 @@ def catalog():
     jobs = []
     for p in sorted(
         (STATE / "jobs").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
-    )[:20]:
-        j = json.loads(p.read_text())
+    )[:300]:
+        try:
+            j = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue  # One damaged file must not keep all the others from being shown.
         if j.get("state") in {"running", "queued"} and not JOB_LOCK.locked() and not management_busy():
             j.update(
                 state="interrupted",
@@ -139,8 +142,11 @@ def catalog():
         (STATE / "maintenance").glob("*.json"),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
-    )[:20]:
-        record = json.loads(path.read_text())
+    )[:300]:
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
         maintenance.append(
             {k: record.get(k) for k in ["id", "lab", "user", "state", "time"]}
         )
@@ -446,7 +452,7 @@ def register(req):
         raise ValueError("기존 계정 ID를 입력하세요.")
     o = obj(n)
     requests = o["HostConfig"].get("DeviceRequests") or []
-    gpus = [g for r in requests for g in r.get("DeviceIDs", [])]
+    gpus = [g for r in requests for g in (r.get("DeviceIDs") or [])]
     known = {
         b.strip(): int(a)
         for a, b in (
@@ -490,7 +496,8 @@ def register(req):
 def _parse_resource_bounds(req):
     cpu = float(req.get("cpu", 0))
     ram = int(req.get("ram", 0))
-    total = (
+    # Rounded like the amount that the page offers as the most.
+    total = round(
         int(
             next(
                 l.split()[1]
@@ -498,7 +505,7 @@ def _parse_resource_bounds(req):
                 if l.startswith("MemTotal:")
             )
         )
-        // 1048576
+        / 1048576
     )
     if not (cpu == 0 or 0.25 <= cpu <= os.cpu_count()) or not (
         ram == 0 or 1 <= ram <= total

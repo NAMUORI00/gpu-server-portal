@@ -57,7 +57,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
     location: { search: address, pathname: '/records', hash, replace: to => { shown.moved = to; } },
     history: { replaceState: (a, b, url) => { shown.address = url; } },
     document: { body: new Element(), documentElement: { lang: english ? 'en' : 'ko' }, getElementById: get, createElement: make, createElementNS: (_, tag) => make(tag), addEventListener() {} },
-    window: { orviaTrReady: Promise.resolve(messages), OrviaViz: { chart: (box, points, about) => charts.push({ ...about, values: points.map(p => p.value) }), hide() {} } },
+    window: { orviaTrReady: Promise.resolve(messages), OrviaViz: { chart: (box, points, about) => charts.push({ ...about, values: points.map(p => p.value) }), hide() {} }, orviaDates() {} },
     fetch: async url => cut ? Promise.reject(new TypeError('Failed to fetch')) : (asked.push(url), { ok: true, json: async () => url.includes('/trend?') ? { step: 5400, points: [point] } : data }),
   };
   for (const file of ['units.js', 'gpu-usage.js', 'monitor.js']) vm.runInNewContext(read('static/' + file), context);
@@ -101,12 +101,12 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.match(get('usage-note').textContent, /계정별로 잴 수 없어 연구실 합계만/);
   // The network is counted for each of them, with the highest speed and its time. What was not counted says so.
   rows = page.choose('network');
-  assert.match(get('usage-head').text(), /전송량 최고 속도 최대 사용 시각/);
-  assert.match(rows[0], /^shared lab .*6 MB 7 KB\/s .*1월 1일/);
-  assert.match(rows[1], /^long .*4 MB 6 KB\/s .*1월 1일/);
+  assert.match(get('usage-head').text(), /전송량 최고 속도 최고 속도 시각/);
+  assert.match(rows[0], /^shared lab .*6 MB 최고 속도 7 KB\/s .*1월 1일/);
+  assert.match(rows[1], /^long .*4 MB 최고 속도 6 KB\/s .*1월 1일/);
   assert.match(rows[2], /^사용 없음: +short *$/);
   assert.match(rows[3], /^재지 못함: +measured, user0/);
-  assert.match(page.line('solo').text(), /3 MB 3 KB\/s/);
+  assert.match(page.line('solo').text(), /3 MB 최고 속도 3 KB\/s/);
   assert.match(get('usage-note').textContent, /아주 짧은 연결은 계정별 값에 들어가지 않습니다/);
   assert.doesNotMatch(get('usage-note').textContent, /재지 못한 때|합계만/);
   // A lab without a value is unknown, not zero.
@@ -190,8 +190,13 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   page = await open({ history: early, change: d => ({ ...d, usage: { ...usage, to_ts: 1, complete: false, labs: [], subjects: [] } }) });
   assert.deepEqual(about(), [false, true, true, true, true]);
   assert.match(page.get('usage-none-text').textContent, /서버 전체 추이만/);
+  assert.equal(page.get('usage-none-way').href, '/records');
   assert.equal(page.get('records-view').hidden, false);
   assert.deepEqual(page.charts[0].values, [1, 2]);
+  // A server without any lab says so and leads to the first one.
+  page = await open({ change: d => ({ ...d, latest: { ...d.latest, accounts: [], disks: [] }, usage: { ...d.usage, labs: [], subjects: [] } }) });
+  assert.deepEqual(['usage-none-text', 'usage-none-way'].map(id => page.get(id).textContent), ['등록된 연구실이 없습니다.', '연구실 추가']);
+  assert.deepEqual([page.get('usage-none').hidden, page.get('usage-none-way').href], [false, '/labs/add']);
   page = await open({ history: early });
   assert.deepEqual(about(), [true, false, false, false, false]);
   page = await open({ change: d => ({ ...d, usage: { ...usage, complete: false } }) });
@@ -209,11 +214,31 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   assert.doesNotMatch(page.line('separate lab').text() + await page.look(page.line('separate lab')), /9 코어/);
 
   // Accounts whose connections were counted for a part of the time only.
-  const late = usage.subjects.map(s => (s.user === 'long' ? { ...s, network_s: 40000 } : s));
+  const late = usage.subjects.map(s => (s.user === 'long' ? { ...s, network_s: 40000, network_partly: true } : s));
   page = await open({ address: '?metric=network', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });
   assert.match(page.get('usage-note').textContent, /이 기간에는 계정별로 재지 못한 때가 있습니다/);
   page = await open({ address: '?metric=network&lab=separate', change: d => ({ ...d, usage: { ...usage, subjects: late } }) });
-  assert.equal(page.get('usage-note').hidden, true);
+  assert.doesNotMatch(page.get('usage-note').textContent, /재지 못한 때/);
+
+  // Nothing used: the time of a highest value of nothing is left out, in the line, in the window and in the chart.
+  const idle = usage.labs.map(l => (l.lab === 'shared' ? { ...l, gpu_busy: 0, gpu_peak: 0 } : l));
+  page = await open({ change: d => ({ ...d, usage: { ...usage, labs: idle } }) });
+  assert.match(page.line('shared lab').text(), /0시간.*0 GB *$/);
+  assert.doesNotMatch(await page.look(page.line('shared lab')), /최대 사용 시각/);
+  assert.equal(page.charts.find(c => c.label === 'GPU 메모리').peak, null);
+  // What is off uses nothing. It is not unknown.
+  page = await open({ change: d => ({ ...d, latest: { ...d.latest, accounts: d.latest.accounts.map(a => ({ ...a, running: false, cpu: null, memory: null, memory_used: null, rates: null, sockets: null })) } }) });
+  words = await page.look(page.line('long'));
+  assert.match(words, /현재 .*꺼져 있음.*메모리 0 GB.*네트워크 받음 0 B\/s, 보냄 0 B\/s/);
+
+  // Folders that could not be measured are told beside the sizes, on the page and in the window.
+  const unseen = /일부 폴더를 재지 못해 계정별 크기가 실제보다 작을 수 있습니다/;
+  const small = usage.subjects.map(s => (s.user === 'long' ? { ...s, storage_last: 5e9, storage_last_ts: 5, storage_partly: true } : s));
+  page = await open({ address: '?metric=storage', change: d => ({ ...d, usage: { ...usage, subjects: small } }) });
+  assert.match(page.get('usage-note').textContent, unseen);
+  assert.match(await page.look(page.line('long')), unseen);
+  page = await open({ address: '?metric=storage' });
+  assert.doesNotMatch(page.get('usage-note').textContent, unseen);
 
   // Old values are not shown as if they were new, and an empty period says so.
   page = await open({ age: 600 });
@@ -252,7 +277,7 @@ async function open({ address = '', hash = '', view = 'usage', english = false, 
   let gpus = page.get('state-gpus').children.map(r => r.text());
   assert.match(gpus[0], /^GPU 0 shared lab solo 사용률 *50% 2 \/ 80 GB 60 °C 300 W/);
   assert.match(gpus[1], /^GPU 1 shared lab 없음 사용률 *0% 0 \/ 80 GB 90 °C 재지 못함/);
-  assert.match(gpus[2], /^GPU 2 없음 ollama ,  알 수 없음 /);
+  assert.match(gpus[2], /^GPU 2 ollama ,  asleep ollama ,  알 수 없음 /);
   assert.equal(page.get('state-gpus').children[1].children[5].children[0].className, 'state is-warn');
   assert.match(page.get('state-disks').children[0].text(), /^shared lab 정상/);
   assert.match(page.get('state-disks').children[1].text(), /^separate lab 연결 끊김 *$/);

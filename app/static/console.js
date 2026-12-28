@@ -14,6 +14,7 @@ const tr = (text) => {
   const clock = (value) => (typeof value === "string" ? value : window.OrviaUnits.clock(value));
   let seen = Date.now(),
     answered = Date.now(),
+    looking = false,
     ended = false;
   const ask = window.fetch.bind(window);
 
@@ -40,14 +41,21 @@ const tr = (text) => {
   window.fetch = async (...args) => {
     if (ended) return new Response(null, { status: 401 });
     const response = await ask(...args);
-    if (response.status === 401) signInEnded();
+    if (response.status === 401 || (response.redirected && new URL(response.url).pathname === "/login")) signInEnded();
+    else if (response.status === 403) look();
     else answered = Date.now();
     return response;
   };
-  // Pages that never ask again still have to notice. Asking does not make the sign-in last longer.
+  // Pages that never ask again still have to notice, and a form that is sent too late is refused before anybody asks
+  // who sends it. Looking does not make the sign-in last longer.
+  async function look() {
+    if (looking) return;
+    looking = true;
+    await window.fetch("/api/document-defaults", { cache: "no-store" }).catch(() => {});
+    looking = false;
+  }
   setInterval(() => {
-    if (!document.hidden && Date.now() - answered > 60000)
-      window.fetch("/api/document-defaults", { cache: "no-store" }).catch(() => {});
+    if (!document.hidden && Date.now() - answered > 60000) look();
   }, 20000);
 })();
 
@@ -71,10 +79,14 @@ window.orviaTrReady = document.body.classList.contains("unauth")
       })
       .catch(() => ({}));
 
+/* While a window is open, only what stands in it can be seen, marked and read aloud. */
+const front = () => [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+
 let toastTimer = null;
 window.orviaToast = (message) => {
   const el = document.getElementById("orvia-toast");
   if (!el || !message) return;
+  if (el.parentNode !== front()) front().append(el);
   el.textContent = tr(message);
   el.hidden = false;
   clearTimeout(toastTimer);
@@ -96,11 +108,12 @@ window.orviaCopy = async (text, successMsg) => {
     copied = false;
   }
   if (!copied) {
-    const area = document.createElement("textarea");
+    const area = document.createElement("textarea"),
+      pressed = document.activeElement;
     area.value = value;
     area.setAttribute("readonly", "");
     area.className = "sr-copy-buffer";
-    document.body.append(area);
+    front().append(area);
     area.select();
     try {
       copied = document.execCommand("copy");
@@ -108,6 +121,7 @@ window.orviaCopy = async (text, successMsg) => {
       copied = false;
     }
     area.remove();
+    pressed?.focus({ preventScroll: true });
   }
   window.orviaToast(
     copied ? successMsg || "클립보드에 복사했습니다." : "복사를 완료하지 못했습니다. 직접 선택해 복사하세요.",
@@ -125,10 +139,12 @@ window.orviaSyncLangLinks = () => {
   });
 };
 
-/* A menu closes when something else is pressed or something in it is chosen, or with Escape. The keyboard goes back to its button. */
-document.addEventListener("click", (event) => {
-  for (const menu of document.querySelectorAll(".menu[open]")) if (!menu.contains(event.target)) menu.open = false;
-});
+/* A menu closes when something else is pressed or takes the keyboard, when something in it is chosen, or with Escape.
+   Then the keyboard goes back to its button. */
+for (const leaving of ["click", "focusin"])
+  document.addEventListener(leaving, (event) => {
+    for (const menu of document.querySelectorAll(".menu[open]")) if (!menu.contains(event.target)) menu.open = false;
+  });
 document.querySelectorAll(".menu button.menu-item").forEach((item) =>
   item.addEventListener("click", () => {
     const menu = item.closest(".menu");
@@ -143,16 +159,79 @@ document.addEventListener("keydown", (event) => {
   menu.querySelector("summary").focus();
 });
 
-/* data-open shows the window with that id, data-close closes the one it stands in. A press beside a window closes it too. */
-document.addEventListener("click", (event) => {
-  const opener = event.target.closest?.("[data-open]");
-  if (opener) return document.getElementById(opener.dataset.open)?.showModal();
-  if (event.target.closest?.("[data-close]")) return event.target.closest("dialog")?.close();
-  if (event.target instanceof HTMLDialogElement && event.target.id !== "session-ended") {
-    const box = event.target.getBoundingClientRect();
-    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.target.close();
+/* data-open shows the window with that id, data-close closes the one it stands in. A press beside a window closes it too,
+   if it began there: marking the text of a field can end outside. */
+(() => {
+  const beside = ({ target, clientX, clientY }) => {
+    if (!(target instanceof HTMLDialogElement) || target.id === "session-ended") return false;
+    const box = target.getBoundingClientRect();
+    return clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom;
+  };
+  let began = false;
+  document.addEventListener("pointerdown", (event) => (began = beside(event)));
+  document.addEventListener("click", (event) => {
+    const opener = event.target.closest?.("[data-open]");
+    if (opener) return document.getElementById(opener.dataset.open)?.showModal();
+    if (event.target.closest?.("[data-close]")) return event.target.closest("dialog")?.close();
+    if (began && beside(event)) event.target.close();
+  });
+})();
+
+/* What is sent from a window goes out once, however often its button is pressed.
+   The server can refuse it. Then the window opens again with the reason and with what was typed, but never with a password. */
+(() => {
+  const KEPT = "refused-form",
+    FIELDS = "input:not([type=hidden], [type=password], [type=radio], [type=checkbox]), select, textarea";
+  let sent = new WeakSet();
+  window.addEventListener("pageshow", () => (sent = new WeakSet()));
+  document.addEventListener("submit", (event) => {
+    const form = event.target,
+      dialog = form.closest("dialog[id]");
+    if (event.defaultPrevented || form.method !== "post" || !dialog) return;
+    if (sent.has(form)) return event.preventDefault();
+    sent.add(form);
+    const values = [...form.querySelectorAll(FIELDS)].filter((field) => field.name).map((field) => [field.name, field.value]);
+    try {
+      sessionStorage.setItem(KEPT, JSON.stringify({ at: Date.now(), dialog: dialog.id, form: [...dialog.querySelectorAll("form")].indexOf(form), values }));
+    } catch (_) {
+      /* Without it the window stays closed. */
+    }
+  });
+  let kept = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(KEPT));
+    // While another action runs no page opens (web.py, refused). What was typed waits for the one with the window, and
+    // that has this address: the page of another lab has windows of the same names.
+    if (kept && document.querySelector("main > .no-answer")) return sessionStorage.setItem(KEPT, JSON.stringify({ page: location.pathname, ...kept, at: Date.now() }));
+    sessionStorage.removeItem(KEPT);
+    if (kept?.page && kept.page !== location.pathname) kept = null;
+  } catch (_) {
+    /* Nothing was kept. */
   }
-});
+  const reason = document.querySelector("main > .notice.is-bad"),
+    dialog = kept && reason && Date.now() - kept.at < 600000 && document.getElementById(kept.dialog),
+    form = dialog && dialog.querySelectorAll("form")[kept.form];
+  if (!form || "again" in dialog.dataset) return;
+  for (const [name, value] of kept.values) if (form.elements[name]) form.elements[name].value = value;
+  const copy = reason.cloneNode(true);
+  copy.setAttribute("role", "alert");
+  form.before(copy);
+  // As long as the window is open the reason stands in it and not on the page behind it.
+  dialog.dataset.again = "";
+  dialog.addEventListener("close", () => {
+    delete dialog.dataset.again;
+    copy.remove();
+  }, { once: true });
+  // The window of an account opens by its address (accounts.js).
+  if (dialog.classList.contains("drawer")) {
+    dialog.addEventListener("opened", () => copy.scrollIntoView({ block: "center" }), { once: true });
+    history.replaceState(null, "", "#" + dialog.id);
+  } else {
+    dialog.showModal();
+    // The link of the reason stands first, but the fields are what is needed now.
+    form.querySelector(FIELDS)?.focus();
+  }
+})();
 
 /* data-copy puts its text on the clipboard. */
 document.addEventListener("click", (event) => {
@@ -160,15 +239,76 @@ document.addEventListener("click", (event) => {
   if (source) window.orviaCopy(source.dataset.copy, "복사했습니다.");
 });
 
-/* A list follows its choices at once: form data-auto. Two dates are waited for until both are there. */
-document.querySelectorAll("form[data-auto]").forEach((form) =>
-  form.addEventListener("change", (event) => {
-    if (!event.target.matches("select, input[type=date], input[type=checkbox]")) return;
-    const dated = form.elements.days?.value === "custom";
-    if (dated && !(form.elements.start?.value && form.elements.end?.value)) return;
+/* A choice that loads the page anew takes the keyboard away from its field. Whoever chose with the keys gets it back. */
+(() => {
+  const KEY = "kept-field";
+  let keys = false,
+    kept = null;
+  window.addEventListener("keydown", () => (keys = true), true);
+  window.addEventListener("pointerdown", () => (keys = false), true);
+  window.orviaKeepField = (field) => {
+    try {
+      if (keys) sessionStorage.setItem(KEY, JSON.stringify([location.pathname, field.name]));
+    } catch (_) {
+      /* Without it the keyboard begins at the top of the page. */
+    }
+  };
+  try {
+    kept = JSON.parse(sessionStorage.getItem(KEY));
+    sessionStorage.removeItem(KEY);
+  } catch (_) {
+    /* Nothing was kept. */
+  }
+  if (kept?.[0] === location.pathname) document.querySelector('main [name="' + CSS.escape(kept[1]) + '"]')?.focus({ preventScroll: true });
+})();
+
+/* Two dates, the first and the last day of a period. A day that is picked counts at once. One that is typed changes with
+   every key, so it counts with Enter or once both boxes are left. If the first day comes after the last one, the other
+   moves along. then: gets the field the keyboard is on afterwards. */
+window.orviaDates = (first, last, then) => {
+  const both = [first, last],
+    opensCalendar = ({ key, altKey }) => key === " " || key === "F4" || (altKey && key === "ArrowDown");
+  let typing = false,
+    changed = null;
+  function done(next) {
+    const date = changed;
+    if (!date || !first.value || !last.value) return;
+    // A day that cannot be is told once. Whoever wants to go on all the same is let through.
+    changed = null;
+    if (!both.every((one) => one.reportValidity())) return;
+    if (first.value > last.value) both.find((one) => one !== date).value = date.value;
+    then(next?.name ? next : date);
+  }
+  for (const date of both) {
+    date.addEventListener("pointerdown", () => (typing = false));
+    date.addEventListener("keydown", (event) => {
+      typing = event.key !== "Enter" && !opensCalendar(event);
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      done();
+    });
+    date.addEventListener("change", () => {
+      changed = date;
+      if (!typing) done();
+    });
+    // Another program in front takes nothing away: then the box is still the active one.
+    date.addEventListener("focusout", (event) => {
+      if (document.activeElement !== date && !both.includes(event.relatedTarget)) done(event.relatedTarget);
+    });
+  }
+};
+
+/* A list follows its choices at once: form data-auto. */
+document.querySelectorAll("form[data-auto]").forEach((form) => {
+  const { days, start, end } = form.elements;
+  const send = (field) => {
+    if (days.value === "custom" && !(start.value && end.value)) return;
+    window.orviaKeepField(field);
     form.requestSubmit();
-  }),
-);
+  };
+  form.addEventListener("change", (event) => event.target.matches("select") && send(event.target));
+  window.orviaDates(start, end, send);
+});
 
 /* A line that leads somewhere can be pressed anywhere, not only on its name. Marking text presses nothing. */
 document.addEventListener("click", (event) => {
@@ -190,11 +330,17 @@ document.querySelector('.record-filter[method="get"]')?.addEventListener("formda
     const res = !document.hidden && (await fetch("/api/catalog").catch(() => null));
     if (!res || !res.ok) return;
     const { jobs } = await res.json();
+    let over = false;
     for (const row of running) {
       const job = jobs.find((j) => j.id === row.dataset.job);
-      if (job && !["queued", "running"].includes(job.state)) return location.reload();
-      if (job) row.querySelector("[data-job-message]").textContent = tr(job.message);
+      if (!job) continue;
+      row.querySelector("[data-job-message]").textContent = tr(job.message);
+      if (["queued", "running"].includes(job.state)) continue;
+      row.querySelector(".state").replaceWith(window.OrviaParts.jobState(job.state));
+      over = true;
     }
+    // Not while a window is open: somebody is reading or typing in it. The next look comes soon.
+    if (over && !document.querySelector("dialog[open]")) location.reload();
   }, 5000);
 })();
 
@@ -228,7 +374,7 @@ document.querySelectorAll("[data-pair]").forEach((slider) => {
       code = document.createElement("code");
     node.className = "nowrap";
     node.translate = false;
-    code.textContent = image.startsWith("sha256:") ? image.slice(7, 19) : image.split("/").pop();
+    code.textContent = window.OrviaParts.imageName(image);
     node.append(code, end);
     return node;
   };
@@ -240,7 +386,7 @@ document.querySelectorAll("[data-pair]").forEach((slider) => {
     apply.disabled = !chosen;
     undo.disabled = !chosen && !changed;
     if (chosen) line.replaceChildren(...(now ? [name(now, "span", " →"), " "] : []), name(chosen, "strong"));
-    else line.replaceChildren(now && !changed ? name(now) : tr("버전을 선택하세요."));
+    else line.replaceChildren(changed ? tr("버전을 선택하세요.") : "");
     // From here on the bar covers the lower edge of the window. The version must not lie behind it.
     if (chosen && resting) tag.scrollIntoView({ block: "nearest" });
   }
@@ -255,7 +401,7 @@ document.querySelectorAll("[data-pair]").forEach((slider) => {
     const found = await (lists[from] ||= load(from)).catch(() => (lists[from] = null));
     if (from !== base.value) return;
     again.hidden = Boolean(found);
-    hint.textContent = found ? tr("목록 기준 시각") + " " + window.OrviaUnits.when(found.time * 1000) : tr("공식 이미지 목록을 가져오지 못했습니다.");
+    hint.textContent = found ? tr("{time} 기준").replace("{time}", window.OrviaUnits.when(found.time * 1000)) : tr("공식 이미지 목록을 가져오지 못했습니다.");
     if (!found) return;
     // A CUDA image can be used when it stands on Ubuntu.
     for (const { tag: version } of found.tags.filter((one) => from !== "cuda" || one.tag.includes("ubuntu")))
@@ -265,7 +411,7 @@ document.querySelectorAll("[data-pair]").forEach((slider) => {
   form.addEventListener("change", (event) => (event.target.name === "image_provider" ? show() : say()));
   again.addEventListener("click", async () => {
     await show();
-    (tag.disabled ? again : tag).focus();
+    if (document.activeElement === document.body) (tag.disabled ? again : tag).focus();
   });
   undo.addEventListener("click", () => {
     const other = base.value;
@@ -293,31 +439,38 @@ document.querySelectorAll('form[data-current] [name="container_name"]').forEach(
 /* The list of past and running work that _parts.html writes as job_list, kept up to date. */
 const jobs = document.querySelector("#backup-jobs");
 if (jobs) {
-  let timer;
+  let timer,
+    asking = false;
   const line = (job) => {
     const item = document.createElement("li"),
       time = document.createElement("time"),
       text = document.createElement("span");
-    if (job.time) time.textContent = window.OrviaUnits.when(Date.parse(job.time.replace(" ", "T"))).replace(/, (?=\d\d:)/, " ");
-    text.textContent = tr(job.message);
-    if (job.path) {
-      const code = document.createElement("code");
-      code.textContent = job.path;
-      text.append(" ", code);
+    if (job.time) time.textContent = window.OrviaUnits.when(Date.parse(job.time.replace(" ", "T")));
+    text.textContent = tr(job.name);
+    for (const [kind, words] of [["span", tr(job.said)], ["code", job.path]]) {
+      if (!words) continue;
+      const more = document.createElement(kind);
+      if (kind === "span") more.className = "note";
+      more.textContent = words;
+      text.append(more);
     }
     item.append(time, text, window.OrviaParts.jobState(job.state));
     return item;
   };
   async function refreshJobs() {
-    if (document.hidden) return;
+    if (document.hidden || asking) return;
+    asking = true;
     try {
-      const res = await fetch("/api/catalog");
+      const res = await fetch("/api/catalog?" + new URLSearchParams({ lab: jobs.dataset.lab, kind: jobs.dataset.kind }));
       if (res.ok) {
-        const d = await res.json();
-        const found = d.jobs.filter((j) => j.lab === jobs.dataset.lab && (!jobs.dataset.kind || (j.kind || "backup") === jobs.dataset.kind));
+        const found = (await res.json()).jobs;
         if (found.length) jobs.replaceChildren(...found.slice(0, Number(jobs.dataset.limit) || undefined).map(line));
       }
+    } catch (_) {
+      /* The next one may come through. */
     } finally {
+      asking = false;
+      clearTimeout(timer);
       timer = setTimeout(refreshJobs, 5000);
     }
   }

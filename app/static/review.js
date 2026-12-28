@@ -1,5 +1,6 @@
 /* The window that opens before anything on the server changes: what will be done and to whom, what stops and what stays.
-   Every form with data-review passes through it. data-review-note adds a warning that only this one form needs. */
+   Every form with data-review passes through it. data-review-note adds a warning that only this one form needs,
+   data-shared-with names the GPUs a lab keeps sharing and with whom. */
 (() => {
   const approved = new WeakSet();
   const bound = new WeakSet();
@@ -11,7 +12,7 @@
   // What a change does, the hard part first: bad and warn stop or remove something, info is good to know, ok stays as it is.
   const CUT = "컨테이너를 새로 만드는 동안 접속과 실행 중인 작업이 끊깁니다.",
     KEPT = "저장한 파일은 그대로입니다.",
-    LEFT_ALONE = "GPU 작업이나 실행 중인 프로그램이 있으면 시작하지 않습니다.",
+    LEFT_ALONE = "접속 중인 계정이나 실행 중인 작업이 있으면 시작하지 않습니다.",
     OLD_KEPT = "계정, 비밀번호, 개인 폴더는 그대로입니다. 이전 컨테이너는 복구용으로 보관합니다.";
   const RESTART = [
     ["warn", "모든 계정의 접속과 실행 중인 작업이 끊깁니다."],
@@ -38,12 +39,12 @@
       ["ok", "이전 컨테이너는 복구용으로 보관합니다."],
     ],
     lab_separate: [
-      ["warn", "나누는 동안 접속이 끊기고, SSH 포트가 계정마다 달라집니다."],
+      ["warn", "SSH 포트가 계정마다 달라집니다."],
       ["info", LEFT_ALONE],
       ["ok", OLD_KEPT],
     ],
     lab_share: [
-      ["warn", "합치는 동안 접속이 끊기고, SSH 포트가 하나로 바뀝니다."],
+      ["warn", "SSH 포트가 하나로 바뀝니다."],
       ["info", LEFT_ALONE],
       ["ok", OLD_KEPT],
     ],
@@ -64,7 +65,7 @@
     ],
     account_delete: [
       ["bad", "로그인 계정과 개인 폴더를 지웁니다."],
-      ["info", "지우기 전에 백업을 만들고 확인합니다."],
+      ["info", "지우기 전에 백업을 만들고 확인합니다. 백업은 연구실 디스크에 남아 빈 용량이 늘지 않습니다."],
       ["ok", "다른 계정은 그대로입니다."],
     ],
   };
@@ -79,6 +80,13 @@
     ],
     live: [["ok", "다시 시작하지 않고 바로 적용합니다."]],
   };
+  // The same action where it does something else than usual.
+  const instead = (action, form, fields) =>
+    action === "lab_restart" && form.dataset.stopped !== undefined
+      ? [["ok", "꺼져 있는 컨테이너를 켭니다."]]
+      : action === "lab_share" && fields.get("ack_idle_sessions") === "yes"
+        ? EFFECTS.lab_share.map((line) => (line[1] === LEFT_ALONE ? ["warn", "확인한 접속과 쉬고 있는 프로그램을 끝냅니다."] : line))
+        : null;
   const ICONS = { bad: "warn", warn: "warn", info: "info", ok: "check" };
 
   const translate = (value) => (typeof tr === "function" ? tr(value) : value);
@@ -152,16 +160,16 @@
     // The limits of the accounts the form is for, if they all have the same one.
     const limits = JSON.parse(form.dataset.limits || "[]").filter((l) => fields.get("scope") === "all" || l.user === fields.get("user"));
     const limit = {
-      cpu: (n) => (Number(n) === 0 ? translate("제한 없음") : Number(n).toLocaleString("en-US") + " " + translate("코어")),
+      cpu: (n) => (Number(n) === 0 ? translate("제한 없음") : Number(n).toLocaleString("en-US") + " " + translate(Number(n) === 1 ? "#core" : "코어")),
       ram: (n) => (Number(n) === 0 ? translate("제한 없음") : Number(n).toLocaleString("en-US") + " GB"),
     };
 
     if (form.dataset.labTitle || fields.get("lab")) add("연구실", "", true).append(window.OrviaParts.labName(form.dataset.labTitle || fields.get("lab")));
     if (fields.get("scope") === "all") {
-      add("계정", "모든 계정");
+      add("#accounts", "모든 계정");
     } else if (form.dataset.affectedAccounts) {
       const names = form.dataset.affectedAccounts.split(",").map((n) => n.trim()),
-        whom = add("계정", names.length > 1 ? names.length : names[0], true);
+        whom = add(names.length > 1 ? "#accounts" : "계정", names.length > 1 ? names.length : names[0], true);
       if (names.length > 1) whom.append(node("p", names.join(", "), "note", true));
     }
     // Here "user" is not a person affected but whose port everybody will use from now on.
@@ -195,16 +203,21 @@
     }
 
     const gpus = fields.getAll("gpu_selection");
-    if (gpus.length) change("GPU", "gpu_selection", gpus.join(", "));
-    else if (fields.get("gpu_index")) rows.gpu = add("GPU", fields.get("gpu_index"), true).parentElement;
+    if (gpus.length) change("GPU 번호", "gpu_selection", gpus.join(", "));
+    else if (fields.get("gpu_index")) rows.gpu = add("GPU 번호", fields.get("gpu_index"), true).parentElement;
     const knownImage = fields.get("source_container") && form.elements.source_container?.selectedOptions?.[0]?.textContent.trim();
     if (fields.get("image_provider") && fields.get("image_tag"))
-      rows.image = change("이미지", "image", (fields.get("image_provider") === "pytorch" ? "NVIDIA PyTorch" : "NVIDIA CUDA") + " " + fields.get("image_tag"), form.dataset.image);
+      rows.image = form.dataset.image
+        ? change("이미지", "image", fields.get("image_provider") + ":" + fields.get("image_tag"), window.OrviaParts.imageName(form.dataset.image))
+        : change("이미지", "image", (fields.get("image_provider") === "pytorch" ? "NVIDIA PyTorch" : "NVIDIA CUDA") + " " + fields.get("image_tag"));
     else if (knownImage) rows.image = change("이미지", "image", knownImage);
     // A new lab is read back in the order of its three steps.
     if (action === "provision_prepare") for (const key of ["image", "gpu", "storage_gb", "storage_name", "new_user"]) if (rows[key]) list.append(rows[key]);
-    if (fields.get("permission_profile"))
-      add("권한", fields.get("permission_profile") === "container_admin" ? "컨테이너 관리자" : "일반 사용자");
+    if (fields.get("permission_profile")) {
+      const admin = fields.get("permission_profile") === "container_admin",
+        right = add("권한", admin ? "컨테이너 관리자" : "일반 사용자");
+      if (admin && form.dataset.adminOnly) right.append(node("p", form.dataset.adminOnly, "note", true));
+    }
     dialog.append(list);
 
     // What stops, then what stays.
@@ -230,17 +243,22 @@
       const chosen = action === "gpu_reconfigure" ? form.querySelectorAll('input[name="gpu_selection"]:checked') : action === "provision_prepare" ? form.querySelectorAll('input[name="gpu_index"]:checked') : [];
       const shared = [...chosen]
         .filter((i) => (i.dataset.ownerTitle || "").trim() || i.dataset.gpuBusy === "yes")
-        .map((i) => "GPU " + i.value + ": " + ((i.dataset.ownerTitle || "").trim() || translate("실행 중인 작업 있음")));
+        .map((i) => "GPU\u00a0" + i.value + ": " + ((i.dataset.ownerTitle || "").trim() || translate("실행 중인 작업 있음")));
       if (shared.length) {
         needsAckShared = true;
         grave = action === "gpu_reconfigure";
         say(grave ? "bad" : "warn", "다른 곳에서도 쓰는 GPU입니다. 함께 쓰게 됩니다.", shared.join(", "));
       }
-      const known = action === "resources" ? LIMITS[form.dataset.limitTransition || "live"] || LIMITS.live : EFFECTS[action];
+      const known = action === "resources" ? LIMITS[form.dataset.limitTransition || "live"] || LIMITS.live : instead(action, form, fields) || EFFECTS[action];
       const lines = known ? [...known] : form.dataset.review ? [["info", form.dataset.review]] : [];
       // What the form adds stands after the worst of it.
       if (form.dataset.reviewNote) lines.splice(lines[0]?.[0] === "bad" ? 1 : 0, 0, ["warn", form.dataset.reviewNote]);
       for (const [kind, text] of lines) say(kind, text);
+      // The GPUs stay as they are, and so does the lab that shares them.
+      if (form.dataset.sharedWith) {
+        needsAckShared = true;
+        say("info", "다른 연구실과 함께 쓰는 GPU는 계속 함께 씁니다.", form.dataset.sharedWith);
+      }
       needsAckDowntime =
         (action === "resources" && ["release", "shrink"].includes(form.dataset.limitTransition)) ||
         ["gpu_reconfigure", "lab_restart", "maintenance_restart", "maintenance_recreate", "lab_separate", "lab_share", "environment_apply"].includes(action);

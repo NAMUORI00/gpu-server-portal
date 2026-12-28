@@ -81,6 +81,9 @@ class Documents(unittest.TestCase):
         self.assertNotIn("password", d)
         self.assertNotIn("role", d)
 
+    def test_a_browser_ends_the_lines_of_a_note_with_two_signs(self):
+        self.assertEqual(account_profile.clean({"notes": "first\r\nsecond"})["notes"], "first\nsecond")
+
     def test_profile_dates(self):
         with self.assertRaises(ValueError):
             account_profile.clean(
@@ -103,9 +106,9 @@ class AccountSelection(unittest.TestCase):
             with self.assertRaises(ValueError): documents.compose({}, {}, dict(id='lab',users=[dict(name='student')]),[],selected_accounts=selection)
 
 
-def guide(count=2, lang="ko", names=(), ports=(2208,), note="", limits=(None,), sudo=(), status="configured", **more):
+def guide(count=2, lang="ko", names=(), ports=(2208,), note="", limits=(None,), sudo=(), status="configured", root=False, **more):
     """The guide of a made-up lab: accounts a01, a02 ... and what the settings and the server say about them."""
-    users = [dict(name="a%02d" % i, port=ports[i % len(ports)], profile=dict(display_name=names[i] if i < len(names) else None)) for i in range(1, count + 1)]
+    users = [dict(name="a%02d" % i if i else "root", port=ports[i % len(ports)], profile=dict(display_name=names[i] if i < len(names) else None)) for i in range(0 if root else 1, count + 1)]
     lab = dict(dict(id="lab", title="연구실", account_layout="shared", home_only=True, account_backend="native_etc", storage_gb=4959.4, gpu_indices=[0, 1], users=users), **more)
     accounts = [dict(name=u["name"], cpu=limits[i % len(limits)], ram=limits[i % len(limits)], permissions=dict(container_sudo=u["name"] in sudo, status=status)) for i, u in enumerate(users)]
     data = dict(cpu_model="Example CPU / 224 threads", memory_total_gib=2015.6, gpus=[dict(index=i, name="NVIDIA H200", total=143771) for i in range(8)])
@@ -149,12 +152,17 @@ class Wording(unittest.TestCase):
 
     def test_different_limits_name_their_accounts(self):
         self.assertEqual(facts(guide(count=3, lang="en", limits=(16, None)))["cpu"], "Example CPU\nUp to 16 cores: a01, a03\nNo limit: a02")
-        self.assertEqual(facts(guide())["memory"], "2,016 GB, 서버 전체가 제한 없이 함께 사용")
+        self.assertEqual(facts(guide())["memory"], "2,016 GB, 모든 연구실이 제한 없이 함께 사용")
 
     def test_sudo_is_promised_only_where_it_works(self):
         self.assertIn("sudo", facts(guide(sudo=["a01"]))["permissions"])
         self.assertNotIn("sudo", str(guide()))
         self.assertNotIn("sudo", str(guide(sudo=["a01"], status="review")))
+        # Beside root all are administrators: there is nobody without the right to name.
+        everyone, both = (facts(guide(sudo=sudo, root=True))["permissions"] for sudo in (["a01", "a02"], ["a01"]))
+        self.assertNotIn("a01", everyone)
+        self.assertIn("sudo", everyone)
+        self.assertIn("(a01)", both)
 
     def test_shared_folder_and_password_only_where_the_server_has_them(self):
         self.assertIn("/shared", facts(guide(home_only=False))["home"])
@@ -211,7 +219,7 @@ class Sheet(unittest.TestCase):
 
     def test_lines_end_between_words(self):
         plain = lambda text, width: ["".join(piece for piece, _ in line) for line in manual_pdf._wrap([(text, manual_pdf.PLAIN)], width)]
-        text = "처음이면 yes를 먼저 입력하세요. 전달받은 비밀번호는 입력해도 보이지 않습니다."
+        text = "처음 접속할 때는 yes를 먼저 입력하세요. 전달받은 비밀번호는 입력해도 보이지 않습니다."
         found = plain(text, 150)
         self.assertGreater(len(found), 1)
         self.assertEqual(" ".join(found), text)
@@ -229,6 +237,9 @@ class Sheet(unittest.TestCase):
             self.assertEqual([piece for piece, own in line if not manual_pdf._has(own, piece)], [], font)
             self.assertEqual("".join(piece for piece, _ in line), "Zoë Nguyen 洪吉童 太□ □□□□ ①   홍\u00a0길동 ssh -p <포트>")
         self.assertEqual({own for _, own in manual_pdf._spelled("ssh -p 2208 a01@server.test", manual_pdf.TYPED)}, {manual_pdf.TYPED})
+
+    def test_signs_of_other_programs_keep_their_meaning(self):
+        self.assertEqual("".join(map(manual_pdf._known, "2201\u22122210, 3\u22194층\t가\u3000나")), "2201-2210, 3\u00b74층 가 나")
 
     def test_a_long_title_ends_before_the_name_of_the_portal(self):
         title = [("가나 " * 40, manual_pdf.PLAIN)]

@@ -2,6 +2,6 @@
 {% import '_parts.html' as parts %}
 <section class="page-head"><h1>기록</h1><div class="page-actions"></div></section>
 <nav class="tabs record-tabs" aria-label="기록 종류">
-  {% for path, name, short, picture in [('/records', '사용량', '', 'usage'), ('/records/state', '장치 상태', '#devices', 'server'), ('/records/work', '관리 작업', '#activity', 'work'), ('/records/alerts', '서버 알림', '#alerts', 'bell')] %}<a href="{{path}}"{{ ' class="active" aria-current="page"'|safe if path == request.path else '' }}>{{parts.icon(picture)}}<span{% if short %} data-word="{{short}}"{% endif %}>{{name}}</span></a>
+  {% for path, name, short, picture in [('/records', '사용량', '', 'usage'), ('/records/state', '장치 상태', '#devices', 'server'), ('/records/work', '작업 기록', '#activity', 'work'), ('/records/alerts', '서버 알림', '#alerts', 'bell')] %}<a href="{{path}}"{{ ' class="active" aria-current="page"'|safe if path == request.path else '' }}>{{parts.icon(picture)}}<span{% if short %} data-word="{{short}}"{% endif %}>{{name}}</span></a>
   {% endfor %}
 </nav>

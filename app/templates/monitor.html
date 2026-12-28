@@ -11,8 +11,8 @@
       <option value="2">최근 2시간</option>
       <option value="custom">날짜 선택</option>
     </select>
-    <input id="history-start" class="record-date" type="date" aria-label="시작 날짜">
-    <input id="history-end" class="record-date" type="date" aria-label="종료 날짜">
+    <input id="history-start" class="record-date" type="date" min="2000-01-01" aria-label="시작 날짜">
+    <input id="history-end" class="record-date" type="date" min="2000-01-01" aria-label="종료 날짜">
     <select id="usage-lab" aria-label="연구실"><option value="">모든 연구실</option></select>
     <select id="usage-item" aria-label="항목">
       <option value="gpu">GPU</option>
@@ -24,10 +24,10 @@
     </select>
     <a id="usage-reset" class="record-reset" href="/records" hidden>조건 지우기</a>
   </div>
-  <a id="usage-csv" class="button" href="/api/telemetry/usage.csv?hours=168" title="고른 기간의 모든 연구실과 항목이 들어갑니다." download>{{parts.icon('save')}}CSV 저장</a>
+  <a id="usage-csv" class="button" href="/api/telemetry/usage.csv?hours=168" title="고른 기간의 모든 연구실과 항목이 들어갑니다.">{{parts.icon('save')}}CSV 저장</a>
 </form>
 <p id="monitor-error" class="notice is-warn" role="status" hidden>{{parts.icon('warn')}}<span id="monitor-error-text"></span></p>
-<div id="usage-none" class="table-box" hidden><p class="empty">{{parts.icon('usage', 'is-large')}}<span id="usage-none-text"></span><a href="/records">조건 지우기</a></p></div>
+<div id="usage-none" class="table-box" hidden><p class="empty">{{parts.icon('usage', 'is-large')}}<span id="usage-none-text"></span><a id="usage-none-way" href="/records">조건 지우기</a></p></div>
 
 <div id="records-view" data-view="usage">
   <div id="usage-table">
@@ -49,11 +49,12 @@
       <div><dt>속도</dt><dd>1분 동안의 평균</dd></div>
       <div><dt>상세 기록</dt><dd><span id="kept-raw"></span>, <span>1분 간격</span></dd></div>
       <div><dt>요약 기록</dt><dd><span id="kept-all"></span>, <span>15분 간격</span></dd></div>
+      <div><dt>서버 알림</dt><dd>요약 기록과 같은 기간</dd></div>
       <div><dt>메모리</dt><dd>프로그램이 실제로 쓴 양, 파일 캐시 제외</dd></div>
       <div><dt>CPU</dt><dd>스레드 1개를 1코어로 계산</dd></div>
       <div><dt>네트워크</dt><dd><span class="part">컨테이너가 받고 보낸 양</span>, <span class="part">공용 컨테이너의 계정은 TCP 연결의 합</span></dd></div>
       <div><dt>개인 폴더</dt><dd>몇 시간마다 크기 측정</dd></div>
-      <div><dt>측정 중단</dt><dd>다시 시작하거나 재지 못한 동안은 합계에서 제외</dd></div>
+      <div><dt>측정 중단</dt><dd>재지 못한 동안은 CPU, 메모리, GPU 합계에서 제외</dd></div>
       <div><dt>단위</dt><dd><span class="part">디스크 1 TB = 1,000 GB</span>, <span class="part">메모리 1 GB = 1,024 MB</span></dd></div>
       <div><dt>수집 제외</dt><dd>명령에 붙인 값, 파일 내용, 통신 내용과 상대 주소</dd></div>
     </dl>
@@ -62,7 +63,7 @@
 </div>
 
 <dialog id="monitor-detail" class="drawer record-window" aria-labelledby="detail-title">
-  <div class="panel-head"><h2 id="detail-title"></h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
+  <div class="panel-head"><h2 id="detail-title" tabindex="-1" autofocus></h2><button type="button" class="icon-button" data-close aria-label="닫기">{{parts.icon('close')}}</button></div>
   <div id="detail-body"></div>
 </dialog>
 <dialog id="retention-dialog" aria-labelledby="retention-title">
@@ -74,7 +75,7 @@
     <p class="hint"><span>1분마다 잰 값입니다.</span> <strong id="raw-change"></strong></p>
     <label for="archive-days">요약 기록</label>
     <select id="archive-days"><option value="30">30일</option><option value="60">60일</option><option value="90">90일</option><option value="180">180일</option></select>
-    <p class="hint"><span>15분마다 하나로 줄인 값입니다.</span> <strong id="archive-change"></strong></p>
+    <p class="hint"><span>15분마다 하나로 줄인 값입니다.</span> <span>서버 알림도 이 기간만 보관합니다.</span> <strong id="archive-change"></strong></p>
     <p id="retention-shorter" class="notice is-warn" role="status" hidden>{{parts.icon('warn')}}<span>기간을 줄이면 지난 기록이 영구 삭제됩니다.</span></p>
     <p id="retention-failed" class="notice is-bad" role="status" hidden>{{parts.icon('warn')}}<span>저장하지 못했습니다. 다시 시도하세요.</span></p>
     <div class="form-actions"><button type="button" data-close>취소</button><button id="retention-save" class="primary" disabled>저장</button></div>

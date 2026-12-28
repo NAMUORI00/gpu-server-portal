@@ -1,19 +1,29 @@
 {% import '_parts.html' as parts %}
+{% import '_gpu.html' as gpus %}
 {# The name of the image is known once this screen has set it. Before that there is only the number of what runs. #}
 {% set images = current.users|map(attribute='image')|unique|list %}
 {% set image = lab.image or (images[0] if images|length == 1 else '') %}
 {% set provider = 'cuda' if 'nvidia/cuda' in image else 'pytorch' %}
+{# In a container that several accounts share the server gives the right to its first account only. #}
+{% set one_admin = current.users[0].name if shared and current.users|length > 1 else '' %}
+{# The server wants to be told that a GPU stays shared, also when nothing about it changes. #}
+{% set common = [] %}
+{% for g in data.gpus if g.index in (lab.gpu_indices or [lab.gpu]) %}
+  {% set others = gpus.labs_of(g, data.labs|rejectattr('id', 'equalto', lab.id))|string|trim %}
+  {% if others %}{% set _ = common.append('GPU ' ~ g.index ~ ': ' ~ others) %}{% endif %}
+{% endfor %}
 <div class="container-page is-narrow">
 <section class="section">
   <div class="section-head"><h2>현재 개발환경</h2></div>
   <dl class="facts">
-    <div><dt>이미지</dt><dd>{% if image %}<code translate="no">{{image|path_parts}}</code>{% else %}<span>{{ '컨테이너마다 다름' if images else '알 수 없음' }}</span>{% endif %}</dd></div>
+    <div><dt>이미지</dt><dd>{% if image %}{{parts.image_name(image)}}{% else %}<span>{{ '컨테이너마다 다름' if images else '알 수 없음' }}</span>{% endif %}</dd></div>
     <div><dt>NVIDIA 드라이버</dt><dd>{% if data.gpus %}{{data.gpus[0].driver}}{% else %}<span>알 수 없음</span>{% endif %}</dd></div>
+    {% if current.users|map(attribute='permissions')|select('mapping')|list %}<div><dt>계정 권한</dt><dd>{{parts.rights(current.users)}}</dd></div>{% endif %}
   </dl>
 </section>
 
 {% if lab.writable and current.users %}
-<form method="post" action="/hot-action" class="section environment-form" autocomplete="off" data-image="{{image}}" data-review data-submit-label="개발환경 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}">
+<form method="post" action="/hot-action" class="section environment-form" autocomplete="off" data-image="{{image}}" data-review data-submit-label="개발환경 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% if one_admin %} data-admin-only="{{one_admin}}"{% endif %}{% if common %} data-shared-with="{{common|join(', ')}}"{% endif %}>
   <input type="hidden" name="csrf" value="{{session.csrf}}">
   <input type="hidden" name="action" value="environment_apply">
   <input type="hidden" name="lab" value="{{lab.id}}">
@@ -21,6 +31,7 @@
   <input type="hidden" name="ack_environment" value="yes">
   <input type="hidden" name="ack_downtime" value="yes">
   <input type="hidden" name="ack_recreate" value="yes">
+  <input type="hidden" name="ack_shared" value="">
   <input type="hidden" name="user" value="{{current.users[0].name}}">
   <input type="hidden" name="expected_fingerprint" value="{{current.fingerprint}}">
   <div class="section-head"><h2>개발환경 변경</h2><p class="note lead">모든 계정의 접속이 끊기고, 시스템 패키지는 새 이미지의 것으로 바뀝니다.</p></div>
@@ -36,7 +47,12 @@
     <label for="image-tag">버전</label>
     <select id="image-tag" name="image_tag" required disabled aria-describedby="image-list"><option value="">버전 선택</option></select>
     <div class="hint"><span id="image-list" role="status">목록을 불러오는 중입니다.</span><button type="button" class="link-button" id="image-again" hidden>다시 시도</button></div>
+    <p class="hint">이미지가 서버보다 새로운 드라이버를 요구하지 않는지 확인하세요.</p>
   </div>
+  {% if lab.account_backend == 'native_etc' and not lab.root_access %}
+  {# The rule for sudo comes with the image, and the /etc that this container keeps on its disk lies over it. #}
+  <input type="hidden" name="permission_profile" value="standard">
+  {% else %}
   <fieldset>
     <legend>계정 권한</legend>
     <div class="pick-list is-text">
@@ -44,8 +60,10 @@
       <label class="pick"><input type="radio" name="permission_profile" value="{{key}}"{{ ' checked' if (key == 'container_admin') == (lab.root_access or false) else '' }}><strong>{{name}}</strong><span class="note">{{allows}}</span></label>
       {% endfor %}
     </div>
+    {% if one_admin %}<p class="hint"><span>공용 컨테이너에서 관리자가 되는 계정</span> <strong translate="no">{{one_admin}}</strong></p>{% endif %}
   </fieldset>
-  <div class="apply-bar"><p role="status"></p><button type="button" disabled>되돌리기</button><button class="primary" disabled>개발환경 적용</button></div>
+  {% endif %}
+  <div class="apply-bar"><p role="status"></p><button type="button" disabled>변경 취소</button><button class="primary" disabled>개발환경 적용</button></div>
 </form>
 {% endif %}
 

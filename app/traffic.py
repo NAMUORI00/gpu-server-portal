@@ -5,8 +5,9 @@ connection by itself and knows whose it is, so what an account used is the sum o
 They are only read, the way `ss` reads them: nothing is started, set or changed in a container, and
 neither addresses nor contents are kept.
 
-What belongs to no account stays out: connections of the system, everything that is not TCP, and what
-was opened and closed between two looks. The accounts together can so be less than their container.
+What belongs to no account stays out: connections of the system, everything that is not TCP, what was
+opened and closed between two looks, and sign-ins that were over at once. The accounts together can so be
+less than their container.
 """
 
 import ctypes
@@ -23,7 +24,8 @@ import gpu_usage
 LOOK = 0.5  # Seconds between two looks at a container.
 QUIET = 30  # Its connections are read at least this often, however little goes on.
 LATER = 60  # Seconds until a container is tried again that could not be read.
-LITTLE = 10**6  # So many bytes are not worth reading them, or searching whose they are.
+LITTLE = 10**6  # So many bytes are not worth reading them, or searching at once whose they are.
+SOON = 2  # Seconds that a connection of the system with so little lasts before it is searched whose it is.
 
 PROC = pathlib.Path("/proc")
 CGROUP = pathlib.Path("/sys/fs/cgroup")
@@ -36,6 +38,7 @@ ERROR, DONE, BY_FAMILY = 2, 3, 20
 REQUEST_DUMP = 0x301
 OPEN = sum(1 << state for state in (1, 4, 5, 8, 9, 11))  # Established, and on the way to a close.
 INFO = 2
+ROOM = 33  # SO_RCVBUFFORCE. The usual way gives no more than the system's limit, often room for 300 messages.
 HEAD = struct.Struct("=IHHII")
 QUESTION = struct.Struct("=BBBBI48s")
 ANSWER = struct.Struct("=4B2H16s16sI8s5I")
@@ -61,7 +64,7 @@ def connections(data):
             return
         body = data[at + HEAD.size : at + length]
         at += (length + 3) & ~3
-        if kind == ERROR:
+        if kind in (ERROR, DONE) and body and struct.unpack_from("=i", body)[0]:
             raise OSError("the kernel answered with error %d" % -struct.unpack_from("=i", body)[0])
         if kind == DONE:
             yield question, None
@@ -93,7 +96,7 @@ def listen(pid):
             if enter(home.fileno(), NEW_NETWORK):
                 logging.critical("The network of the server was not found again. Accounts are not counted any more.")
                 raise SystemExit
-    wire.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2**20)
+    wire.setsockopt(socket.SOL_SOCKET, ROOM, 2**20)
     wire.bind((0, CLOSED))
     wire.settimeout(5)
     return wire
@@ -121,7 +124,9 @@ class Container:
         self.missing = {}  # number: looks in a row that did not list it, though it was not heard to be closed
         self.totals = {}
         self.question = 0
-        self.asked = self.pause = 0
+        self.looked = time.monotonic()
+        # Number of a connection of the system: when it is searched whose it is, the wait after that, whether it carried much.
+        self.nobody = {}
         self.look(first=True)
 
     def count(self, connection, first=False, closed=False):
@@ -165,7 +170,7 @@ class Container:
     def look(self, first=False):
         """Adds what every connection carried since the last look."""
         self.hear()
-        listed, nobody = set(), []
+        now, listed, nobody = time.monotonic(), set(), []
         for family in (socket.AF_INET, socket.AF_INET6):
             self.question += 1
             body = QUESTION.pack(family, socket.IPPROTO_TCP, 1 << (INFO - 1), 0, OPEN, bytes(48))
@@ -181,20 +186,31 @@ class Container:
                     else:
                         self.count(connection, first)
                         listed.add(connection[0])
-                        one = self.open[connection[0]]
-                        if not one[0] and sum(connection[3:]) - sum(one[1:]) >= LITTLE:
+                        if connection[1] == 0 and not self.open[connection[0]][0]:
                             nobody.append(connection)
-        if nobody:
-            self.search(nobody)
+        self.search([c for c in nobody if c[0] in self.open], now)  # Some were closed while the others were read.
+        self.looked = now
         # What is missing for long was closed without a word. Its last bytes are lost.
         self.missing = {number: self.missing.get(number, 0) + 1 for number in set(self.open) - listed}
         for number in [number for number, looks in self.missing.items() if looks > 20]:
             del self.open[number]
 
-    def search(self, nobody):
+    def search(self, nobody, now):
         """Whose the connections of the system are: sshd opens one as root and hands it on at the sign-in
-        to a process that runs as the account. The next search after a vain one waits longer."""
-        if time.monotonic() - self.asked < self.pause:
+        to a process that runs as the account.
+
+        It is searched when it has lasted for a while. After a vain search it waits twice as long for its next
+        one, for example while a password is typed, and never keeps the search for another one waiting. As
+        soon as it carried much it is searched once whatever the wait, because a copy can be over quickly."""
+        waits, due = {}, set()
+        for number, _, _, received, sent in nobody:
+            at, wait, much = self.nobody.get(number, (self.looked + SOON, 0, False))
+            carries = received + sent - sum(self.open[number][1:]) >= LITTLE
+            if at <= now or carries and not much:
+                due.add(number)
+            waits[number] = at, wait, much or carries
+        self.nobody = waits
+        if not due:
             return
         holders = {}
         for pid in processes(self.pid, self.container):
@@ -210,11 +226,15 @@ class Container:
                         holders[int(target[8:-1])] = who[1]
             except (OSError, ValueError):
                 continue
-        found = [(number, holders[inode], inode, *amounts) for number, _, inode, *amounts in nobody if inode in holders]
-        for connection in found:
-            self.count(connection)
-        self.asked = time.monotonic()
-        self.pause = 0 if len(found) == len(nobody) else min(60, max(LOOK, self.pause * 2))
+        for number, _, inode, *amounts in nobody:
+            if inode in holders:
+                self.count((number, holders[inode], inode, *amounts))
+                del waits[number]
+                continue
+            at, wait, much = waits[number]
+            if number in due:
+                wait = min(60, max(LOOK, 2 * wait))
+            waits[number] = max(at, now + wait), wait, much
 
 
 class Watch:
@@ -234,9 +254,9 @@ class Watch:
         self.wanted = wanted
 
     def read(self, container, pid):
-        """What each account used so far: {account: {rx, tx, since}}. None while nobody looks."""
-        one = self.containers.get(container)
-        if not one or one.pid != pid:
+        """What each account used so far: {account: {rx, tx, since}}. None while nobody looks, or can."""
+        one, seen = self.containers.get(container), self.seen.get(container)
+        if not one or one.pid != pid or not seen or time.monotonic() - seen[0] > 3 * QUIET:
             return None
         totals = dict(one.totals)
         return {name: dict(zip(("rx", "tx"), totals.get(name, (0, 0))), since=one.since) for name in one.accounts.values()}
@@ -289,13 +309,14 @@ class Watch:
     def run(self):
         try:
             while True:
-                began = time.monotonic()
+                began, worked = time.monotonic(), time.thread_time()
                 try:
                     self.round()
                 except Exception:
                     logging.exception("Reading the connections failed")
                 # However many connections there are, reading them takes a fortieth of one core at most.
-                time.sleep(max(LOOK, 40 * (time.monotonic() - began)))
+                # A look can also wait for a program that holds a connection. Then it is left alone as long.
+                time.sleep(max(LOOK, 40 * (time.thread_time() - worked), time.monotonic() - began))
         finally:
             for container in list(self.containers):
                 self.drop(container)

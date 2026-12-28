@@ -16,7 +16,7 @@ SCHEMA_VERSION = 1
 def clean(req):
     result = {"schema_version": SCHEMA_VERSION}
     for key, limit in FIELDS.items():
-        value = str(req.get(key) or "").strip()
+        value = str(req.get(key) or "").replace("\r\n", "\n").strip()
         if len(value) > limit or any(ord(c) < 32 and c not in "\n\t" for c in value):
             raise ValueError("계정 정보의 길이와 입력값을 확인하세요.")
         if key in ("joined_on", "expires_on") and value:

@@ -36,6 +36,63 @@ class StorageTests(unittest.TestCase):
                 result["nodes"]["sparse"]["bytes"], f.stat().st_blocks * 512
             )
 
+    def test_a_name_that_is_no_text_does_not_stop_the_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "file").write_bytes(b"x" * 4096)
+            empty = storage_usage.scan(folder)["measured"]
+            odd = os.fsencode(folder) + b"/\xba\xb8\xb0\xed"
+            os.makedirs(odd + b"/data")
+            with open(odd + b"/data/set", "wb") as large:
+                large.write(b"x" * 1048576)
+            result = storage_usage.scan(folder)
+            self.assertEqual(list(result["nodes"]), ["file"])
+            # It cannot be listed, but what it takes is counted.
+            self.assertGreaterEqual(result["measured"] - empty, 1048576)
+            self.assertFalse(result["partial"])
+            json.dumps(result, ensure_ascii=False).encode()
+
+    def test_too_many_names_are_counted_although_they_are_not_listed(self):
+        real = storage_usage.scan
+        with tempfile.TemporaryDirectory() as folder:
+            data = pathlib.Path(folder) / "u" / "data"
+            data.mkdir(parents=True)
+            for i in range(20050):
+                (data / str(i)).touch()
+            (data / "0").write_bytes(b"x" * 4096)
+            (pathlib.Path(folder) / "v" / "project" / "src").mkdir(parents=True)
+            result = real(folder)
+            self.assertFalse(result["partial"])
+            self.assertGreaterEqual(result["nodes"]["u"]["bytes"], 4096)
+            # The files come first and are many. The folders are what leads to them, those of the other accounts too.
+            folders = sorted(path for path, node in result["nodes"].items() if node["directory"])
+            self.assertEqual((folders, len(result["nodes"])), (["u", "u/data", "v", "v/project", "v/project/src"], 10005))
+
+    def test_what_is_not_listed_is_part_of_the_rest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            nodes = {"u": dict(bytes=10**9, directory=True), "u/seen": dict(bytes=4 * 10**8, directory=True), "u/small": dict(bytes=8192, directory=True), "u/small/f": dict(bytes=4096, directory=False)}
+            scanned = dict(scanned_at=storage_usage.time.time(), partial=False, measured=10**9, used=10**9, capacity=10**12, nodes=nodes)
+            spec = dict(storage=folder, users=[dict(name="u")])
+            with patch.object(hotops, "STATE", pathlib.Path(folder)), patch.object(hotops, "cfg", return_value=dict(labs=dict(lab=spec))), patch.object(storage_usage.os.path, "ismount", return_value=True):
+                storage_usage.cache_path(str(pathlib.Path(folder).resolve())).write_text(json.dumps(scanned))
+                rest = [storage_usage.get(dict(lab="lab", path=path))["remaining"] for path in ("u", "u/small")]
+        # A folder itself takes a little. That is no row of its own.
+        self.assertEqual(rest, [6 * 10**8 - 8192, 0])
+
+    def test_a_file_that_is_deleted_meanwhile_is_not_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("gone", "kept"):
+                (pathlib.Path(folder) / name).mkdir()
+            opened = os.open
+
+            def open_(path, *rest, **more):
+                if path == "gone":
+                    os.rmdir(os.path.join(folder, "gone"))
+                return opened(path, *rest, **more)
+
+            with patch.object(storage_usage.os, "open", side_effect=open_):
+                result = storage_usage.scan(folder)
+            self.assertEqual((result["partial"], list(result["nodes"])), (False, ["kept"]))
+
     def test_budget_marks_partial(self):
         with tempfile.TemporaryDirectory() as folder:
             (pathlib.Path(folder) / "file").touch()

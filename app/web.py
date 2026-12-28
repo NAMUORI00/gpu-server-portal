@@ -5,6 +5,8 @@ from flask import (
     Response,
     abort,
     flash,
+    g,
+    get_flashed_messages,
     jsonify,
     redirect,
     render_template,
@@ -32,33 +34,51 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Strict",
     PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=30),
+    # A page asks for new values all the time. An answer that comes late must not bring back an old cookie.
+    SESSION_REFRESH_EACH_REQUEST=False,
     TRUSTED_HOSTS=os.environ.get("H200_TRUSTED_HOSTS", "127.0.0.1,localhost").split(
         ","
     ),
 )
-app.add_template_filter(i18n.day_name)
+for words_of in (i18n.day_name, i18n.moment, i18n.account_count, activity_view.job_words):
+    app.add_template_filter(words_of)
 attempts = {}
 lock = threading.Lock()
+notices, notices_lock = {}, threading.Lock()
 
 
 SILENT = {"grow": "디스크를 확장하지 못했습니다. 새 용량이 지금보다 크고 최대 용량 안인지, 서버에 빈 공간이 있는지 확인하세요."}
+
+
+def by_itself():
+    """Whether a page asks for values on its own. The CSV file is asked for by a person, like a page."""
+    return request.path.startswith("/api/") and not request.path.endswith(".csv")
 
 
 def call(data):
     data = dict(data)
     if has_request_context() and data.get("action") != "linux_login":
         data["_session"] = session.get("linux_token")
+        data["_poll"] = request.method == "GET" and by_itself()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(150)
         s.connect(
             os.environ.get("H200_BROKER_SOCKET", "/run/h200-console/control.sock")
         )
         s.sendall((json.dumps(data) + "\n").encode())
-        res = json.loads(s.makefile("rb").readline(1024 * 1024))
+        line = s.makefile("rb").readline(16 * 1024 * 1024)
+    if not line.endswith(b"\n"):
+        raise ConnectionError("The server went away before its answer was complete")
+    res = json.loads(line)
     if not res["ok"]:
         # A check that failed without a word: say at least what was refused.
         raise ValueError(res["error"] or SILENT.get(data.get("action"), "관리 작업 실패. 서버 로그를 확인하세요."))
     return res["data"]
+
+
+def why(error, lost="서버와 연결이 끊겨 결과를 받지 못했습니다. 작업이 시작되었는지 작업 기록에서 확인하세요."):
+    """What to tell about a request that failed. The system's own words about a lost connection help nobody."""
+    return lost if isinstance(error, OSError) else str(error)
 
 
 def sign_in_url():
@@ -80,8 +100,48 @@ def page_after_sign_in():
     return page
 
 
+def tell(text, kind):
+    """A notice for the next page of this sign-in.
+
+    It is kept here and not in the cookie. An action can take minutes, and its answer would bring back the cookie of the
+    time when it began: a sign-in that has ended meanwhile, or the language of before.
+    """
+    g.asked = now = time.monotonic()
+    with notices_lock:
+        for ended in [token for token, rows in notices.items() if now - rows[-1][0] > 1800]:
+            del notices[ended]
+        notices.setdefault(session.get("linux_token"), []).append((now, kind, text))
+
+
+@app.template_global()
+def told():
+    """The notices of this page, each of them once.
+
+    A page that had to wait for an action was asked for before it ended. It leaves the result to the page that comes
+    after the action. A page that could not be opened (refused) leaves a refusal to the one with the form.
+    """
+    if "told" not in g:
+        token = session.get("linux_token")
+        with notices_lock:
+            rows = notices.pop(token, []) if token else []
+            stay = [row for row in rows if row[0] > g.asked or "unopened" in g and row[1] == "error"]
+            if stay:
+                notices[token] = stay
+        g.told = get_flashed_messages(with_categories=True) + [(kind, text) for at, kind, text in rows if at <= g.asked]
+    return g.told
+
+
+def forget():
+    """Ends the sign-in on this side. The language stays as it was chosen."""
+    lang = session.get("language")
+    session.clear()
+    if lang:
+        session["language"] = lang
+
+
 @app.before_request
 def guard():
+    g.asked = time.monotonic()
     if request.path == "/healthz":
         return
     session.setdefault("csrf", secrets.token_urlsafe(32))
@@ -92,17 +152,21 @@ def guard():
     if session.get("linux_token") and request.path not in ["/login", "/language"] and not request.path.startswith("/static/"):
         try:
             identity = call({"action": "linux_session"})
-            session["username"] = identity["username"]
+            if session.get("username") != identity["username"]:
+                session["username"] = identity["username"]
         except (OSError, ValueError):
-            session.clear()
-            if request.path.startswith("/api/"): abort(401)
+            # Values are asked for all the time. Their answer leaves the cookie alone: a new sign-in may be in it by now.
+            if by_itself(): abort(401)
+            forget()
+            if request.method == "POST" and request.path != "/logout":
+                flash("로그인이 만료되어 요청을 처리하지 않았습니다. 로그인한 뒤 다시 하세요.", "error")
             return redirect(sign_in_url())
     if (
         request.path not in ["/login", "/language"]
         and not request.path.startswith("/static/")
         and not session.get("linux_token")
     ):
-        if request.path.startswith("/api/"):
+        if by_itself():
             abort(401)
         return redirect(sign_in_url())
 
@@ -119,21 +183,37 @@ def headers(res):
     return res
 
 
+BUSY = "다른 관리 작업이 진행 중입니다."  # linux_auth.py says so.
+GONE = {"컨테이너를 찾을 수 없습니다.", "유효하지 않은 컨테이너 ID입니다."}  # So does docker_console.py.
 REFUSED = {
     403: ("info", "요청을 확인하지 못했습니다", "화면을 연 지 오래되었습니다. 화면을 새로 연 뒤 다시 하세요."),
-    404: ("search", "화면을 찾을 수 없습니다", "주소가 다르거나 이미 없어진 항목입니다."),
+    404: ("help", "화면을 찾을 수 없습니다", "주소가 잘못되었거나 이미 삭제된 항목입니다."),
     429: ("info", "로그인 시도가 너무 많습니다", "15분 뒤에 다시 하세요."),
     500: ("warn", "화면을 열지 못했습니다", "서버에서 오류가 났습니다. 잠시 뒤에 다시 하세요."),
 }
 
 
+def same_page():
+    """Where a page that failed can be asked for once more. A form leads back to the page it stands on."""
+    if request.method == "GET":
+        return i18n.return_path(request.full_path, request.host)
+    if request.path in ("/manual", "/manual/pdf"):
+        return url_for("manual", lab=request.form.get("lab"), document_language=request.form.get("document_language"))
+    return "/labs/add/existing" if request.path in ("/labs/add/existing", "/register") else None
+
+
 @app.errorhandler(HTTPException)
 def refused(error):
     """A wrong address or a refused request, in the frame of the site. Whoever asks for data gets the plain answer."""
-    if error.code not in REFUSED or request.path.startswith(("/api/", "/static/")):
+    if error.code not in REFUSED or request.path.startswith("/static/") or by_itself():
         return error
-    picture, title, text = REFUSED[error.code]
-    return render_template("message.html", picture=picture, title=title, text=text), error.code
+    status, (picture, title, text) = error.code, REFUSED[error.code]
+    if str(getattr(error, "original_exception", "")) == BUSY:
+        # The server does one thing after the other for each sign-in, and this page would have to wait for minutes.
+        status, picture, text = 503, "info", "진행 중인 관리 작업이 끝난 뒤에 다시 여세요."
+        g.unopened = True
+    again = same_page() if status >= 500 else None
+    return render_template("message.html", picture=picture, title=title, text=text, again=again), status
 
 
 @app.route("/healthz")
@@ -150,24 +230,22 @@ def login():
             failures = [t for t in attempts.get(key, []) if now - t < 900]
             if len(failures) >= 8:
                 abort(429)
-            refusal = "계정 또는 비밀번호를 확인하세요."
+            identity, refusal = None, "계정 또는 비밀번호를 확인하세요."
             try:
                 identity = call({"action": "linux_login", "username": request.form.get("username", ""), "password": request.form.get("password", "")})
             except ValueError:
-                identity = None
+                attempts[key] = failures + [now]
             except OSError:
-                identity, refusal = None, "서버에 연결하지 못했습니다. 잠시 뒤에 다시 로그인하세요."
+                # Nobody looked at the password: this is not one of the eight attempts.
+                refusal = "서버에 연결하지 못했습니다. 잠시 뒤에 다시 로그인하세요."
             if identity:
                 attempts.pop(key, None)
-                lang = session.get("language")
-                session.clear()
-                session["language"] = lang
+                forget()
                 session["linux_token"] = identity["token"]
                 session["username"] = identity["username"]
                 session["csrf"] = secrets.token_urlsafe(32)
                 session.permanent = True
                 return redirect(page_after_sign_in())
-            attempts[key] = failures + [now]
         flash(refusal, "error")
     return render_template("login.html")
 
@@ -178,7 +256,7 @@ def logout():
         call({"action": "linux_logout"})
     except (OSError, ValueError):
         pass
-    session.clear()
+    forget()
     return redirect("/login")
 
 
@@ -186,7 +264,9 @@ def logout():
 def home():
     try:
         data = call({"action": "status"})
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if str(e) == BUSY:
+            raise
         return render_template("unavailable.html"), 503
     try:
         catalog = call({"action": "catalog"})
@@ -207,9 +287,9 @@ def action():
         for k in ["action", "lab", "user", "confirm", "password", "size_gb"]
     }
     try:
-        flash(call(data)["message"], "success")
+        tell(call(data)["message"], "success")
     except (OSError, ValueError) as e:
-        flash(str(e), "error")
+        tell(why(e), "error")
     next_url = request.form.get("next", "")
     if next_url:
         from i18n import return_path
@@ -265,6 +345,8 @@ def manual(status=200):
             values.get("lab"), values.get("document_language", language()), values.get("note", ""), names, or_all=True
         )
     except ValueError as e:
+        if str(e) == BUSY:
+            raise
         return render_template("message.html", picture="warn", title="이용 안내서를 만들지 못했습니다", text=str(e)), 400
     if lab is None:
         return render_template("manual.html", data=data, lab=None)
@@ -283,7 +365,9 @@ def manual_pdf():
             request.form.get("note", ""),
             request.form.getlist("selected_account") if request.form.get("account_selection") == "explicit" else None,
         )
-    except ValueError:
+    except ValueError as e:
+        if str(e) == BUSY:
+            raise
         # The page tells what is missing, or the setting that is wrong.
         return manual(400)
     if lab is None:
@@ -331,6 +415,13 @@ def path_parts(text):
                            for part in re.findall("/?[^/:]*[/:]|[^/:]+$", text))
 
 
+@app.template_filter()
+def by_gpu(labs):
+    """The labs in the order of their GPUs, as on the map of the first screen."""
+    held = lambda lab: lab.get("gpu_indices") or [lab.get("gpu")]
+    return sorted(labs, key=lambda lab: min((g for g in held(lab) if g is not None), default=999))
+
+
 def local_time(text):
     """Docker's '2026-12-24T05:02:11.123456789Z' as '2026-12-24 14:02:11' here, '' for what never started."""
     try:
@@ -344,8 +435,10 @@ def local_time(text):
 def docker_detail(cid):
     try:
         item = call(dict(action="docker_detail", cid=cid))
-    except ValueError:
-        abort(404)
+    except ValueError as e:
+        if str(e) in GONE:
+            abort(404)
+        raise
     # A container outside the labs can become one when it has a folder on the server.
     adoptable = not item["lab"] and any(
         row["name"] == item["name"] and row["mounts"] for row in call({"action": "catalog"})["available"])
@@ -392,7 +485,7 @@ def container_groups(data, catalog, inventory, state="all", query=""):
         lab = next((l for l in data["labs"] if l["id"] == reg["lab_id"]), {})
         rows_by_lab.setdefault(reg["lab_id"], []).append(dict(
             name=reg["name"], id=eng.get("id"), image=eng.get("image") or reg["image"],
-            state=eng.get("state") or ("running" if reg["status"] == "running" else "exited"),
+            state=eng.get("state") or reg["status"],
             gpus=eng.get("gpus") or [g for g in (lab.get("gpu_indices") or [lab.get("gpu")]) if g is not None],
             accounts=reg["accounts"], href="/containers/" + reg["lab_id"]))
         seen.add(reg["name"])
@@ -407,15 +500,15 @@ def container_groups(data, catalog, inventory, state="all", query=""):
     counts = dict(all=len(every), running=sum(r["state"] == "running" for r in every))
     counts["stopped"] = counts["all"] - counts["running"]
 
-    def keep(row):
+    def keep(row, lab=""):
         if state != "all" and (row["state"] == "running") != (state == "running"):
             return False
-        return query.casefold() in (row["name"] + " " + (row["image"] or "") + " " + (row.get("id") or "")).casefold()
+        return query.casefold() in " ".join([row["name"], lab, row["image"] or "", row.get("id") or ""]).casefold()
 
     groups = []
-    for lab in data["labs"]:
+    for lab in by_gpu(data["labs"]):
         rows = rows_by_lab.get(lab["id"], [])
-        shown = [r for r in rows if keep(r)]
+        shown = [r for r in rows if keep(r, lab["title"])]
         if shown or (state == "all" and not query):
             groups.append(dict(kind="lab", lab=lab, rows=shown, total=len(rows),
                                running=sum(r["state"] == "running" for r in rows)))
@@ -426,6 +519,9 @@ def container_groups(data, catalog, inventory, state="all", query=""):
     return groups, counts
 
 
+ENDED = {"complete", "failed", "rolled_back", "recovery_required"}
+
+
 def container_work(catalog, lab_id, limit=8):
     """What made the containers of a lab anew or changed their number, the newest first.
 
@@ -433,24 +529,22 @@ def container_work(catalog, lab_id, limit=8):
     the account "all", which says whether the old containers were put back. Here they are one line.
     """
     rows = []
+    hour_ago = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 3600))
     for job in catalog["jobs"]:
         if job["lab"] != lab_id or job.get("kind") not in {"layout", "environment", "gpu"} or not job.get("time"):
             continue
-        # What was interrupted has the words of a backup, whatever it was.
-        kind, message = job["kind"], "" if job["state"] == "interrupted" else job.get("message") or ""
-        # Which way the number of containers changed is told by the first word of the message only.
-        if kind == "layout":
-            kind = {"공용": "merge", "전환": "merge", "자동": "merge",
-                    "사용자별": "split", "분리": "split"}.get(message.split(" ")[0], kind)
-        rows.append(dict(time=job["time"], kind=kind, state=job["state"], message=message, job=job["id"], user=""))
-    changes = [row for row in rows if row["kind"] in {"environment", "gpu"}]
+        rows.append(dict(time=job["time"], state=job["state"], job=job["id"], user="", **activity_view.job_words(job)))
+    changes = [row for row in rows if row["name"] in {"개발환경 변경", "GPU 배정 변경"}]
     for record in catalog["maintenance"]:
         if record["lab"] != lab_id or not record["time"]:
             continue
         job = max((row for row in changes if record["user"] == "all" and row["time"] <= record["time"]),
                   key=lambda row: row["time"], default=None)
         if job is None:
-            rows.append(dict(time=record["time"], kind="recreate", state=record["state"], message="", job="",
+            # Work that stood still for an hour was cut off: nobody ends it any more.
+            cut = record["state"] not in ENDED and record["time"] < hour_ago
+            rows.append(dict(time=record["time"], name="GPU나 개발환경 변경" if record["user"] == "all" else "다시 만들기", said="",
+                             state="interrupted" if cut else record["state"], stage=record["state"], job="",
                              user="" if record["user"] == "all" else record["user"]))
         elif record["state"] in {"rolled_back", "recovery_required"}:
             job["state"] = record["state"]
@@ -504,7 +598,7 @@ def lab_page(lab_id, section="overview"):
                 dict(action="files", lab=lab_id, path=request.args.get("path", ""))
             )
         except (OSError, ValueError) as e:
-            file_error = str(e)
+            file_error = why(e, "서버에 연결하지 못했습니다. 잠시 뒤에 다시 시도하세요.")
     return render_template(
         "lab.html",
         files=files,
@@ -639,9 +733,9 @@ def provision_page():
                     confirm=request.form.get("confirm"),
                 )
             )
-            flash(result["message"], "success")
+            tell(result["message"], "success")
         except (ValueError, OSError) as exc:
-            flash(str(exc), "error")
+            tell(why(exc), "error")
         return redirect("/labs/add/new")
     data = call({"action": "status"})
     used = {i for l in data["labs"] for i in l.get("gpu_indices", [l["gpu"]])}
@@ -694,9 +788,9 @@ def provision_prepare():
     req = {k: request.form.get(k, "") for k in fields}
     req["action"] = "provision_prepare"
     try:
-        flash(call(req)["message"], "success")
+        tell(call(req)["message"], "success")
     except (ValueError, OSError) as e:
-        flash(str(e), "error")
+        tell(why(e), "error")
     return redirect("/labs/add/new")
 
 
@@ -707,7 +801,16 @@ def provision_status():
 
 @app.get("/api/catalog")
 def catalog_api():
-    return jsonify(call({"action": "catalog"}))
+    """What a page follows while work goes on: that work is always among the newest.
+
+    lab, kind: only the past work that one list shows. The newest work of all labs could hold none of it.
+    """
+    found = call({"action": "catalog"})
+    wanted = {k: request.args[k] for k in ("lab", "kind") if request.args.get(k)}
+    # A backup is written down without a kind.
+    jobs = [j for j in found["jobs"] if wanted.items() <= {"lab": j.get("lab"), "kind": j.get("kind") or "backup"}.items()]
+    return jsonify(dict(found, maintenance=found["maintenance"][:20],
+        jobs=[dict(job, **activity_view.job_words(job)) for job in jobs[:20]]))
 
 
 @app.get("/api/images/<provider>")
@@ -765,9 +868,9 @@ def hot_action():
     if req.get("action") == "gpu_reconfigure":
         req["gpu_selection"] = ",".join(request.form.getlist("gpu_selection"))
     try:
-        flash(call(req)["message"], "success")
+        tell(call(req)["message"], "success")
     except (ValueError, OSError) as e:
-        flash(str(e), "error")
+        tell(why(e), "error")
     next_url = request.form.get("next", "")
     if next_url:
         from i18n import return_path
@@ -809,10 +912,10 @@ def register_page():
         }
         req["action"] = "register"
         try:
-            flash(call(req)["message"], "success")
+            tell(call(req)["message"], "success")
             return redirect("/labs")
         except (OSError, ValueError) as e:
-            flash(str(e), "error")
+            tell(why(e), "error")
     return render_template("register.html", catalog=call({"action": "catalog"}))
 
 
@@ -947,6 +1050,8 @@ USAGE_COLUMNS = (
     "CPU 기간 평균(코어)",
     "CPU 최고(코어)",
     "CPU 최고 시각",
+    "계정별 네트워크를 잰 시간(시간)",
+    "저장 공간 조사 범위",
 )
 USAGE_SCOPES = {
     "account": "개별 컨테이너",
@@ -959,7 +1064,9 @@ USAGE_SCOPES = {
 def usage_rows(usage, titles, translate_text):
     """CSV rows: every account, then one total per lab.
 
-    An empty cell means the value was not or cannot be measured; 0 was measured.
+    An empty cell means the value was not or cannot be measured; 0 was measured. The last columns tell for how
+    long the network use of an account in a shared container was counted, which can be less than it ran, and
+    whether some folders were left out when the size of its folder was measured.
     """
 
     def when(ts):
@@ -1010,6 +1117,8 @@ def usage_rows(usage, titles, translate_text):
                 number(r["cpu_avg"], 100, 2),
                 number(r["cpu_peak"], 100, 2),
                 when(r["cpu_peak_ts"]),
+                number(r["network_s"], 3600, 2) if r["scope"] == "shared_member" or r["network_missed"] else "",
+                translate_text("#some-folders" if r["storage_partly"] else "#all-folders") if r["storage_last"] is not None else "",
             ]
         )
     for lab in usage.get("labs", []):
@@ -1040,6 +1149,8 @@ def usage_rows(usage, titles, translate_text):
                 number(lab.get("cpu_avg"), 100, 2),
                 number(lab.get("cpu_peak"), 100, 2),
                 when(lab.get("cpu_peak_ts")),
+                "",
+                translate_text("#all-folders") if lab.get("used_last") is not None else "",
             ]
         )
     return rows
@@ -1060,7 +1171,8 @@ def telemetry_usage_csv():
             }
         )
     except ValueError as e:
-        return jsonify(error=str(e)), 400
+        again = "/records?" + request.query_string.decode(errors="replace")
+        return render_template("message.html", picture="warn", title="CSV 파일을 만들지 못했습니다", text=str(e), again=again), 400
     lang = language()
     usage = data.get("usage") or {}
     titles = {

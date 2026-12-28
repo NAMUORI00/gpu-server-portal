@@ -37,7 +37,8 @@ def main():
                         response={'ok':True,'data':{'actor':actor,'uid':uid,'effective_uid':os.geteuid()}}
                     else: response=broker.process_request(req)
                 except BlockingIOError: response={'ok':False,'error':'다른 관리 작업이 진행 중입니다.'}
-            print(json.dumps(response,ensure_ascii=False),flush=True)
+            # A sign that no text can hold, from a file name for example, must not end the sign-in.
+            print(json.dumps(response,ensure_ascii=False).encode('utf-8','replace').decode(),flush=True)
     finally:
         while hotops.JOB_LOCK.locked(): time.sleep(1)
         gate.close();broker.audit('linux_logout',None,None,'ok')

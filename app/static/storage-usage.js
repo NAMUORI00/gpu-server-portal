@@ -14,6 +14,7 @@
       return node;
     };
   let path = "",
+    listed = null, // the folder whose list is on the page
     moved = false,
     timer;
 
@@ -40,7 +41,7 @@
   function row(name, bytes, whole, target, own = true) {
     const line = make("tr", target === null ? "" : "row-link"),
       title = make("td", own ? "cell-title cell-wrap" : ""),
-      share = make("td", "num"),
+      share = make("td", "is-bar"),
       size = make("td", "num nowrap", U.diskBytes(bytes)),
       go = make("td", "cell-go"),
       pair = make("span", "bar-num"),
@@ -52,7 +53,7 @@
       title.append(button(name, target));
       go.append(P.icon("next"));
     }
-    pair.append(P.bar(pct, "차지하는 비율", false), make("span", "", U.percent(pct)));
+    pair.append(P.bar(pct, "비중", false), make("span", "", U.percent(pct)));
     share.append(pair);
     line.append(title, share, size, go);
     return line;
@@ -79,7 +80,7 @@
 
   function render(d) {
     const back = P.place(root);
-    el("usage-time").textContent = tr("{time}에 잰 값").replace("{time}", U.when(d.scanned_at * 1000));
+    el("usage-time").textContent = tr("{time} 기준").replace("{time}", U.when(d.scanned_at * 1000));
     trail(d);
     if (path) {
       el("usage-rows").replaceChildren(...d.entries.map((e) => row(e.name, e.bytes, d.selected, e.directory ? e.path : null)));
@@ -93,14 +94,17 @@
     }
     const empty = Boolean(path) && !d.entries.length;
     el("usage-table").hidden = empty;
-    say(empty ? "더 안쪽은 재지 않습니다. 네 단계까지만 잽니다." : "");
-    const remark = d.partial ? "일부 폴더는 재지 못했습니다." : d.refreshing ? "지난번에 잰 값입니다. 다시 재고 있습니다." : "";
-    el("usage-remark").textContent = tr(remark);
-    el("usage-remark").hidden = !remark;
+    say(empty ? (path.split("/").length > 3 ? "네 단계까지만 나누어 보여 줍니다. 더 안쪽은 이 폴더의 크기에 들어 있습니다." : "나누어 보여 줄 항목이 없습니다.") : "");
+    remark(d.partial ? "일부 폴더는 재지 못했습니다." : d.refreshing ? "지난번에 잰 값입니다. 다시 재고 있습니다." : "");
     // The pressed folder is gone from the list: go on from the way back up, or from the first folder.
     if (moved) (path ? [...el("usage-path").querySelectorAll("button")].pop() : el("usage-rows").querySelector("button"))?.focus({ preventScroll: true });
     else back();
     moved = false;
+    listed = path;
+  }
+  function remark(text) {
+    el("usage-remark").textContent = tr(text);
+    el("usage-remark").hidden = !text;
   }
   // The line that stands in the frame while there is nothing to list.
   function say(text) {
@@ -125,12 +129,13 @@
         throw Error(problem);
       }
       if (d.state !== "ready") {
+        listed = null;
         el("usage-table").hidden = true;
         say(
           d.state === "queued"
             ? "다른 연구실을 재고 있어 차례를 기다립니다."
             : d.state === "unavailable"
-              ? problem
+              ? "폴더 크기를 재지 못했습니다. 15분 안에 다시 잽니다."
               : "폴더 크기를 재고 있습니다.",
         );
         delay = d.state === "unavailable" ? 60000 : 4000;
@@ -140,6 +145,11 @@
       if (d.refreshing) delay = 4000;
     } catch (_) {
       if (asked !== path) return;
+      moved = false;
+      if (listed !== null) {
+        path = listed;
+        return remark(problem);
+      }
       el("usage-table").hidden = true;
       say(problem);
     } finally {

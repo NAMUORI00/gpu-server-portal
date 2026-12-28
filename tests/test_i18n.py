@@ -17,9 +17,14 @@ class LanguageTests(unittest.TestCase):
     def test_wrapped_paragraph_is_translated(self):
         from i18n import translate
 
-        source = "15분마다 폴더의 크기만 더하고 파일 내용은 읽지 않습니다. 재는 동안 바뀐 파일이나\n 관리용 파일 때문에 전체 사용량과 조금 다를 수 있습니다."
-        self.assertIn("Every 15 minutes", translate(source, "en"))
+        source = "새 연구실이 시작되면 교체 대상의 계정과 디스크를 지웁니다.\n 파일은 복구용으로 보관합니다."
+        self.assertIn("kept for recovery", translate(source, "en"))
         self.assertNotRegex(translate(source, "en"), "[가-힣]")
+
+    def test_what_somebody_typed_is_never_translated(self):
+        page = LocalizedHTML("en")
+        page.feed('<label>메모</label><textarea name="notes" placeholder="메모">연구실 삭제</textarea><p>연구실</p>')
+        self.assertEqual("".join(page.parts), '<label>Notes</label><textarea name="notes" placeholder="Notes">연구실 삭제</textarea><p>Lab</p>')
 
     def test_an_english_text_is_not_translated_once_more(self):
         """The names of states ("created", "running") are entries too. They count as a whole text, not inside a sentence."""

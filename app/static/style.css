@@ -139,6 +139,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   background: var(--bg);
+  /* What an address or the keyboard leads to stops below the fixed head of the page. */
+  scroll-padding-top: 76px;
 }
 body {
   margin: 0;
@@ -350,6 +352,7 @@ button > .icon,
   margin-left: 0;
 }
 .primary {
+  min-width: 72px;
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-fg);
@@ -372,6 +375,13 @@ input:disabled,
 select:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* Nothing to do yet: grey, not a pale shade of the colour that asks to be pressed. */
+.primary:disabled {
+  border-color: var(--border);
+  background: var(--surface-3);
+  color: var(--muted);
+  opacity: 1;
 }
 /* Only a picture: close, copy, edit. It always has a name for the reader and a title. */
 .icon-button,
@@ -710,6 +720,17 @@ form:where(:not(.form-row, .menu-part)) > button:not(.link-button):last-child {
 .is-text > .pick > .note {
   grid-column: 2;
 }
+@media (min-width: 801px) {
+  .pick-list.is-text {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+  }
+  .is-text > .pick + .pick {
+    border-top: 0;
+    border-left: 1px solid var(--border-subtle);
+  }
+}
 /* Beside the map and on a phone the figures go under the name. */
 @container picks (max-width: 440px) {
   .pick {
@@ -778,24 +799,27 @@ form:where(:not(.form-row, .menu-part)) > button:not(.link-button):last-child {
   content: "";
   position: absolute;
   inset: calc(50% - 10px) 0;
+  border: 1px solid var(--input-border);
   border-radius: var(--r-round);
-  background: var(--input-border);
+  background: var(--surface-1);
 }
 .toggle > i {
   position: absolute;
-  top: calc(50% - 8px);
-  left: 2px;
-  width: 16px;
-  height: 16px;
+  top: calc(50% - 6px);
+  left: 4px;
+  width: 12px;
+  height: 12px;
   border-radius: var(--r-round);
-  background: var(--knob);
+  background: var(--input-border);
   transition: left 0.12s;
 }
 .toggle[aria-checked="true"]::before {
+  border-color: var(--accent);
   background: var(--accent);
 }
 .toggle[aria-checked="true"] > i {
-  left: 18px;
+  left: 20px;
+  background: var(--knob);
 }
 
 /* ---------- parts of a page ---------- */
@@ -963,7 +987,7 @@ dialog > .panel-head > button {
   margin-left: auto;
   text-align: right;
 }
-/* The way from one's own computer to one's files, step by step. */
+/* The way from the people to the GPUs and the disk, step by step. An arrow leads from each picture to the next. */
 .path {
   display: grid;
   grid-auto-flow: column;
@@ -986,14 +1010,21 @@ dialog > .panel-head > button {
   margin-bottom: 4px;
   color: var(--accent-text);
 }
-.path > li + li::before {
+.path > li:not(:last-child)::before,
+.path > li:not(:last-child)::after {
   content: "";
   position: absolute;
   top: 10px;
-  left: -28px;
-  width: 8px;
-  height: 8px;
-  border: solid var(--border-strong);
+  right: 16px;
+  left: 36px;
+  border: solid var(--idle-mark);
+  border-width: 1px 0 0;
+}
+.path > li:not(:last-child)::after {
+  top: 7px;
+  left: auto;
+  width: 7px;
+  height: 7px;
   border-width: 1px 1px 0 0;
   transform: rotate(45deg);
 }
@@ -1032,9 +1063,15 @@ dialog > .panel-head > button {
   border-radius: var(--r-box);
 }
 .strip > * {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   margin: 0;
   padding: 16px 20px 20px;
+}
+/* An amount can take a second line. The bars and lines of one row stay level. */
+.strip > * > .amount + :is(.bar, .live-line) {
+  margin-top: auto;
 }
 .strip > * + * {
   border-left: 1px solid var(--border);
@@ -1192,7 +1229,7 @@ dd p {
 .facts.is-inline {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 40px;
+  gap: 12px 24px;
 }
 .facts.is-inline > div {
   display: block;
@@ -1334,6 +1371,24 @@ tr.is-selected > *,
 .bar::-moz-progress-bar {
   background: var(--line);
 }
+/* Compared with the longest bar only: there is no whole, so none is drawn behind it. */
+.bar.is-bare,
+.bar.is-bare::-webkit-progress-bar {
+  border-radius: 0;
+  background: none;
+}
+.bar.is-bare::-webkit-progress-value {
+  border-top-right-radius: var(--r-control);
+  border-bottom-right-radius: var(--r-control);
+}
+.bar.is-bare::-moz-progress-bar {
+  border-top-right-radius: var(--r-control);
+  border-bottom-right-radius: var(--r-control);
+}
+/* A little is more than nothing: it can be seen. */
+.bar:not([value="0"], [value="0.0"])::-webkit-progress-value {
+  min-width: 4px;
+}
 .bar.is-tight::-webkit-progress-value {
   background: var(--crit-fg);
 }
@@ -1350,7 +1405,7 @@ td .with-bar {
   max-width: 240px;
 }
 /* A state is a small mark and a word: a full dot runs, a ring rests, a thick ring is at work, a check is done,
-   a broken ring is free, a triangle needs a look, a square is broken. */
+   a triangle needs a look, a square is broken. */
 .state {
   display: inline-flex;
   align-items: center;
@@ -1371,12 +1426,12 @@ td .with-bar {
 .state + .tag {
   margin-left: 8px;
 }
+td [translate="no"]:has(+ .tag) {
+  margin-right: 4px;
+}
 .state.is-ok::before {
   border-color: var(--safe-mark);
   background: var(--safe-mark);
-}
-.state.is-free::before {
-  border: 1px dashed var(--accent-text);
 }
 .state.is-busy::before {
   border: 2px solid var(--accent-text);
@@ -1481,11 +1536,16 @@ td .with-bar {
   padding-top: 0;
 }
 .job-list > li > span {
+  color: var(--ink);
   text-wrap: balance;
 }
-/* A path goes to a line of its own before it breaks. */
+.job-list > li > .state {
+  justify-self: end;
+}
+/* What else there is to say, and where a backup lies, stand under the name of the work. */
+.job-list :is(span, code) > span.note,
 .job-list code {
-  display: inline-block;
+  display: block;
 }
 .job-list > li.note {
   display: block;
@@ -1518,8 +1578,15 @@ td .with-bar {
 .apply-bar:has(> :enabled) {
   box-shadow: 0 24px 0 var(--bg);
 }
+/* Before anything was changed there is only its button, which is off. */
 .apply-bar:not(:has(> :enabled)) {
   position: static;
+  padding-inline: 0;
+  border-color: transparent;
+  background: none;
+}
+.apply-bar > button:not(.primary):disabled {
+  display: none;
 }
 
 /* ---------- line charts (visual-metrics.js) ---------- */
@@ -1824,7 +1891,8 @@ main {
   margin: 0 auto;
   padding: 28px 32px 48px;
 }
-main:focus {
+/* A page or a window that has just opened: the reader begins at its name, and no frame is drawn around it. */
+:is(main, h2):focus {
   outline: 0;
 }
 /* The way up, the name with what can be done here beside it, then one line about it. */
@@ -1836,8 +1904,18 @@ main:focus {
   gap: 4px 24px;
   margin-bottom: 24px;
 }
-.page-head > h1 {
+.page-head > :is(h1, .page-name) {
   flex: 1 1 320px;
+  min-width: 0;
+}
+/* The name of a thing that can be given another one, with the button for it. */
+.page-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* A long name without a space breaks as well. */
+.page-name > h1 {
   min-width: 0;
 }
 .page-head > .page-actions {
@@ -1866,6 +1944,7 @@ main:focus {
   align-items: center;
   gap: 4px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .crumbs a:hover {
   color: var(--accent-text);
@@ -1963,6 +2042,9 @@ main:focus {
   .toggle:hover {
     min-height: 44px;
   }
+  html {
+    scroll-padding-top: 16px;
+  }
   .app-head {
     position: static;
     padding: 0 8px 0 16px;
@@ -2022,7 +2104,7 @@ main:focus {
     gap: 8px 16px;
     margin-bottom: 20px;
   }
-  .page-head > h1 {
+  .page-head > :is(h1, .page-name) {
     flex: 1 1 auto;
   }
   .page-head > .page-actions {
@@ -2071,10 +2153,15 @@ main:focus {
     grid-auto-flow: row;
     gap: 28px;
   }
-  .path > li + li::before {
-    top: -20px;
-    left: 8px;
-    transform: rotate(135deg);
+  .path > li:not(:last-child)::before {
+    top: 28px;
+    right: auto;
+    bottom: -20px;
+    left: 10px;
+    border-width: 0 0 0 1px;
+  }
+  .path > li:not(:last-child)::after {
+    display: none;
   }
   .job-list > li {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2162,6 +2249,9 @@ main:focus {
     display: inline;
     color: var(--muted);
   }
+  .off-phone {
+    display: none;
+  }
   .stack-phone .cell-go {
     display: none;
   }
@@ -2214,6 +2304,53 @@ main:focus {
   }
   .stack-phone tr.is-selected > * {
     background: none;
+  }
+}
+/* The smallest phones: the name of the portal and both switches of the sign-in page fit into one line. */
+@media (max-width: 340px) {
+  .app-head {
+    padding: 0 4px 0 8px;
+  }
+  .brand {
+    gap: 8px;
+    font-size: var(--fs-body);
+  }
+}
+
+/* High contrast: the system gives the colours and takes every ground away. What is chosen gets the system's own for it. */
+@media (forced-colors: active) {
+  .tabs > :not(.active) {
+    border-bottom: 0;
+  }
+  .nav a:not(.active) {
+    border-bottom-color: Canvas;
+  }
+  .nav a.active,
+  .switch > :is([aria-pressed="true"], [aria-selected="true"], .active),
+  :is(.switch, .choices) > label:has(:checked),
+  .choices > [aria-pressed="true"],
+  [aria-current="step"] > .step-mark {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .nav a.active .icon {
+    color: inherit;
+  }
+  .toggle > i {
+    background: ButtonText;
+  }
+  .toggle[aria-checked="true"]::before,
+  .toggle[aria-checked="true"] > i {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+  }
+  .toggle[aria-checked="true"] > i {
+    background: HighlightText;
+  }
+  .bar {
+    forced-color-adjust: none;
   }
 }
 

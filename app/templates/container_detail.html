@@ -11,7 +11,7 @@
   <div class="meta-line">
     {% if one %}{{parts.container_state(one.status)}}<a href="/labs/{{lab.id}}">{{parts.lab_name(lab.title)}}</a>{% else %}{{parts.lab_state(lab)}}<a href="/labs/{{lab.id}}">연구실 보기</a>{% endif %}
     <span>{{ '공용 컨테이너' if shared else '계정별 컨테이너' }}</span>
-    {% if lab.users %}<span><span data-word="#accounts">계정</span> {{lab.users|length}}</span>{% endif %}
+    {% if lab.users %}<span translate="no">{{lab.users|length|account_count}}</span>{% endif %}
     {% if not lab.writable %}<span class="tag">읽기 전용</span>{% endif %}
   </div>
 </section>

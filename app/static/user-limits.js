@@ -13,7 +13,7 @@
         kind,
         name: kind === "cpu" ? "CPU" : "메모리",
         // Somebody set this number, so it is written in full and not rounded like a measured one.
-        amount: (n) => n.toLocaleString("en-US") + " " + (kind === "cpu" ? tr("코어") : "GB"),
+        amount: (n) => n.toLocaleString("en-US") + " " + (kind === "cpu" ? tr(n === 1 ? "#core" : "코어") : "GB"),
         toggle: row.querySelector(".toggle"),
         off: row.querySelector("[data-limit-off]"),
         slider: row.querySelector("input[type=range]"),

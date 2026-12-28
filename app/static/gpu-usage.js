@@ -10,7 +10,10 @@
   const why = (options, t) => t("재지 못함") + ". " + t(options.stale ? "3분 넘게 새 값이 오지 않았습니다." : "1분 안에 처음 잽니다.");
   // Measured and nothing there, which is not the same as not measured.
   const idle = (d) => d.status === "ok" && d.process_count === 0 && d.memory_mib === 0 && d.sm_max_percent === 0;
-  const WORDS = { unattributed: "누구의 작업인지 알 수 없음", unavailable: "재지 못함" };
+  const WORDS = { unattributed: "소속을 알 수 없는 작업", unavailable: "재지 못함" };
+  // Is there anything to say about this GPU: work of the account, or that it is not known whether there is any?
+  const working = (d) => d.process_count > 0 || d.memory_mib > 0;
+  const telling = (d) => working(d) || Boolean(WORDS[d.status]);
   const REASONS = {
     mps: "여러 작업이 GPU를 함께 써서(MPS) 나눠 잴 수 없음",
     identity_unverified: "어떤 작업인지 확인할 수 없음",
@@ -26,16 +29,20 @@
       : [...amounts(d.sm_max_percent, d.memory_mib, t), t("작업 수") + " " + (d.process_count == null ? t("재지 못함") : d.process_count)];
   const describe = (d, t) => parts(d, t).join(", ");
 
-  // One line per GPU: which one, what is done on it, and what the reader should know about the figures.
-  const line = (index, amounts, note) => {
+  // One fact, and below it what the reader should know about the figures.
+  const fact = (name, value, note) => {
     const row = node("div", ""),
-      value = node("dd", ""),
-      all = node("span", "", "meta-line");
-    all.append(...amounts.map((text) => node("span", text, "nowrap")));
-    value.append(all);
-    if (note) value.append(node("p", note, "note"));
-    row.append(node("dt", "GPU " + index), value);
+      told = node("dd", "");
+    told.append(value);
+    if (note) told.append(node("p", note, "note"));
+    row.append(node("dt", name), told);
     return row;
+  };
+  // One line per GPU: which one, and what is done on it.
+  const line = (index, amounts, note) => {
+    const all = node("span", "", "meta-line");
+    all.append(...amounts.map((text) => node("span", text, "nowrap")));
+    return fact("GPU " + index, all, note);
   };
   const list = (rows) => {
     const facts = node("dl", "", "facts");
@@ -43,7 +50,7 @@
     return facts;
   };
 
-  // more: further facts below the GPUs, as [name, value]. href: where the days before are found.
+  // more: further facts below the GPUs, as [name, value, remark]. href: where the days before are found.
   function renderAccount(target, devices, options = {}) {
     const t = options.translate || ((s) => s),
       more = options.more || [],
@@ -62,11 +69,7 @@
       box.append(
         list([
           ...devices.map((d) => line(d.index, parts(d, t), d.status === "partial" && t("재지 못한 작업이 있어 실제보다 적을 수 있습니다."))),
-          ...more.map(([name, value]) => {
-            const row = node("div", "");
-            row.append(node("dt", t(name)), node("dd", value));
-            return row;
-          }),
+          ...more.map(([name, value, note]) => fact(t(name), node("span", value), note && t(note))),
         ]),
       );
     target.append(box);
@@ -78,7 +81,7 @@
       rows = missing ? [] : (meta.unassigned || []).filter((r) => !options.lab || r.labs?.includes(options.lab));
     if (!missing && !rows.length) return;
     const box = node("section", "", "section");
-    box.append(node("h2", t("누구의 것인지 알 수 없는 GPU 작업")));
+    box.append(node("h2", t("소속을 알 수 없는 GPU 작업")));
     if (missing) box.append(node("p", why(options, t), "note"));
     else
       box.append(
@@ -88,5 +91,5 @@
     target.append(box);
   }
 
-  window.OrviaGpuUsage = { describe, renderAccount, renderUnassigned };
+  window.OrviaGpuUsage = { describe, working, telling, renderAccount, renderUnassigned };
 })();

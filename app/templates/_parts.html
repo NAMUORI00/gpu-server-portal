@@ -9,6 +9,20 @@
 <span translate="no">{% if at > 0 and title.endswith(')') %}{{title[:at]}} <span class="part">{{title[at + 1:]}}</span>{% else %}{{title}}{% endif %}</span>
 {%- endmacro -%}
 
+{# How many accounts, in a column with that head: a phone has no heads and says what the number is. #}
+{%- macro accounts(n) -%}<span class="off-phone">{{n}}</span><span class="on-phone" translate="no">{{n|account_count}}</span>{%- endmacro -%}
+
+{# What the accounts of a lab may do. users: the accounts of the catalog. #}
+{%- macro rights(users) -%}
+{%- set known = users|map(attribute='permissions')|select('mapping')|list -%}
+{%- set admins = known|selectattr('container_sudo')|list|length -%}
+{%- if known|rejectattr('status', 'equalto', 'configured')|list -%}<span class="state is-warn">확인 필요</span>
+{%- elif not admins -%}일반 사용자
+{%- elif admins == known|length -%}컨테이너 관리자
+{%- else -%}<span class="nowrap"><span>일반 사용자</span> {{known|length - admins}},</span> <span class="nowrap"><span>컨테이너 관리자</span> {{admins}}</span>
+{%- endif -%}
+{%- endmacro -%}
+
 {# One line to copy, such as the command that opens a connection. #}
 {%- macro copy_line(text, name) -%}
 <div class="copy-line"><code translate="no">{{text}}</code><button type="button" class="icon-button" data-copy="{{text}}" aria-label="{{name}}" title="{{name}}">{{icon('copy')}}</button></div>
@@ -47,7 +61,8 @@
 <ul id="backup-jobs" class="job-list" data-lab="{{lab_id}}" data-kind="{{kind}}" data-limit="{{limit or ''}}">
 {%- for j in jobs if j.lab == lab_id and (not kind or (j.kind or 'backup') == kind) -%}
 {%- set ns.n = ns.n + 1 -%}
-{%- if not limit or ns.n <= limit -%}<li><time>{% if j.time %}{{j.time[:10]|day_name(false)}} {{j.time[11:16]}}{% endif %}</time><span>{{j.message}}{% if j.path %} <code>{{j.path}}</code>{% endif %}</span>{{job_state(j.state)}}</li>{%- endif -%}
+{%- set words = j|job_words -%}
+{%- if not limit or ns.n <= limit -%}<li><time>{% if j.time %}{{j.time|moment(false)}}{% endif %}</time><span>{{words.name}}{% if words.said %}<span class="note">{{words.said}}</span>{% endif %}{% if j.path %}<code>{{j.path}}</code>{% endif %}</span>{{job_state(j.state)}}</li>{%- endif -%}
 {%- else -%}<li class="note">{{empty}}</li>{%- endfor -%}
 </ul>
 {%- endmacro -%}
@@ -55,15 +70,15 @@
 {# The period of a list of records. The two dates show only when they are asked for. #}
 {%- macro record_period(period) -%}
 <select name="days" aria-label="기간">{% for key, text in [('7','최근 7일'), ('30','최근 30일'), ('90','최근 90일'), ('custom','날짜 선택')] %}<option value="{{key}}"{{ ' selected' if key == period.days else '' }}>{{text}}</option>{% endfor %}</select>
-<input class="record-date" type="date" name="start" value="{{period.start}}" max="{{period.today}}" aria-label="시작 날짜">
-<input class="record-date" type="date" name="end" value="{{period.end}}" max="{{period.today}}" aria-label="종료 날짜">
+<input class="record-date" type="date" name="start" value="{{period.start}}" min="2000-01-01" max="{{period.today}}" aria-label="시작 날짜">
+<input class="record-date" type="date" name="end" value="{{period.end}}" min="2000-01-01" max="{{period.today}}" aria-label="종료 날짜">
 {%- endmacro -%}
 {%- macro record_lab(labs, chosen) -%}
 <select name="lab" aria-label="연구실"><option value="">모든 연구실</option>{% for l in labs %}<option value="{{l.id}}"{{ ' selected' if l.id == chosen else '' }} translate="no">{{l.title}}</option>{% endfor %}</select>
 {%- endmacro -%}
 
 {# "오늘 14:02"; its title has the whole date. #}
-{%- macro record_time(at) -%}<time datetime="{{at}}" title="{{at[:16]}}">{{at[:10]|day_name}} {{at[11:16]}}</time>{%- endmacro -%}
+{%- macro record_time(at) -%}<time datetime="{{at}}" title="{{at[:16]}}">{{at|moment}}</time>{%- endmacro -%}
 
 {# Nothing found: with choices the way back to all records, without them only that there is nothing. #}
 {%- macro record_none(picture, text, filtered) -%}

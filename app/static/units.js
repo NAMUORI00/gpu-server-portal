@@ -50,7 +50,7 @@ window.OrviaUnits = (() => {
   const cores = (n) => {
     if (missing(n)) return say(NONE);
     n = Number(n);
-    return tiny(n) ? say("0.1 코어 미만") : amount(n) + " " + say("코어");
+    return tiny(n) ? say("0.1 코어 미만") : amount(n) + " " + say(amount(n) === "1" ? "#core" : "코어");
   };
   const coresPair = (used, total) =>
     missing(total) ? cores(used) : missing(used) ? say(NONE) + " / " + cores(total) : (tiny(Number(used)) ? cores(used) : amount(Number(used))) + " / " + cores(total);
@@ -64,11 +64,15 @@ window.OrviaUnits = (() => {
   // Times read "17:30" on every screen, the way the server writes them, never "오후 5:30".
   const lang = () => (document.documentElement.lang === "en" ? "en-US" : "ko-KR");
   const two = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-  const clock = (ms) => new Date(ms).toLocaleTimeString(lang(), { ...two, second: "2-digit" });
   const when = (ms) => {
     const at = new Date(ms),
       year = at.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
     return at.toLocaleString(lang(), { ...year, month: "short", day: "numeric", ...two });
+  };
+  // The time of a value to the second. One of another day carries its date.
+  const clock = (ms) => {
+    const at = new Date(ms);
+    return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString(lang(), { ...two, second: "2-digit" }) : when(ms);
   };
 
   // Docker writes "64MiB / 8GiB" or "1.2MB / 3.4GB": KiB, MiB, GiB count in 1,024s, the others in 1,000s.
@@ -129,6 +133,8 @@ window.OrviaParts = (() => {
     return svg;
   };
   // The name of a lab. What stands in brackets moves to the next line as one.
+  // Without a name an image is known by the start of its number.
+  const imageName = (image) => (image.startsWith("sha256:") ? image.slice(7, 19) : image.split("/").pop());
   const labName = (title) => {
     const node = document.createElement("span"),
       at = title.endsWith(")") ? title.indexOf(" (") : -1;
@@ -142,7 +148,7 @@ window.OrviaParts = (() => {
     }
     return node;
   };
-  // kind: is-ok, is-busy, is-done, is-warn, is-bad, is-free, or nothing for something at rest
+  // kind: is-ok, is-busy, is-done, is-warn, is-bad, or nothing for something at rest
   const state = (kind, text) => {
     const node = document.createElement("span");
     node.className = "state " + kind;
@@ -173,5 +179,5 @@ window.OrviaParts = (() => {
       return Boolean(target);
     };
   };
-  return { bar, setBar, icon, labName, state, jobState, room, place };
+  return { bar, setBar, icon, imageName, labName, state, jobState, room, place };
 })();

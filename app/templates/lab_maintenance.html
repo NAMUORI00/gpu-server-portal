@@ -44,13 +44,13 @@
 <section class="section">
   <div class="section-head"><h2>기본 정보</h2></div>
   <dl class="facts is-wide">
-    <div><dt>GPU</dt><dd><a href="/labs/{{lab.id}}/gpu" aria-label="GPU {{gpus}}">{{gpus}}</a></dd></div>
+    <div><dt>GPU 번호</dt><dd><a href="/labs/{{lab.id}}/gpu" aria-label="GPU {{gpus}}">{{gpus}}</a></dd></div>
     {% if shared and first %}
     <div><dt>이미지</dt><dd><code translate="no">{{(lab.image or first.image)|path_parts}}</code></dd></div>
     <div><dt>호스트 이름</dt><dd translate="no">{{first.hostname}}</dd></div>
     <div><dt>SSH 포트</dt><dd>{{lab.users[0].port}}</dd></div>
     {{folders()}}
-    <div><dt>시작 시각</dt><dd>{% if started %}{{started[:10]|day_name(false)}} {{started[11:16]}}{% else %}<span>알 수 없음</span>{% endif %}</dd></div>
+    <div><dt>시작 시각</dt><dd>{% if started %}{{started|moment(false)}}{% else %}<span>알 수 없음</span>{% endif %}</dd></div>
     {% else %}
     {{folders()}}
     {% endif %}
@@ -82,6 +82,15 @@
         </details>{% endif %}</td>
       </tr>
       {% endfor %}
+      {# An account whose container is gone. #}
+      {% for row in containers if row.name not in owners|map(attribute='container')|list %}
+      <tr>
+        <td class="cell-title" translate="no">{{row.name}}</td>
+        <td><span class="cell-label">상태</span>{{parts.container_state(row.status)}}</td>
+        <td><span class="cell-label">계정</span><span translate="no">{{row.accounts|join(', ')}}</span></td>
+        <td></td><td></td><td class="cell-menu"></td>
+      </tr>
+      {% endfor %}
       </tbody>
     </table>
   </div>
@@ -90,29 +99,29 @@
 
 {% if first and lab.writable %}
 <section class="section">
-  <div class="section-head"><h2>관리 작업</h2>{% if shared %}<p class="note lead">공용 컨테이너 작업은 연결된 모든 계정에 함께 영향을 줍니다.</p>{% endif %}</div>
+  <div class="section-head"><h2>관리 작업</h2>{% if shared %}<p class="note lead">공용 컨테이너이므로 모든 계정에 함께 적용됩니다.</p>{% endif %}</div>
   <ul class="link-list task-list">
     {% if shared %}
     <li><button type="button" data-open="rename-1">{{task('edit', '이름 바꾸기', '접속과 실행 중인 작업은 끊기지 않습니다.')}}</button></li>
     {% endif %}
+    {% set start = '컨테이너 켜기' if stopped == containers|length else '다시 시작' %}
     <li>
-      <form class="menu-part" method="post" action="/hot-action" data-review data-submit-label="다시 시작" data-lab-title="{{lab.title}}" data-affected-accounts="{{all_names}}">
+      <form class="menu-part" method="post" action="/hot-action" data-review data-submit-label="{{start}}" data-lab-title="{{lab.title}}" data-affected-accounts="{{all_names}}"{% if stopped == containers|length %} data-stopped{% endif %}>
         {{- about('lab_restart', first.name) -}}
-        <button>{{task('restart', '다시 시작', '모든 계정의 접속과 실행 중인 작업이 끊깁니다.' if not stopped else '꺼져 있는 컨테이너를 켭니다.' if stopped == containers|length else '모든 계정의 작업이 끊기고, 꺼져 있는 컨테이너도 켜집니다.')}}</button>
+        <button>{{task('restart', start, '모든 계정의 접속과 실행 중인 작업이 끊깁니다.' if not stopped else '꺼져 있는 컨테이너를 켭니다.' if stopped == containers|length else '모든 계정의 작업이 끊기고, 꺼져 있는 컨테이너도 켜집니다.')}}</button>
       </form>
     </li>
     {% if shared %}
-    <li>{% call recreate_form(first, 'menu-part') %}<button>{{task('reset', '다시 만들기', '파일과 설치한 패키지는 그대로 두고 컨테이너만 새로 만듭니다.')}}</button>{% endcall %}</li>
-    <li><button type="button" data-open="change-layout">{{task('split', '컨테이너 나누기', '계정마다 컨테이너와 SSH 포트를 따로 씁니다.')}}</button></li>
+    <li>{% call recreate_form(first, 'menu-part') %}<button>{{task('reset', '다시 만들기', '파일과 설치한 패키지는 남고, 접속과 실행 중인 작업은 끊깁니다.')}}</button>{% endcall %}</li>
+    <li><button type="button" data-open="change-layout">{{task('split', '컨테이너 나누기', '계정마다 컨테이너와 SSH 포트를 따로 씁니다. 모두 접속을 끝낸 뒤에 할 수 있습니다.')}}</button></li>
     {% else %}
-    <li><button type="button" data-open="change-layout">{{task('merge', '컨테이너 합치기', '모든 계정이 컨테이너와 SSH 포트를 함께 씁니다.')}}</button></li>
+    <li><button type="button" data-open="change-layout">{{task('merge', '컨테이너 합치기', '모든 계정이 컨테이너와 SSH 포트를 함께 씁니다. 모두 접속을 끝낸 뒤에 할 수 있습니다.')}}</button></li>
     {% endif %}
   </ul>
 </section>
 {% endif %}
 
-{# The words for a job or a record. One that is still going on says at which step it is. #}
-{% set WORK = {'recreate':'다시 만들기', 'environment':'개발환경 변경', 'gpu':'GPU 배정 변경', 'split':'컨테이너 나누기', 'merge':'컨테이너 합치기', 'layout':'컨테이너 구성 변경'} %}
+{# How far a record is. A job says so itself. #}
 {% set STAGE = {'prepared':'준비', 'snapshot_saved':'이전 상태 저장', 'recreating':'새로 만드는 중', 'created':'생성', 'verified':'검증 완료', 'original_retained':'이전 환경 보관'} %}
 {% set RESULT = {'complete':('is-done', '완료'), 'queued':('', '대기 중'), 'failed':('is-bad', '실패'), 'interrupted':('is-bad', '중단됨'), 'rolled_back':('is-warn', '이전 환경 복구'), 'recovery_required':('is-bad', '관리자 복구 필요')} %}
 <section class="section">
@@ -124,10 +133,10 @@
       <tbody>
       {% for item in work %}
       {% set result = RESULT.get(item.state, ('is-busy', '진행 중')) %}
-      {% set said = STAGE.get(item.state, '') if not item.job else item.message if item.state != 'complete' else '' %}
+      {% set said = item.said if item.job else STAGE.get(item.stage, '') %}
       <tr{% if item.job and item.state in ('queued', 'running') %} data-job="{{item.job}}"{% endif %}>
-        <td class="nowrap"><time datetime="{{item.time}}">{{item.time[:10]|day_name(false)}} {{item.time[11:16]}}</time></td>
-        <td class="cell-title"><span>{{WORK[item.kind]}}</span>{% if item.user and not shared %} <span class="note" translate="no">{{item.user}}</span>{% endif %}{% if said %}<p class="note" data-job-message>{{said}}</p>{% endif %}</td>
+        <td class="nowrap"><time datetime="{{item.time}}">{{item.time|moment(false)}}</time></td>
+        <td class="cell-title"><span>{{item.name}}</span>{% if item.user and not shared %} <span class="note" translate="no">{{item.user}}</span>{% endif %}{% if said %}<p class="note" data-job-message>{{said}}</p>{% endif %}</td>
         <td><span class="state {{result[0]}}">{{result[1]}}</span></td>
       </tr>
       {% endfor %}
@@ -169,11 +178,13 @@
       <div><dt>SSH 포트</dt><dd><span class="note">{{lab.users[0].port}}</span> → <span>계정마다 하나</span></dd></div>
       <div><dt>현재 포트 유지</dt><dd translate="no">{{first.name}}</dd></div>
     </dl>
+    {# The server refuses it, so it is said before anything is chosen. #}
+    {% if not first.readonly %}<p class="notice">{{parts.icon('info')}}<span>시스템 패키지를 바꿀 수 있는 컨테이너는 나눌 수 없습니다.</span></p>{% endif %}
     {% else %}
     {{- about('lab_share', recreates=true) -}}
     <label for="shared-port-user">함께 쓸 SSH 포트</label>
     <select id="shared-port-user" name="user">{% for u in lab.users %}<option value="{{u.name}}">{{u.port}} ({{u.name}})</option>{% endfor %}</select>
-    <p class="hint">이미지와 한도가 모두 같은 컨테이너만 합칠 수 있습니다.</p>
+    <p class="hint">공용 컨테이너를 나눈 뒤 이미지와 한도를 바꾸지 않은 컨테이너만 합칠 수 있습니다.</p>
     {% set review = (catalog.get('merge_reviews') or {}).get(lab.id) %}
     {% if review %}
     <input type="hidden" name="review_token" value="{{review.token}}">
@@ -183,7 +194,7 @@
     {% endif %}
     <label class="choice"><input type="checkbox" name="native_accounts" value="yes" checked><span>컨테이너 안에서도 비밀번호 변경 허용</span></label>
     {% endif %}
-    <div class="form-actions"><button type="button" data-close>취소</button><button class="primary">다음</button></div>
+    <div class="form-actions"><button type="button" data-close>취소</button><button class="primary"{% if shared and not first.readonly %} disabled{% endif %}>다음</button></div>
   </form>
 </dialog>
 {% endif %}

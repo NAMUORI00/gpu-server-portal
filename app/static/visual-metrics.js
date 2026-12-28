@@ -159,7 +159,12 @@
         event.preventDefault();
         event.stopPropagation();
         reveal(next);
-      } else if (event.key === "Escape") leave();
+      } else if (event.key === "Escape" && !tooltip.hidden) {
+        // Only the words go, not the window the chart stands in.
+        event.preventDefault();
+        event.stopPropagation();
+        leave();
+      }
     };
     return box;
   }

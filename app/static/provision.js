@@ -100,14 +100,17 @@
         storage: [field.storage_gb.value && OrviaUnits.disk(field.storage_gb.value)],
         user: [field.new_user.value],
       };
-      for (const [name, lines] of Object.entries(values))
+      for (const [name, lines] of Object.entries(values)) {
+        const told = lines.filter(Boolean);
         byId("blueprint-" + name).replaceChildren(
-          ...lines.filter(Boolean).map((part) => {
+          ...(told.length ? told : [tr("미입력")]).map((part) => {
             const line = document.createElement("span");
+            if (!told.length) line.className = "note";
             line.append(part);
             return line;
           }),
         );
+      }
     };
     form.addEventListener("input", summary);
     form.addEventListener("change", summary);
@@ -130,7 +133,11 @@
       button.type = "button";
       button.className = "link-button";
       button.textContent = tr("다시 시도");
-      button.addEventListener("click", versions);
+      // The button is gone while the list is on its way. Whoever waits goes on from the list, or from the next button.
+      button.addEventListener("click", async () => {
+        await versions();
+        if (document.activeElement === document.body) (note.querySelector("button") || tag).focus();
+      });
       note.append(" ", button);
     };
     const offer = (provider, tags) => {

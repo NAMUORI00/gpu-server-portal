@@ -12,6 +12,11 @@
     <input type="hidden" name="confirm" value="{{lab.id}}">
     {% if user %}<input type="hidden" name="user" value="{{user}}">{% endif %}
 {% endmacro %}
+{# An account whose rights are not what its container allows. #}
+{%- macro doubt(u) -%}
+{%- set own = current.users|selectattr('name', 'equalto', u.name)|map(attribute='permissions')|select('mapping')|first -%}
+{%- if own and own.status != 'configured' %} <span class="state is-warn">권한 확인 필요</span>{% endif -%}
+{%- endmacro -%}
 {% macro close() %}<button type="button" class="icon-button" data-close aria-label="닫기" title="닫기">{{parts.icon('close')}}</button>{% endmacro %}
 <div data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if shared else 'no' }}">
 <div class="list-tools account-tools">
@@ -19,7 +24,7 @@
     <label class="search-field"><span class="sr-only">계정 찾기</span>{{parts.icon('search')}}<input type="search" data-account-search placeholder="계정 ID, 이름, 학번" autocomplete="off"></label>
     <select data-account-filter aria-label="계정 거르기"><option value="all">모든 계정</option><option value="missing">정보 없음</option><option value="expiring">종료일 있음</option></select>
   </div>
-  <p class="note account-count" role="status"><span data-account-count>{{lab.users|length}}</span><span data-word="#found">개</span></p>
+  <p class="note account-count" role="status"><span data-account-count translate="no">{{lab.users|length|account_count}}</span></p>
   <button type="button" class="primary" data-open="add-account"{% if not lab.writable %} disabled{% endif %}>{{parts.icon('add')}}계정 추가</button>
 </div>
 
@@ -30,7 +35,7 @@
     {% for u in lab.users %}
       {% set who = u.profile or {} %}
       <tr class="row-link" data-account-row data-missing-profile="{{ 'no' if who.display_name and who.student_id and who.email else 'yes' }}" data-has-expiry="{{ 'yes' if who.expires_on else 'no' }}" data-search="{{u.name}} {{who.display_name or ''}} {{who.student_id or ''}} {{u.port}}"{% if not shared %} data-usage-user="{{u.name}}"{% endif %}>
-        <td class="cell-title"><a href="#account-{{u.name}}" translate="no">{{u.name}}</a></td>
+        <td class="cell-title"><a href="#account-{{u.name}}" translate="no">{{u.name}}</a>{{doubt(u)}}</td>
         <td translate="no">{{who.display_name or ''}}</td>
         <td translate="no">{{who.student_id or ''}}</td>
         {% if dated %}<td>{% if who.expires_on %}<span class="on-phone">종료일 </span><time datetime="{{who.expires_on}}" data-expires>{{who.expires_on|day_name(false)}}</time>{% endif %}</td>{% endif %}
@@ -55,7 +60,7 @@
 {% set id = 'account-' ~ u.name %}
 {% set command = 'ssh -p ' ~ u.port ~ ' ' ~ u.name ~ '@' ~ access_host %}
 <dialog class="drawer account-window" id="{{id}}" aria-labelledby="{{id}}-title">
-  <div class="panel-head"><h2 id="{{id}}-title"><span translate="no">{{u.name}}</span>{% if runtime.permissions and runtime.permissions.container_sudo %} <span class="tag">컨테이너 관리자</span>{% endif %}</h2>{{close()}}</div>
+  <div class="panel-head"><h2 id="{{id}}-title" tabindex="-1" autofocus><span translate="no">{{u.name}}</span>{% if doubt(u) %}{{doubt(u)}}{% elif runtime.permissions and runtime.permissions.container_sudo %} <span class="tag">컨테이너 관리자</span>{% endif %}</h2>{{close()}}</div>
   {% if not shared %}
   <dl class="facts" data-usage-user="{{u.name}}">
     <div><dt>상태</dt><dd><span class="state {{ 'is-ok' if u.status == 'running' else 'is-warn' }}" data-usage-state="{{u.status}}">{{ '실행 중' if u.status == 'running' else '꺼져 있음' }}</span></dd></div>
@@ -69,13 +74,13 @@
   <section class="section">
     <h3>접속</h3>
     {{parts.copy_line(command, '접속 명령 복사')}}
-    <div class="form-actions"><button type="button" class="btn-sm" data-copy-guide data-lab="{{lab.title}}" data-user="{{u.name}}" data-command="{{command}}">{{parts.icon('copy')}}안내 문구 복사</button><a class="button btn-sm" href="/manual?lab={{lab.id|urlencode}}&amp;account={{u.name|urlencode}}">{{parts.icon('guide')}}이용 안내서</a></div>
+    <div class="form-actions"><button type="button" data-copy-guide data-lab="{{lab.title}}" data-user="{{u.name}}" data-command="{{command}}">{{parts.icon('copy')}}접속 안내 복사</button><a class="button" href="/manual?lab={{lab.id|urlencode}}&amp;account={{u.name|urlencode}}">{{parts.icon('guide')}}이용 안내서</a></div>
     <details class="fold">
       <summary>처음 접속하는 방법</summary>
       <h4>터미널</h4>
       <ol><li>Windows PowerShell이나 Mac 터미널에 위 명령을 붙여 넣습니다.</li><li>비밀번호를 넣고 Enter를 누릅니다. 글자가 보이지 않아도 정상입니다.</li></ol>
       <h4 translate="no">VS Code</h4>
-      <ol><li>VS Code에서 Remote - SSH 확장을 설치합니다.</li><li>F1을 누르고 Connect to Host를 골라 위 주소를 넣습니다.</li><li>비밀번호를 넣은 뒤 이 폴더를 엽니다: <code translate="no">/home/{{u.name}}</code></li></ol>
+      <ol><li>VS Code에서 Remote - SSH 확장을 설치합니다.</li><li>F1을 누르고 Connect to Host를 골라 위 주소를 넣습니다.</li><li>비밀번호를 넣은 뒤 이 폴더를 엽니다: <code translate="no">{{'/root' if u.name == 'root' else '/home/' ~ u.name}}</code></li></ol>
     </details>
   </section>
 
@@ -94,7 +99,7 @@
         <div><label for="{{id}}-from">시작일</label><input id="{{id}}-from" type="date" name="joined_on" value="{{who.joined_on or ''}}"></div>
         <div><label for="{{id}}-to">종료일</label><input id="{{id}}-to" type="date" name="expires_on" value="{{who.expires_on or ''}}"></div>
       </div>
-      <p class="hint">종료일이 되어도 계정은 멈추지 않습니다.</p>
+      <p class="hint">종료일이 지나도 계정은 자동으로 잠기지 않습니다.</p>
       <label for="{{id}}-notes">메모</label><textarea id="{{id}}-notes" name="notes" rows="2" maxlength="600">{{who.notes or ''}}</textarea>
       <div class="form-actions"><button class="primary"{% if not lab.writable %} disabled{% endif %}>저장</button></div>
     </form>
@@ -124,7 +129,7 @@
         </form>
       </div>
       <div class="row">
-        <div><h4>계정 삭제</h4><p>{% if lab.users|length <= 1 %}마지막 계정은 삭제할 수 없습니다.{% elif shared %}백업한 뒤 계정과 개인 폴더를 지웁니다.{% else %}백업한 뒤 계정, 개인 폴더, 컨테이너를 지웁니다.{% endif %}</p></div>
+        <div><h4>계정 삭제</h4><p>{% if lab.users|length <= 1 %}마지막 계정은 삭제할 수 없습니다.{% else %}<span>{{ '백업한 뒤 계정과 개인 폴더를 지웁니다.' if shared else '백업한 뒤 계정, 개인 폴더, 컨테이너를 지웁니다.' }}</span> <span>백업은 연구실 디스크에 남습니다.</span>{% endif %}</p></div>
         <form method="post" action="/hot-action" data-review="" data-submit-label="계정 삭제" data-lab-title="{{lab.title}}"{% if not shared %} data-review-note="이 계정의 컨테이너도 함께 지웁니다."{% endif %}>
           {{hidden('account_delete', u.name)}}
           <input type="hidden" name="confirm_user" value="{{u.name}}">
@@ -153,13 +158,13 @@
     {{hidden('account_create')}}
     {% if shared %}<input type="hidden" name="user" value="{{current.users[0].name if current.users else ''}}" data-review-skip>{% endif %}
     <div class="form-grid">
-      <div><label for="add-new-user">계정 ID</label><input id="add-new-user" name="new_user" required pattern="[a-zA-Z][a-zA-Z0-9_\-]{1,30}" title="영문, 숫자, _, -만 쓸 수 있습니다." autofocus autocomplete="off" autocapitalize="none" spellcheck="false"><p class="hint">영문자로 시작, 2~31자</p></div>
+      <div><label for="add-new-user">계정 ID</label><input id="add-new-user" name="new_user" required pattern="[a-zA-Z][a-zA-Z0-9_\-]{1,30}" title="영어, 숫자, _, -만 쓸 수 있습니다." autofocus autocomplete="off" autocapitalize="none" spellcheck="false"><p class="hint">영어로 시작, 2~31자</p></div>
       <div><label for="add-new-pw">비밀번호</label><input id="add-new-pw" type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password"><p class="hint">8자 이상</p></div>
       <div><label for="add-disp">이름</label><input id="add-disp" name="display_name" maxlength="100" placeholder="선택 입력" autocomplete="off"></div>
       <div><label for="add-sid">학번</label><input id="add-sid" name="student_id" maxlength="40" placeholder="선택 입력" autocomplete="off"></div>
     </div>
     {% if not shared %}
-    <label for="add-base-user">같은 이미지를 쓸 계정</label>
+    <label for="add-base-user">같은 개발환경을 쓸 계정</label>
     <select id="add-base-user" name="user" data-review-skip>{% for u in boxes %}<option value="{{u.name}}" translate="no">{{u.name}} ({{ u.image[7:19] if u.image and u.image.startswith('sha256:') else u.image }})</option>{% endfor %}</select>
     <p class="hint">CPU와 메모리 한도도 이 계정과 같습니다.</p>
     {% endif %}
@@ -168,4 +173,3 @@
 </dialog>
 <script src="/static/account-gpu.js" defer></script>
 <script src="/static/lab-usage.js" defer></script>
-<script src="/static/accounts.js" defer></script>

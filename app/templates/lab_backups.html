@@ -24,7 +24,7 @@
       <thead><tr><th>시각</th><th>상태</th><th>저장한 곳</th>{% if found.told %}<th>내용</th>{% endif %}</tr></thead>
       <tbody>{% for j in found.list %}
         <tr{% if j.state in ('queued', 'running') %} data-job="{{j.id}}"{% endif %}>
-          <td class="cell-title nowrap">{% if j.time %}<time datetime="{{j.time}}">{{j.time[:10]|day_name(false)}} {{j.time[11:16]}}</time>{% endif %}</td>
+          <td class="cell-title nowrap">{% if j.time %}<time datetime="{{j.time}}">{{j.time|moment(false)}}</time>{% endif %}</td>
           <td>{{parts.job_state(j.state)}}</td>
           <td>{% if j.path %}<code translate="no">{{j.path|path_parts}}</code>{% endif %}</td>
           {% if found.told %}<td data-job-message>{% if j.state != 'complete' %}{{j.message}}{% endif %}</td>{% endif %}

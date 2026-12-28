@@ -7,6 +7,12 @@ PYTHON='/usr/bin/python3'
 SESSIONS={}
 LOCK=threading.Lock()
 FAILURES={}
+# Seconds that a request may wait for the one before it: a page for its values, which it asks for again and again, and all others.
+SOON,LATER=10,30
+# Seconds until every request has its answer. web.py waits a little longer.
+PATIENCE=145
+BUSY='다른 관리 작업이 진행 중입니다.'
+UNFINISHED='작업이 아직 끝나지 않았습니다. 결과는 작업 기록에서 확인하세요.'
 
 def allowed(user):
     try:
@@ -18,9 +24,9 @@ def allowed(user):
         return r.returncode==0
     except (KeyError,subprocess.SubprocessError): return False
 
-def read_line(process, timeout):
-    if not select.select([process.stdout],[],[],timeout)[0]: raise ValueError('Linux 인증 응답 시간이 초과되었습니다.')
-    line=process.stdout.readline(1048576)
+def read_line(process, timeout, late='Linux 인증 응답 시간이 초과되었습니다.'):
+    if not select.select([process.stdout],[],[],timeout)[0]: raise ValueError(late)
+    line=process.stdout.readline()
     if not line: raise ValueError('로그인 세션이 종료되었습니다. 다시 로그인하세요.')
     return json.loads(line)
 
@@ -55,24 +61,39 @@ def login(req):
 
 def close(token):
     with LOCK: item=SESSIONS.pop(token,None)
-    if item:
+    if not item: return
+    def end():
         with item['lock']:
             item['process'].stdin.close()
-            threading.Thread(target=item['process'].wait,daemon=True).start()
+            # An answer that nobody waits for any more would keep the worker from ending.
+            for _ in item['process'].stdout: pass
+            item['process'].wait()
+    # The worker may be busy for minutes. Nobody else's sign-in waits for that.
+    ending=threading.Thread(target=end,daemon=True);ending.start();ending.join(.5)
 
 def handle(req):
+    until=time.monotonic()+PATIENCE
     try:
         action=req.get('action')
         if action=='linux_login': return {'ok':True,'data':login(req)}
-        token=req.pop('_session',None)
+        token=req.pop('_session',None);poll=req.pop('_poll',False)
         with LOCK: item=SESSIONS.get(token)
-        if not item or time.monotonic()>item['expires'] or not allowed(item['user']):
+        if not item or time.monotonic()>item['expires'] or item['process'].poll() is not None or not allowed(item['user']):
             close(token);raise ValueError('Linux 로그인 세션이 만료되었습니다. 다시 로그인하세요.')
         if action=='linux_logout': close(token);return {'ok':True,'data':{}}
         if action=='linux_session': return {'ok':True,'data':{'username':item['user']}}
         req.pop('actor',None);req.pop('actor_uid',None)
-        with item['lock']:
+        # The worker does one thing after the other. What it cannot begin soon is refused: done later, it would come
+        # after its page had given it up.
+        if not item['lock'].acquire(timeout=SOON if poll else LATER): raise ValueError(BUSY)
+        try:
+            # An answer that came after its request had given up is still in the pipe. It is not the answer to this one.
+            if item.get('owed'): read_line(item['process'],SOON,BUSY)
+            item['owed']=True
             item['process'].stdin.write((json.dumps(req)+'\n').encode())
-            return read_line(item['process'],145)
+            answer=read_line(item['process'],until-time.monotonic(),UNFINISHED)
+            item['owed']=False
+            return answer
+        finally: item['lock'].release()
     except Exception as e:
         return {'ok':False,'error':str(e) if isinstance(e,ValueError) else 'Linux 인증 또는 실행에 실패했습니다.'}

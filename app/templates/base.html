@@ -34,12 +34,12 @@
 </aside>{% endif %}
 <div class="shell">
   <main id="main" tabindex="-1">
-    {% for category,message in get_flashed_messages(with_categories=true) %}<p class="notice {{ 'is-bad' if category == 'error' else 'is-ok' }}" role="status">{{parts.icon('warn' if category == 'error' else 'check')}}<span>{{message}}</span>{% if session.linux_token %}<a href="/records/work">관리 작업 기록 보기</a>{% endif %}</p>{% endfor %}
+    {% for category,message in told() %}<p class="notice {{ 'is-bad' if category == 'error' else 'is-ok' }}" role="status">{{parts.icon('warn' if category == 'error' else 'check')}}<span>{{message}}</span>{% if session.linux_token %}<a href="/records/work">작업 기록 보기</a>{% endif %}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
 </div>
 {% if session.linux_token %}<dialog id="session-ended" class="session-ended" aria-labelledby="session-ended-title">
-  <h2 id="session-ended-title">로그인이 끝났습니다</h2>
+  <h2 id="session-ended-title">로그인이 만료되었습니다</h2>
   <p data-session-seen></p>
   <a class="button primary" href="/login" data-session-login>다시 로그인</a>
 </dialog>

@@ -112,6 +112,10 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(list(traffic.connections(both[:20])), [])
         with self.assertRaisesRegex(OSError, "error 2"):
             list(traffic.connections(message(2, 7, struct.pack("=i", -errno.ENOENT))))
+        # A listing that ends with an error is not an empty one.
+        self.assertEqual(list(traffic.connections(message(3, 7, struct.pack("=i", 0)))), [(7, None)])
+        with self.assertRaisesRegex(OSError, "error 2"):
+            list(traffic.connections(message(3, 7, struct.pack("=i", -errno.ENOENT))))
 
     def test_missed_messages_do_not_end_the_counting(self):
         self.start(connection(1, 1001, 0, 0))
@@ -153,11 +157,45 @@ class ConnectionTests(unittest.TestCase):
                 self.start()
                 self.assertEqual(self.look(connection(1, 0, 10, large, inode=777)), dict(alice=[10, large]))
                 # From then on it is known without a search, also when it closes.
-                with patch.object(self.one, "search") as search:
+                with patch.object(traffic, "processes") as search:
                     self.look(connection(1, 0, 20, 2 * large, inode=777))
                     found = self.look(closed=[connection(1, 0, 25, 3 * large)])
                 search.assert_not_called()
                 self.assertEqual(found, dict(alice=[25, 3 * large]))
+
+    def test_a_copy_after_a_password_that_was_typed_slowly(self):
+        """Meanwhile the connection was searched in vain several times. It is over before the next search would come."""
+        now, large = [0], traffic.LITTLE
+        for typed in (3, 8, 18, 36):
+            for start in (typed, typed + 0.5):
+                with self.subTest(typed=start), tempfile.TemporaryDirectory() as folder, self.fake_processes(pathlib.Path(folder), (51, 1001, "sshd", 777)), patch.object(traffic.time, "monotonic", side_effect=lambda: now[0]):
+                    find, now[0] = traffic.processes, 0
+                    # No process of the account serves it before the password was right.
+                    with patch.object(traffic, "processes", side_effect=lambda *one: find(*one) if now[0] >= start else []):
+                        self.start()
+                        while now[0] < start:
+                            now[0] += 0.5
+                            self.look(connection(1, 0, 3000, 4000, inode=777))
+                        for part in (1, 2, 3):
+                            now[0] += 0.5
+                            self.look(connection(1, 0, part * 50 * large, 4000, inode=777))
+                        self.assertEqual(self.look(closed=[connection(1, 0, 200 * large, 4000)]), dict(alice=[200 * large, 4000]))
+
+    def test_a_connection_that_closes_while_the_others_are_read(self):
+        with patch.object(traffic, "processes", return_value=[]) as search:
+            self.start()
+            self.wire.connections = [connection(1, 0, 9 * traffic.LITTLE, 0)]
+            send = self.wire.send
+
+            def ask(data):
+                send(data)
+                # It is in the answer about the first family. Then the kernel tells that it was closed.
+                if data[traffic.HEAD.size] == socket.AF_INET6:
+                    self.wire.waiting.insert(0, message(20, 0, connection(1, 0, 9 * traffic.LITTLE, 0)))
+
+            self.wire.send = ask
+            self.one.look()
+        self.assertEqual((self.one.open, self.one.nobody, search.call_count), ({}, {}, 0))
 
     def test_a_vain_search_waits_longer_each_time(self):
         now, asked = [0], []
@@ -167,7 +205,36 @@ class ConnectionTests(unittest.TestCase):
                 now[0] = second
                 self.assertEqual(self.look(connection(1, 0, second * traffic.LITTLE, 0)), {})
         gaps = [b - a for a, b in zip(asked, asked[1:])]
-        self.assertEqual((gaps, gaps[-1]), (sorted(gaps), 60))
+        self.assertEqual((asked[0], gaps, gaps[-1]), (1, sorted(gaps), 60))
+
+    def test_one_that_belongs_to_nobody_keeps_no_other_waiting(self):
+        now, asked, large = [0], [], traffic.LITTLE
+        with tempfile.TemporaryDirectory() as folder, self.fake_processes(pathlib.Path(folder), (51, 1001, "sshd", 777), (52, 1002, "sshd", 778)):
+            find = traffic.processes
+            with patch.object(traffic, "processes", side_effect=lambda *one: asked.append(now[0]) or find(*one)), patch.object(traffic.time, "monotonic", side_effect=lambda: now[0]):
+                self.start()
+                service = connection(1, 0, 3 * large, 0, inode=1)
+                for second in range(1, 100):
+                    now[0] = second
+                    self.look(service)
+                before = len(asked)
+                self.assertGreater(next(iter(self.one.nobody.values()))[0], 101)
+                # A copy over SSH is found in the first look that sees it, and is over a second later.
+                now[0] = 100
+                self.look(service, connection(2, 0, 50 * large, 9, inode=777))
+                now[0] = 101
+                self.assertEqual(self.look(service, closed=[connection(2, 0, 90 * large, 9)]), dict(alice=[90 * large, 9]))
+                self.assertEqual(len(asked), before + 1)
+                # A sign-in that carries little is found when it has lasted for a while, whatever else goes on.
+                for now[0] in (102, 103, 104):
+                    self.look(service, connection(3, 0, 5000, 700, inode=778))
+                self.assertEqual(self.one.totals["bob"], [5000, 700])
+                self.assertEqual(asked[before + 1 :], [103])
+                # Nobody signs in with a connection of another user.
+                before = len(asked)
+                for now[0] in range(105, 110):
+                    self.look(service, connection(4, 33, now[0] * large, 0, inode=5))
+                self.assertEqual(len(asked), before)
 
     def test_processes_of_a_container_that_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as folder, self.fake_processes(pathlib.Path(folder), (50, 0, "sshd", 1)):
@@ -236,6 +303,11 @@ class WatchTests(unittest.TestCase):
         self.assertEqual({name: (r["rx"], r["tx"]) for name, r in used.items()}, dict(alice=(5, 6), bob=(0, 0)))
         self.assertEqual(len({r["since"] for r in used.values()}), 1)
         self.assertIsNone(self.watch.read(BOX, 43))
+        # Amounts that nobody has added to for long say nothing about now.
+        self.now += 4 * traffic.QUIET
+        self.assertIsNone(self.watch.read(BOX, 42))
+        self.round()
+        self.assertIsNotNone(self.watch.read(BOX, 42))
 
     def test_a_container_that_stops_or_starts_again_is_let_go(self):
         self.watch.follow({BOX: (42, USERS)})
@@ -276,22 +348,30 @@ class WatchTests(unittest.TestCase):
 
         def sleep(seconds):
             slept.append(seconds)
-            if len(slept) == 3:
+            if len(slept) == 4:
                 raise SystemExit
 
         self.watch.follow({BOX: (42, USERS)})
-        costs = iter([0.001, 0.3, 0])
-        look = self.watch.round
+        # Seconds of work, and seconds until it was done. In the third look a program held its connection.
+        costs, worked, look = iter([(0.001, 0.001), (0.3, 0.4), (0.002, 7), (0, 0)]), [0], self.watch.round
 
         def slow():
             look()
-            self.now += next(costs)
-            if len(slept) == 2:
+            work, passed = next(costs)
+            worked[0] += work
+            self.now += passed
+            if len(slept) == 3:
                 raise RuntimeError("unexpected")
 
-        with patch.object(self.watch, "round", slow), patch.object(traffic.time, "sleep", sleep), self.assertLogs(level="ERROR"), self.assertRaises(SystemExit):
+        with (
+            patch.object(self.watch, "round", slow),
+            patch.object(traffic.time, "thread_time", side_effect=lambda: worked[0]),
+            patch.object(traffic.time, "sleep", sleep),
+            self.assertLogs(level="ERROR"),
+            self.assertRaises(SystemExit),
+        ):
             self.watch.run()
-        self.assertEqual([round(s, 3) for s in slept], [traffic.LOOK, 12, traffic.LOOK])
+        self.assertEqual([round(s, 3) for s in slept], [traffic.LOOK, 12, 7, traffic.LOOK])
         # A thread that ends takes nothing of a container with it.
         self.assertTrue(self.wires[0].closed)
 

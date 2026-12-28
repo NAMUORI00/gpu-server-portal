@@ -31,7 +31,7 @@
       {% if lab.users %}
       <div class="guide-accounts">
         <div class="guide-all" data-guide="all" hidden><label class="choice"><input type="checkbox"><span>전체 선택</span></label><span class="note" translate="no" data-guide="count"></span></div>
-        {% if lab.users|length >= 8 %}<label class="search-field" data-guide="search" hidden><span class="sr-only">계정 찾기</span>{{parts.icon('search')}}<input type="search" placeholder="ID, 이름으로 찾기"></label>{% endif %}
+        {% if lab.users|length >= 8 %}<label class="search-field" data-guide="search" hidden><span class="sr-only">계정 찾기</span>{{parts.icon('search')}}<input type="search" placeholder="계정 ID, 이름"></label>{% endif %}
         <div class="guide-lines">
           {% for u in lab.users %}{% set name = (u.profile or {}).display_name %}<label class="choice" translate="no"><input type="checkbox" name="selected_account" value="{{u.name}}"{% if u.name in chosen %} checked{% endif %}><span>{{u.name}}</span>{% if name %}<span class="note" title="{{name}}">{{name}}</span>{% endif %}</label>
           {% endfor %}
@@ -49,7 +49,7 @@
     </fieldset>
     <div>
       <div class="guide-note"><label for="manual-note">추가 안내</label><span class="hint" translate="no" data-guide="length" hidden></span></div>
-      <textarea id="manual-note" name="note" rows="4" maxlength="600">{{document.note}}</textarea>
+      <textarea id="manual-note" name="note" rows="4" maxlength="600" placeholder="예: 서버 점검 일정, 공유 폴더 안내">{{document.note}}</textarea>
     </div>
     <p class="hint is-bad" role="alert" data-guide="failed" hidden>미리보기를 새로 만들지 못했습니다. 잠시 후 다시 시도하세요.</p>
     <noscript><button type="submit" formaction="/manual">미리보기</button></noscript>

@@ -35,7 +35,8 @@ INK, SOFT, RULE, HAIR = 0.1, 0.38, 0.55, 0.84
 SETTINGS = ((20, 26), (18, 23), (16.5, 20), (15, 16))
 
 Strip = collections.namedtuple("Strip", "height draw row")
-Part = collections.namedtuple("Part", "id title head rows")
+# again: the head of a table on the pages after the first.
+Part = collections.namedtuple("Part", "id title head rows again", defaults=[None])
 
 
 # ---------------------------------------------------------------- pictures of templates/_icons.html
@@ -141,9 +142,13 @@ def _has(font, text):
     return text.isascii() if font == TYPED else all(ord(s) in pdfmetrics.getFont(font).face.charToGlyph for s in text)
 
 
+NEAR = {"\t": " ", "\u3000": " ", "\u2012": "-", "\u2212": "-", "\u2027": "\u00b7", "\u2219": "\u00b7", "\u22c5": "\u00b7"}
+
+
 def _known(sign):
     """The sign, or what comes nearest: a letter without its accents, an empty box for a letter, nothing for a picture."""
     known = lambda s: _has(PLAIN, s) or _has(BOLD, s)
+    sign = NEAR.get(sign, sign)
     return sign if known(sign) else "".join(filter(known, unicodedata.normalize("NFKD", sign))) or "\u25a1" * sign.isalnum()
 
 
@@ -268,9 +273,14 @@ def _head(document):
 
 
 def _way(stations):
-    """The way in as a picture: one's own computer, the container, one's own files."""
-    wide, icon = LINE / len(stations), 24
-    texts = [[line for one in s["lines"] for line in _wrap(_runs(one), wide - 16, SMALL + 0.5)] for s in stations]
+    """The way in as a picture over the whole width: one's own computer, the container, one's own files."""
+    icon, size = 24, SMALL + 0.5
+    lines = lambda station, width: [line for one in station["lines"] for line in _wrap(_runs(one), width, size)]
+    # The last station is as wide as its words, a third at most. The others share the rest.
+    words = [_wide([(stations[-1]["name"], BOLD)], BODY + 0.5)] + [_wide(line, size) for line in lines(stations[-1], LINE / 3)]
+    last = max(words) + 1
+    wide = (LINE - last) / (len(stations) - 1)
+    texts = [lines(s, last if s is stations[-1] else wide - 16) for s in stations]
     height = icon + 30 + (max(map(len, texts)) - 1) * 12
 
     def draw(c, top):
@@ -279,7 +289,7 @@ def _way(stations):
             _icon(c, station["icon"], x - 1.5, top, icon, 1.1, INK)
             _write(c, x, top - icon - 14, [(station["name"], BOLD)], BODY + 0.5)
             for n, line in enumerate(text):
-                _write(c, x, top - icon - 27 - n * 12, line, SMALL + 0.5, SOFT)
+                _write(c, x, top - icon - 27 - n * 12, line, size, SOFT)
             if i:
                 y, end = top - icon / 2, x - 12
                 c.setStrokeGray(RULE)
@@ -320,7 +330,10 @@ def _facts(row, height, mark, name, lines):
 
 
 def _accounts(document, height):
-    """The head and the rows of the accounts. The second column stands where the values of the other tables do."""
+    """The head of the accounts, their rows, and the head for the next page, where no title has the line above it.
+
+    The second column stands where the values of the other tables do.
+    """
     keys = [column["id"] for column in document["columns"]]
     font = lambda key: {"id": BOLD, "command": TYPED}.get(key, PLAIN)
     need = {k: max([_wide(_spelled(u[k], font(k)), BODY) for u in document["accounts"]] + [_wide([(c["label"], PLAIN)], SMALL)]) + 14 for k, c in zip(keys, document["columns"])}
@@ -340,6 +353,10 @@ def _accounts(document, height):
             _write(c, x, _middle(top, 17, SMALL), [(column["label"], PLAIN)], SMALL, SOFT)
         _rule(c, top - 17)
 
+    def again(c, top):
+        _rule(c, top, RULE, 0.6)
+        head(c, top)
+
     def strip(account):
         cells = [_wrap([(account[k], font(k))], end - x - 14) for k, x, end in zip(keys, starts, ends)]
         tall = height + (max(map(len, cells)) - 1) * LEAD
@@ -352,7 +369,7 @@ def _accounts(document, height):
 
         return Strip(tall, draw, account)
 
-    return Strip(17, head, None), [strip(u) for u in document["accounts"]]
+    return Strip(17, head, None), [strip(u) for u in document["accounts"]], Strip(17, again, None)
 
 
 def _note(text):
@@ -364,15 +381,15 @@ def _note(text):
 
 
 def _parts(document, row):
-    titled = lambda key, rows, head=None: Part(key, _title(document["headings"][key]), head, rows)
+    titled = lambda key, rows, head=None, again=None: Part(key, _title(document["headings"][key]), head, rows, again)
     number = lambda n: lambda c, y: _write(c, 0, y - BODY * 0.365, [(str(n), BOLD)], BODY, SOFT)
     picture = lambda name: lambda c, y: name and _icon(c, name, -1, y + 6, 12)
     yield Part("head", None, None, [_head(document)])
     yield Part("way", None, None, [_way(document["way"])])
     yield titled("steps", [s for n, step in enumerate(document["steps"], 1) for s in _facts(step, row, number(n), step["name"], step["lines"])])
     if document["accounts"]:
-        head, rows = _accounts(document, row)
-        yield titled("accounts", rows, head)
+        head, rows, again = _accounts(document, row)
+        yield titled("accounts", rows, head, again)
     if document["resources"]:
         yield titled("resources", [s for r in document["resources"] for s in _facts(r, row, picture(r["icon"]), r["label"], r["lines"])])
     if document["note"]:
@@ -408,8 +425,8 @@ def _flow(parts, gap):
         for i, strip in enumerate(part.rows):
             if used + strip.height > room or (i == len(part.rows) - 2 and i > 1 and used + strip.height + part.rows[-1].height > room):
                 turn()
-                if part.head:
-                    put(part, part.head)
+                if part.again:
+                    put(part, part.again)
             put(part, strip)
     return pages
 

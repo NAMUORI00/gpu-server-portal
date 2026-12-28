@@ -33,10 +33,10 @@ ACTIONS = {
     "storage_grow": ("storage", "디스크 확장"),
     "backup": ("storage", "연구실 파일 백업"),
     "account_backup": ("storage", "개인 폴더 백업"),
-    "lab_restart": ("container", "다시 시작"),
-    "maintenance_restart": ("container", "다시 시작"),
-    "maintenance_recreate": ("container", "다시 만들기"),
-    "recreate": ("container", "다시 만들기"),
+    "lab_restart": ("container", "컨테이너 다시 시작"),
+    "maintenance_restart": ("container", "컨테이너 다시 시작"),
+    "maintenance_recreate": ("container", "컨테이너 다시 만들기"),
+    "recreate": ("container", "컨테이너 다시 만들기"),
     "create": ("container", "컨테이너 만들기"),
     "start": ("container", "컨테이너 켜기"),
     "stop": ("container", "컨테이너 끄기"),
@@ -69,6 +69,19 @@ JOBS = {
     "provision_submit": "provision",
     "backup": None,
 }
+# What a job is called, by its kind. A backup is written down without one.
+JOB_NAMES = {
+    "gpu": "GPU 배정 변경",
+    "environment": "개발환경 변경",
+    "provision": "연구실 추가",
+    "backup": "연구실 파일 백업",
+    "layout": "컨테이너 구성 변경",
+    "split": "컨테이너 나누기",
+    "merge": "컨테이너 합치기",
+}
+# Which of these it was, only the first words of the message tell.
+LAYOUTS = {"공용": "merge", "전환": "merge", "자동": "merge", "사용자별": "split", "분리": "split"}
+ACCOUNT_JOBS = {"계정 생성": "계정 추가", "계정 백업 완료": "개인 폴더 백업", "계정과 개인 폴더 삭제": "계정 삭제"}
 OUTCOMES = {
     "done": "완료",
     "running": "진행 중",
@@ -90,7 +103,7 @@ RESULTS = {
 ALERTS = {
     "started": ("컨테이너 켜짐", "", "container"),
     "stopped": ("컨테이너 꺼짐", "is-warn", "container"),
-    "restarted": ("컨테이너 다시 시작", "", "container"),
+    "restarted": ("컨테이너 다시 시작됨", "", "container"),
     "mount_missing": ("디스크 연결 끊김", "is-bad", "disk"),
     "storage_high": ("디스크 90% 초과", "is-warn", "disk"),
     # The collector sets this limit (telemetry.HEAVY) and writes the measured rate behind the name.
@@ -112,6 +125,21 @@ def outcome(entry, job=None):
     if job:
         return {"complete": "done", "failed": "failed", "interrupted": "interrupted"}.get(job.get("state"), "running")
     return "accepted" if entry.get("action") in JOBS else "done"
+
+
+def job_words(job):
+    """What a job is called, and what else there is to say about it: how far it is, why it failed, what is left to do."""
+    kind, state, message = job.get("kind") or "backup", job.get("state"), job.get("message") or ""
+    if kind == "layout":
+        kind = LAYOUTS.get(message.split(" ")[0], kind)
+    if kind == "account":
+        name = next((name for start, name in ACCOUNT_JOBS.items() if message.startswith(start)), "")
+    else:
+        name = JOB_NAMES.get(kind, "")
+    # What was interrupted has the words of a backup, whatever it was.
+    if state == "interrupted" and kind != "backup" or state == "complete" and "확인 필요" not in message:
+        message = "" if name else message
+    return dict(name=name or message, said=message if name else "")
 
 
 def events(data):

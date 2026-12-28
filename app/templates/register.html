@@ -8,7 +8,7 @@
 {% set ready = catalog.available|selectattr('mounts')|list %}
 {% set rest = catalog.available|rejectattr('mounts')|list %}
 {% if ready %}
-<p class="note">컨테이너를 다시 시작하거나 바꾸지 않습니다.</p>
+<p class="note"><span>GPU 하나를 UUID로 배정하고 SSH 포트를 연 컨테이너만 연결할 수 있습니다.</span> <span>연결해도 컨테이너는 바뀌지 않습니다.</span></p>
 <div class="table-box">
   <table class="stack-phone lab-connect" aria-label="연결할 수 있는 컨테이너">
     <thead><tr><th>컨테이너</th><th>이미지</th><th></th></tr></thead>
@@ -29,7 +29,7 @@
 {% set typed = request.form if again else {} %}
 <dialog id="connect-{{loop.index}}" aria-labelledby="connect-name-{{loop.index}}"{{ ' data-again' if again else '' }}>
   <h2 id="connect-name-{{loop.index}}">컨테이너 연결</h2>
-  {% if again %}{% for message in get_flashed_messages() %}<p class="notice is-bad" role="alert">{{parts.icon('warn')}}<span>{{message}}</span></p>{% endfor %}{% endif %}
+  {% if again %}{% for category,message in told() %}<p class="notice is-bad" role="alert">{{parts.icon('warn')}}<span>{{message}}</span></p>{% endfor %}{% endif %}
   <dl class="facts"><div><dt>컨테이너</dt><dd translate="no">{{item.name}}</dd></div></dl>
   <form method="post" data-checked>
     <input type="hidden" name="csrf" value="{{session.csrf}}">

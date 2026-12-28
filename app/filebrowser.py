@@ -18,7 +18,7 @@ def parts(value):
         raise ValueError("허용되지 않은 파일 경로입니다.")
     result = value.split("/") if value else []
     if any(
-        not p or p.startswith(".") or p == "lost+found" or any(ord(c) < 32 for c in p)
+        not p or p.startswith(".") or p == "lost+found" or any(ord(c) < 32 or "\ud800" <= c <= "\udfff" for c in p)
         for p in result
     ):
         raise ValueError("숨김 파일과 관리용 경로는 열 수 없습니다.")
