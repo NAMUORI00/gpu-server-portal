@@ -496,4 +496,5 @@ if __name__ == "__main__":
         os.chown(SOCK, 0, grp.getgrnam("h200-console").gr_gid)
         os.chmod(SOCK, 0o660)
         __import__("telemetry").start()
+        __import__("certificate").start()
         server.serve_forever()

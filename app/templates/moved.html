@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% import '_parts.html' as parts %}
+{% block title %}주소 변경 | {% endblock %}
+{% block content %}
+{# What the old http:// address shows. Everybody can read it, so it names no account and no right. #}
+<section class="empty no-answer">
+  {{parts.icon('lock', 'is-picture')}}
+  <h1>주소가 바뀌었습니다</h1>
+  <p>이제 암호화된 주소로 접속합니다. 즐겨찾기도 새 주소로 바꾸세요.</p>
+  <code translate="no">https://{{request.host}}</code>
+  <a class="button primary" href="https://{{request.host}}{{page}}">새 주소로 가기</a>
+  <p class="note">보안 경고가 나오면 비밀번호를 입력하지 말고, 서버 관리자에게 인증서를 받아 이 기기에 등록하세요.</p>
+</section>
+{% endblock %}
