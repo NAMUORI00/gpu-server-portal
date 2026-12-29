@@ -16,13 +16,13 @@ class ReviewTests(unittest.TestCase):
             "name": "bash",
         }
         self.approval = {
-            "lab": "gil",
+            "lab": "speech",
             "token": "reviewed",
             "fingerprint": "fp",
             "processes": {"100": self.item},
         }
         self.req = {
-            "lab": "gil",
+            "lab": "speech",
             "review_token": "reviewed",
             "ack_idle_sessions": "yes",
         }

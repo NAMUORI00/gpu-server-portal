@@ -19,12 +19,12 @@ class SharedAccountTests(unittest.TestCase):
             admin = root / ".admin/shared"
             admin.mkdir(parents=True)
             path = admin / "shadow"
-            other = "hasnain:UNCHANGED:20000:0:99999:7:::\n"
-            path.write_text(other + "amin:OLD:20000:0:99999:7:::\n")
+            other = "alice:UNCHANGED:20000:0:99999:7:::\n"
+            path.write_text(other + "bob:OLD:20000:0:99999:7:::\n")
             inode = path.stat().st_ino
             spec = dict(storage=str(root), account_layout="shared")
             obj = dict(Mounts=[dict(Destination="/etc/shadow", Source=str(path))])
-            with patch.object(hotops, "authorize", return_value=({}, spec, {"name":"amin"}, obj)), patch.object(shared_accounts.os.path, "ismount", return_value=True), patch.object(hotops, "run") as run:
+            with patch.object(hotops, "authorize", return_value=({}, spec, {"name":"bob"}, obj)), patch.object(shared_accounts.os.path, "ismount", return_value=True), patch.object(hotops, "run") as run:
                 shared_accounts.password(dict(password="test-new-password", password_confirm="test-new-password"))
             rows = path.read_text().splitlines()
             self.assertEqual(rows[0] + "\n", other)
@@ -56,10 +56,10 @@ class SharedAccountTests(unittest.TestCase):
     def test_bound_file_inode_and_existing_accounts_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "passwd"
-            original = "hasnain:x:12000:12000::/home/hasnain:/bin/bash\n"
+            original = "alice:x:12000:12000::/home/alice:/bin/bash\n"
             path.write_text(original)
             inode = path.stat().st_ino
-            shared_accounts.write_bound(path, original + "amin:x:12001:12001::/home/amin:/bin/bash\n")
+            shared_accounts.write_bound(path, original + "bob:x:12001:12001::/home/bob:/bin/bash\n")
             self.assertEqual(path.stat().st_ino, inode)
             self.assertTrue(path.read_text().startswith(original))
 
@@ -79,24 +79,24 @@ class SharedAccountTests(unittest.TestCase):
             admin = root / ".admin/shared"
             admin.mkdir(parents=True)
             content = {
-                "passwd": "hasnain:x:12000:12000::/home/hasnain:/bin/bash\n",
-                "shadow": "hasnain:EXISTING_HASH:20000:0:99999:7:::\n",
-                "group": "hasnain:x:12000:\norvia-research:x:60001:hasnain\n",
-                "gshadow": "hasnain:!::\norvia-research:!::hasnain\n",
+                "passwd": "alice:x:12000:12000::/home/alice:/bin/bash\n",
+                "shadow": "alice:EXISTING_HASH:20000:0:99999:7:::\n",
+                "group": "alice:x:12000:\norvia-research:x:60001:alice\n",
+                "gshadow": "alice:!::\norvia-research:!::alice\n",
             }
             for key, value in content.items():
                 (admin / key).write_text(value)
-            user = dict(name="hasnain", uid=12000, port=2208, container="existing")
+            user = dict(name="alice", uid=12000, port=2208, container="existing")
             spec = dict(storage=str(root), prefix="lh-", account_layout="shared", users=[user])
-            cfg = dict(labs={"byun": spec})
+            cfg = dict(labs={"robotics": spec})
             obj = {"State": {"Running": True}, "Mounts": [dict(Destination="/home", Source=str(root), RW=True)] + [dict(Destination="/etc/" + k, Source=str(admin / k), RW=False) for k in content]}
             with patch.object(hotops, "authorize", return_value=(cfg, spec, user, obj)), patch.object(shared_accounts.os.path, "ismount", return_value=True), patch.object(shared_accounts.os, "chown"), patch.object(hotops, "run", return_value="12001") as run, patch.object(hotops, "save"):
-                shared_accounts.submit(dict(new_user="amin", password="test-only-password"))
+                shared_accounts.submit(dict(new_user="bob", password="test-only-password"))
             self.assertEqual(spec["users"][-1]["container"], "existing")
             self.assertEqual(spec["users"][-1]["port"], 2208)
             self.assertTrue((admin / "shadow").read_text().startswith(content["shadow"]))
-            self.assertEqual((root / "amin").stat().st_mode & 0o777, 0o700)
-            run.assert_called_once_with("docker", "exec", "existing", "id", "-u", "amin")
+            self.assertEqual((root / "bob").stat().st_mode & 0o777, 0o700)
+            run.assert_called_once_with("docker", "exec", "existing", "id", "-u", "bob")
 
 
 if __name__ == "__main__":
