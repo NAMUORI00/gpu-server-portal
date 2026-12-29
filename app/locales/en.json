@@ -683,7 +683,6 @@
   "선택할 수 있는 버전이 없습니다.": "No version available",
   "고급 설정에서 고른 이미지를 사용합니다.": "The image from the advanced settings is used.",
   "다시 시도": "Try again",
-  "서버의 Linux 관리자 계정(sudo 권한)으로 로그인합니다.": "Use a Linux administrator account of this server (sudo).",
   "서버 연결 끊김": "No connection to the server",
   "실행 중인 컨테이너에는 아무 명령도 보내지 않았습니다.": "No command was sent to running containers.",
   "연구실 생성 설정을 준비했습니다. 내용을 확인하고 적용하세요.": "The settings for the new lab are ready. Check them, then create the lab.",

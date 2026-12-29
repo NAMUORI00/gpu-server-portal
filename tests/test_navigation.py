@@ -605,6 +605,18 @@ class NavigationTests(unittest.TestCase):
         self.assertIn('로그인하면 보려던 화면으로 이동합니다.', visitor.get('/login?next=/labs').get_data(as_text=True))
         self.assertNotIn('로그인하면 보려던 화면으로 이동합니다.', visitor.get('/login').get_data(as_text=True))
 
+    def test_the_sign_in_page_does_not_tell_what_kind_of_account_it_takes(self):
+        # Everybody who opens the address can read it.
+        for language in ('ko', 'en'):
+            visitor = self.web.app.test_client()
+            with visitor.session_transaction() as session: session['language'] = language
+            with patch.object(self.web, 'call', side_effect=ValueError('계정 또는 sudo 권한을 확인하세요.')), patch.dict(self.web.attempts, clear=True):
+                pages = visitor.get('/login'), self.sign_in(visitor, '/login')
+            for page in pages:
+                with self.subTest(language=language, method=page.request.method):
+                    self.assertIn(f'lang="{language}"', page.get_data(as_text=True))
+                    self.assertNotRegex(page.get_data(as_text=True).lower(), 'linux|sudo|관리자|administrator')
+
     def test_only_a_password_that_was_looked_at_counts_as_an_attempt(self):
         with patch.dict(self.web.attempts, clear=True):
             for reason, code in [(OSError('gone'), 200), (ValueError('test only'), 429)]:
