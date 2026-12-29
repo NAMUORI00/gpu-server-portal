@@ -30,6 +30,7 @@ def preflight():
             "systemctl",
             "useradd",
             "tar",
+            "openssl",
             "findmnt",
             "losetup",
             "resize2fs",
@@ -41,6 +42,11 @@ def preflight():
     run("docker", "info", "--format", "{{.ServerVersion}}")
     run("nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader")
     print("Prerequisites OK. Research containers are not modified.")
+
+
+def binds(host, port):
+    """The server itself always reaches the dashboard at 127.0.0.1: an SSH tunnel, the check after an update."""
+    return [f"{address}:{port}" for address in dict.fromkeys(["127.0.0.1", host])]
 
 
 def units(host, port):
@@ -71,7 +77,7 @@ User=h200-console
 Group=h200-console
 WorkingDirectory=/opt/h200-console/app
 Environment=H200_TRUSTED_HOSTS=127.0.0.1,localhost,{host}
-ExecStart=/opt/h200-console/venv/bin/gunicorn --workers 1 --threads 4 --timeout 180 --bind {host}:{port} web:app
+ExecStart=/opt/h200-console/venv/bin/gunicorn --workers 1 --threads 4 --timeout 180 {" ".join("--bind " + bind for bind in binds(host, port))} web:app
 Restart=on-failure
 MemoryMax=512M
 CPUQuota=100%
@@ -131,7 +137,8 @@ def configure_linux_auth():
     (ETC/'web.json').write_text(json.dumps(settings))
     dropin=UNITS/'h200-console-broker.service.d/linux-auth.conf'
     dropin.parent.mkdir(parents=True,exist_ok=True)
-    dropin.write_text('[Service]\nNoNewPrivileges=no\n')
+    # The first installers wrote a unit that may not write below /etc. An update leaves the units as they are.
+    dropin.write_text('[Service]\nNoNewPrivileges=no\nReadWritePaths=/etc/h200-console /etc/systemd/system\n')
     dropin.chmod(0o644)
     cmd('systemctl','daemon-reload')
 
@@ -151,8 +158,9 @@ def install():
     if host == "0.0.0.0":
         raise SystemExit("Choose a specific local IP address.")
     port = int(input("Web port [18600]: ").strip() or 18600)
-    with socket.socket() as sock:
-        sock.bind((host, port))
+    for bind in binds(host, port):
+        with socket.socket() as sock:
+            sock.bind((bind.split(":")[0], port))
     backup = pathlib.Path(
         input("Backup directory [/var/lib/labharbor/backups]: ").strip()
         or "/var/lib/labharbor/backups"
@@ -231,16 +239,15 @@ def install():
         p.write_text(content)
         p.chmod(0o644)
     cmd("systemctl", "daemon-reload")
-    cmd(
-        "systemctl",
-        "enable",
-        "--now",
-        "h200-console-broker.service",
-        "h200-console-web.service",
-    )
-    print(
-        f"Open http://{host}:{port} and register existing containers. Use HTTPS or an SSH tunnel on untrusted networks."
-    )
+    cmd("systemctl", "enable", "h200-console-broker.service", "h200-console-web.service")
+    if ipaddress.ip_address(host).is_loopback:
+        cmd("systemctl", "start", "h200-console-web.service")
+        print(f"""
+Only this server can open the dashboard: http://127.0.0.1:{port}
+From a PC, through an encrypted tunnel:  ssh -N -L {port}:127.0.0.1:{port} <account>@<this server>""")
+    else:
+        # Makes the certificate before anybody can sign in, and starts the web service.
+        cmd(sys.executable, "-B", str(APP / "app/certificate.py"))
 
 
 def update():
@@ -260,6 +267,8 @@ def update():
     tree_permissions()
     cmd("systemctl", "start", "h200-console-broker.service", "h200-console-web.service")
     print("Updated. Previous application:", backup)
+    if not (ETC / "https/server.pem").exists():
+        print("Without a certificate the dashboard answers in plain HTTP. If a network can reach it: sudo python3 /opt/h200-console/app/certificate.py")
 
 
 if __name__ == "__main__":

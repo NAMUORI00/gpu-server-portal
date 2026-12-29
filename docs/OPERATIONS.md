@@ -6,6 +6,7 @@
 - `h200-console-broker.service`: bounded host operations.
 - `/etc/h200-console/web.json`: session secret, Linux authentication mode, optional guide defaults.
 - `/etc/h200-console/policy.json`: lab definitions, GPU/lab mutation allowlists, backup directory.
+- `/etc/h200-console/https`: certificate and keys for [HTTPS](HTTPS.md).
 - `/var/lib/h200-console/audit.jsonl`: operation outcome metadata, never request bodies/passwords.
 - `/var/lib/h200-console/jobs`: outcomes of backups, clean-ups and other work in the background.
 
@@ -52,11 +53,13 @@ A version from before the history settings differs in this:
 - It shows alerts about disks and network with its own fixed limits, and clean-ups as plain admin work.
 - Its "Change retention" dialog does not offer 365 days, and saving there drops the other history settings. A period of 365 days that is already set stays in force until something is saved there.
 
+A version from before HTTPS answers in plain HTTP, over the network as well, and passwords cross it readable. Browsers that ask for the `https://` address get no answer meanwhile. Leave `/etc/h200-console/https` where it is: with the newer version HTTPS is back, and the PCs need nothing.
+
 A version from before the Linux sign-in, v0.5.1 for example, also needs `username` and `password_hash` back in `/etc/h200-console/web.json`. The update removed them and kept no copy; see [Linux authentication](LINUX-AUTH.md).
 
 ## Network and administrator authentication
 
-The dashboard uses host Linux PAM authentication and the actual sudo policy. It does not maintain an administrator password hash. Management workers are launched by sudo under the authenticated account; audit records identify the administrator. See [Linux authentication](LINUX-AUTH.md). Use an SSH tunnel or a TLS reverse proxy when transport encryption is required. Configure exact trusted hostnames via `H200_TRUSTED_HOSTS`; do not use a wildcard.
+The dashboard uses host Linux PAM authentication and the actual sudo policy. It does not maintain an administrator password hash. Management workers are launched by sudo under the authenticated account; audit records identify the administrator. See [Linux authentication](LINUX-AUTH.md). Over the network the dashboard speaks [HTTPS](HTTPS.md) as soon as it has a certificate. Until then it answers in plain HTTP, and only an SSH tunnel or a TLS reverse proxy on the server keeps the passwords unread. Configure exact trusted hostnames via `H200_TRUSTED_HOSTS`; do not use a wildcard.
 
 ## Known limitations
 

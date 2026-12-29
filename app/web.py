@@ -1,4 +1,4 @@
-import datetime, json, os, pathlib, re, secrets, socket, threading, time
+import datetime, ipaddress, json, os, pathlib, re, secrets, socket, threading, time
 from urllib.parse import urlencode
 from flask import (
     Flask,
@@ -16,6 +16,7 @@ from flask import (
     send_file,
 )
 from flask import has_request_context
+from flask.sessions import SecureCookieSessionInterface
 from jinja2 import pass_context
 from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
@@ -40,7 +41,30 @@ app.config.update(
     TRUSTED_HOSTS=os.environ.get("H200_TRUSTED_HOSTS", "127.0.0.1,localhost").split(
         ","
     ),
+    # The dashboard has a certificate, so over the network it wants to be asked in HTTPS (gunicorn.conf.py).
+    HTTPS=os.environ.get("H200_HTTPS") == "1",
 )
+
+
+class SessionCookie(SecureCookieSessionInterface):
+    """What came encrypted never leaves in plain HTTP, and what crossed the network readable is worth nothing in HTTPS.
+
+    The cookie of HTTPS has a name and a signature of its own. Browsers take a name with __Host- only over HTTPS, so nobody
+    on the way can plant one, and a cookie that stayed from HTTPS does not stop the sign-in after a return to plain HTTP.
+    """
+
+    @property
+    def salt(self):
+        return "__Host-session" if request.is_secure else super().salt
+
+    def get_cookie_name(self, app):
+        return "__Host-session" if request.is_secure else super().get_cookie_name(app)
+
+    def get_cookie_secure(self, app):
+        return request.is_secure
+
+
+app.session_interface = SessionCookie()
 
 
 def in_words(words_of):
@@ -183,11 +207,32 @@ def forget():
         session["language"] = lang
 
 
+def sign_out():
+    try:
+        call({"action": "linux_logout"})
+    except (OSError, ValueError):
+        pass
+    forget()
+
+
+def in_the_clear():
+    """Whether this came over the network in plain HTTP although the dashboard has a certificate."""
+    return app.config["HTTPS"] and not request.is_secure and not ipaddress.ip_address(request.remote_addr or "127.0.0.1").is_loopback
+
+
 @app.before_request
 def guard():
     g.asked = time.monotonic()
     if request.path == "/healthz":
         return
+    if in_the_clear() and request.path != "/language" and not request.path.startswith("/static/"):
+        # Nothing is done and nothing that was typed is read. A sign-in from before ends for everybody who heard its cookie.
+        if session.get("linux_token"):
+            sign_out()
+        if by_itself():
+            abort(401)  # A page that is still open says so.
+        page = i18n.return_path(request.full_path, request.host) if request.method == "GET" else "/"
+        return render_template("moved.html", page=page), 403
     session.setdefault("csrf", secrets.token_urlsafe(32))
     if request.method == "POST":
         token = request.headers.get("X-CSRF-Token") or request.form.get("csrf", "")
@@ -297,11 +342,7 @@ def login():
 
 @app.post("/logout")
 def logout():
-    try:
-        call({"action": "linux_logout"})
-    except (OSError, ValueError):
-        pass
-    forget()
+    sign_out()
     return redirect("/login")
 
 

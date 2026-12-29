@@ -2662,7 +2662,8 @@ dialog .notice + form {
 .no-answer h1 {
   font-size: var(--fs-section);
 }
-.no-answer > .button {
+.no-answer > .button,
+.no-answer > .button + .note {
   margin-top: 12px;
 }
 @media (max-width: 800px) {

@@ -6,4 +6,4 @@ This is an early administrative tool for trusted operators, not a hardened multi
 
 Controls include a non-root web service, a root-owned Unix socket, CSRF tokens, administrator sessions, bounded resource input, lab/GPU mutation allowlists, constant official-registry URLs, root-approved provisioning, confirmation-gated recreation of eligible managed environments, and a clean-up that removes only what nothing uses. Protected-lab rejection is tested before execution of mutation commands.
 
-Backups are sensitive and remain root-readable. Existing accounts and passwords are not bundled. Do not put real credentials in fixtures or screenshots. Avoid public exposure of the HTTP listener; use TLS or an SSH tunnel as appropriate to the deployment.
+Backups are sensitive and remain root-readable. Existing accounts and passwords are not bundled. Do not put real credentials in fixtures or screenshots. Signing in takes the password of a Linux administrator: turn on [HTTPS](docs/HTTPS.md) or use an SSH tunnel, and do not open the listener to the public.

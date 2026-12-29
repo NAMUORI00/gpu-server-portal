@@ -2,7 +2,7 @@
 
 **A visual control room for shared GPU research servers.**
 
-[한국어](README.ko.md) · [Architecture](docs/ARCHITECTURE.md) · [Operations](docs/OPERATIONS.md)
+[한국어](README.ko.md) · [Architecture](docs/ARCHITECTURE.md) · [Operations](docs/OPERATIONS.md) · [HTTPS](docs/HTTPS.md)
 
 The portal maps a GPU server into laboratories, accounts and shared storage. Open a lab to inspect its accounts, adjust supported resource limits, browse official NVIDIA image tags, create live file backups, or save an access guide for its accounts as a PDF in English or Korean.
 
@@ -42,7 +42,7 @@ The setup prompts for the administrator, listen IP, port, backup directory and G
 
 Source installs resolve pinned dependencies from PyPI. The downloadable package includes Linux x86-64 / CPython 3.10 wheels for offline dependency installation. No GPU workload image is downloaded automatically.
 
-For network access, choose the server's specific internal IP. Use HTTPS via a trusted reverse proxy or an SSH tunnel on untrusted networks. The application itself serves HTTP.
+For network access, choose the server's specific internal IP. The setup then makes a certificate, and the dashboard speaks HTTPS there. Every PC has to be told once to trust it; the setup prints how. With the default 127.0.0.1, only an SSH tunnel leads to the dashboard. See [HTTPS](docs/HTTPS.md).
 
 ## Update
 
@@ -51,6 +51,8 @@ sudo python3 install.py --update
 ```
 
 Only the portal's own services are restarted. Server-specific settings under `/etc/h200-console` are preserved. The previous application is retained under `/opt/h200-console/app.backup-*`. The installer is an interactive CLI wizard; there is no unauthenticated browser setup endpoint.
+
+An installation from before HTTPS goes on in plain HTTP until `sudo python3 /opt/h200-console/app/certificate.py` has been run once.
 
 ## Development
 
