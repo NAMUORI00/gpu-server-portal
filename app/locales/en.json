@@ -1258,5 +1258,5 @@
   "주소가 바뀌었습니다": "The address has changed",
   "이제 암호화된 주소로 접속합니다. 즐겨찾기도 새 주소로 바꾸세요.": "The dashboard now has an encrypted address. Change your bookmark to it as well.",
   "새 주소로 가기": "Go to the new address",
-  "보안 경고가 나오면 비밀번호를 입력하지 말고, 서버 관리자에게 인증서를 받아 이 기기에 등록하세요.": "If a security warning appears, do not enter your password. Ask the server administrator for the certificate and install it on this device."
+  "보안 경고가 나오면 비밀번호를 입력하지 말고, 서버 담당자에게 인증서를 받아 이 기기에 등록하세요.": "If a security warning appears, do not enter your password. Ask whoever runs the server for the certificate and install it on this device."
 }

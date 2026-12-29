@@ -80,6 +80,13 @@ class CertificateTests(WithFolder):
         self.assertIn('IP Address:' + ADDRESS, shown)
         self.assertNotRegex(shown, 'CN ?=')
 
+    def test_the_certificates_name_the_dashboard_and_nobody(self):
+        """Everybody who opens the address gets to see them."""
+        certificate.make([ADDRESS])
+        for file, subject in [('ca.crt', 'CN=GPU Server Portal ' + ADDRESS), ('server.pem', 'O=GPU Server Portal')]:
+            shown = certificate.openssl('x509', '-noout', '-subject', '-issuer', '-email', '-in', self.home / file).replace(' = ', '=')
+            self.assertEqual(shown.split('\n'), ['subject=' + subject, 'issuer=CN=GPU Server Portal ' + ADDRESS, ''])
+
     def test_keys_stay_on_the_server(self):
         certificate.make([ADDRESS])
         modes = {file.name: stat.S_IMODE(file.stat().st_mode) for file in [self.home, *self.home.iterdir()]}
@@ -563,9 +570,11 @@ class OldAddressTests(unittest.TestCase):
 
     def test_it_does_not_tell_what_kind_of_account_the_dashboard_takes(self):
         for language in ('ko', 'en'):
-            self.ask('/language?lang=' + language)
-            text = re.sub(r'<[^>]+>', ' ', self.ask('/login').text)
-            self.assertNotRegex(text, r'(?i)linux|sudo|root|권한|privilege|administrator account')
+            with self.subTest(language=language):
+                self.ask('/language?lang=' + language)
+                page = self.ask('/login').text
+                self.assertIn(f'lang="{language}"', page)
+                self.assertNotRegex(page.lower(), 'linux|sudo|관리자|권한|administrator|privilege')
 
     def test_what_a_page_needs_to_look_right_still_comes(self):
         with self.ask('/static/style.css') as style:
