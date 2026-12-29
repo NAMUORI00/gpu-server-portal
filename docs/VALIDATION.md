@@ -102,7 +102,7 @@ No production account changes, GPU resets, Docker restarts or host reboots were 
 
 - Existing laboratory overview, GPU and storage pages share a current configuration diagram based on existing read-only status/catalog data. GPU and storage edit forms show a separate proposed configuration with added/removed GPU chips and capacity differences. Allocated disk capacity is used consistently on both sides, rather than mixing it with filesystem usable capacity.
 - Preview code has no fetch, submit or server mutation. Existing confirmation and acknowledgement forms remain authoritative. Invalid values, empty GPU selection and reset are handled locally.
-- Browser checks on graphics exercised GPU 0 selection without applying it, reset, and a 1000-to-1500 GB storage preview (+500 GB). No production mutation was submitted.
+- Browser checks on vision exercised GPU 0 selection without applying it, reset, and a 1000-to-1500 GB storage preview (+500 GB). No production mutation was submitted.
 
 ## 0.6.9 per-user CPU and memory limit comparison
 
@@ -114,13 +114,13 @@ No production account changes, GPU resets, Docker restarts or host reboots were 
 
 - Laboratory overview and CPU/memory pages prioritize actual usage. Allocation controls are folded separately. Account CPU is Docker CPU percentage divided by logical CPU count; memory uses Docker reported bytes divided by host memory. Absolute core-equivalent and GiB values accompany percentages. Laboratory totals sum the configured account containers, not host-wide utilization.
 - A single latest SQLite row supplies each view; the endpoint strips process and unrelated account fields. No additional Docker stats/process sampling occurs on page requests. Refresh is once per minute and stops when hidden. Missing/stale samples show N/A instead of invented zeros.
-- Read-only browser validation used running graphics accounts; no allocation, restart or researcher container mutation was submitted.
+- Read-only browser validation used running vision accounts; no allocation, restart or researcher container mutation was submitted.
 
 
 ## 0.7.0 shared laboratory accounts and account management
 
 - New laboratories mount persistent home and account databases into one shared container. Legacy laboratories are not automatically migrated.
-- The existing Byun lab was converted through the dashboard after two GPU-idle checks. Its image, host key, Hasnain credential record and home path were retained.
+- The existing Robotics lab was converted through the dashboard after two GPU-idle checks. Its image, host key, Alice credential record and home path were retained.
 - Ten additional accounts were created through the dashboard. All eleven accounts passed real password SSH authentication on the lab port and detected both assigned GPUs, Python and Conda. No workloads were launched.
 - Other laboratories' seven container IDs and start timestamps remained unchanged. The shared container was not restarted during account creation or UI deployment.
 - Account cards expose details, metadata, password changes, backup and deletion progressively. Restart is a single lab-level control; GPU activity blocks it.
@@ -135,7 +135,7 @@ No production account changes, GPU resets, Docker restarts or host reboots were 
 - New laboratories default to separate account containers and SSH ports. Personal homes and a common `/shared` directory use the laboratory's single storage allocation.
 - Account creation respects the existing laboratory layout. Existing shared-container laboratories remain supported until explicitly migrated.
 - The dashboard migration checks the expected container state, GPU activity, user processes, and read-only system image. It preserves UID, password hashes, personal home paths, and the original image. The previous container remains stopped for recovery.
-- On 2026-11-16 the Byun laboratory was migrated through the dashboard: 11 containers, 11 distinct SSH ports, GPUs 3 and 4, and unchanged 5 TB storage allocation. All 11 actual SSH logins succeeded. Python 3.10.22 and Conda 26.7.2 remained available. Personal-home isolation, common-folder access, Docker socket denial, and protected password files were verified.
+- On 2026-11-16 the Robotics laboratory was migrated through the dashboard: 11 containers, 11 distinct SSH ports, GPUs 3 and 4, and unchanged 5 TB storage allocation. All 11 actual SSH logins succeeded. Python 3.10.22 and Conda 26.7.2 remained available. Personal-home isolation, common-folder access, Docker socket denial, and protected password files were verified.
 - Seven containers belonging to other laboratories retained their IDs and start timestamps. No GPU workload was launched and no research container reboot test was performed.
 - CPU and memory remain unrestricted for this laboratory. Per-container limits are not an aggregate laboratory cgroup quota.
 - The retained rollback container and credential/configuration backups are intentional recovery assets. Newly created laboratory provisioning was covered by automated tests, not another live research-lab creation in this change.
@@ -148,16 +148,16 @@ No production account changes, GPU resets, Docker restarts or host reboots were 
 - Environment management provides an explicit per-laboratory shared-container conversion with a selected common SSH port. It checks current container identity, GPU activity, user/extra root processes, private home permissions, identical immutable images, compatible resource/security settings, environment variables, mounts, and account database conflicts.
 - Compatible laboratories can be converted after notifying members. Different system images or resource policies are deliberately rejected until aligned; this is not a package-merging mechanism. New-laboratory defaults are unchanged.
 - The worker merges account records without changing password hashes or UIDs, keeps personal home paths and common data, retains stopped originals, updates only the selected laboratory, and registers mount-first recovery for the shared container. Failed operations attempt to restore prior containers and configuration.
-- 2026-11-17: Byun laboratory converted through the dashboard. All 11 existing accounts passed actual SSH password login on port 2208. Python 3.10.22, Conda 26.7.2, GPUs 3 and 4, writable home/common directories, peer-home permission denial, protected account databases, protected admin directory, and absence of Docker socket were verified.
-- Password hashes, UID ownership, and home modes were compared with pre-conversion settings. Other laboratories' seven containers retained their IDs and start timestamps. They were not restarted or modified. Stopped Byun originals remain for recovery.
+- 2026-11-17: Robotics laboratory converted through the dashboard. All 11 existing accounts passed actual SSH password login on port 2208. Python 3.10.22, Conda 26.7.2, GPUs 3 and 4, writable home/common directories, peer-home permission denial, protected account databases, protected admin directory, and absence of Docker socket were verified.
+- Password hashes, UID ownership, and home modes were compared with pre-conversion settings. Other laboratories' seven containers retained their IDs and start timestamps. They were not restarted or modified. Stopped Robotics originals remain for recovery.
 - 106 unit tests passed, including credential preservation, account conflicts, duplicate UID rejection, and missing-password rejection. No destructive account-management test, GPU workload, or server reboot was performed on production.
 
 
 ## 0.7.3 native password changes with persistent account data
 
 - Optional `account_backend: native_etc` uses a writable, administrator-owned persistent `/etc` directory. Dashboard password changes call native `chpasswd -e` over stdin, preserving native password locking and avoiding stale whole-file writes. Native account creation/deletion use shadow tools; other laboratories retain their original backend.
-- On 2026-11-17 only Byun was migrated. The existing writable system layer was committed while stopped, configuration files copied with symlinks preserved, account hashes/UIDs and home paths retained, and mount-first recovery updated. A first Docker copy attempt rejected a relative symlink and rolled back to the original container; the subsequent archive extraction created symlinks last and completed.
-- Two temporary accounts were created via the actual authenticated dashboard HTTP routes. Native `passwd` and dashboard changes ran concurrently for separate accounts; new passwords authenticated and old passwords were rejected. A subsequent dashboard update to an internally changed account and `ywkim` sudo passwd both succeeded. A standard user could not change another user's password. Container ID/start time remained unchanged during password tests.
+- On 2026-11-17 only Robotics was migrated. The existing writable system layer was committed while stopped, configuration files copied with symlinks preserved, account hashes/UIDs and home paths retained, and mount-first recovery updated. A first Docker copy attempt rejected a relative symlink and rolled back to the original container; the subsequent archive extraction created symlinks last and completed.
+- Two temporary accounts were created via the actual authenticated dashboard HTTP routes. Native `passwd` and dashboard changes ran concurrently for separate accounts; new passwords authenticated and old passwords were rejected. A subsequent dashboard update to an internally changed account and `carol` sudo passwd both succeeded. A standard user could not change another user's password. Container ID/start time remained unchanged during password tests.
 - Dashboard backup/deletion removed both temporary accounts; their test homes and test backup artifacts were cleaned. All twelve existing accounts still authenticated using unchanged passwords. Stored original password hashes were compared and remained identical. Other research containers retained IDs/start times.
 - 109 unit tests passed. No post-change reboot persistence test was performed; persistence was verified by the shared host mount and observed account-file updates.
 - Data storage remains a 5,000,000,000,000-byte allocation (filesystem about 4.96 TB) at `/home` and `/shared`. The approximately 1.89 TB overlay at `/` is the server system filesystem and is distinct from the laboratory data allocation.
@@ -165,7 +165,7 @@ No production account changes, GPU resets, Docker restarts or host reboots were 
 
 ## 0.7.4 personal-home storage display and access guides
 
-- Dashboard status exposes the laboratory account layout and whether a shared container uses personal homes without a common-folder mount. The Byun detail view shows one container, twelve accounts and the single 5,000 GB allocation; cards show each personal home.
+- Dashboard status exposes the laboratory account layout and whether a shared container uses personal homes without a common-folder mount. The Robotics detail view shows one container, twelve accounts and the single 5,000 GB allocation; cards show each personal home.
 - Access guides derive the personal-home layout, allocated capacity, port, native password-change support and per-account administrator role from current laboratory data. Legacy laboratories retain their existing guide fields. No password values are included.
 - Korean and English guides were exported through the deployed authenticated dashboard, text-checked and visually reviewed on all two pages. They contain port 2208, 5 TB, personal home instructions and passwd, without a /shared reference.
 - 111 unit tests passed, including home-only guides and unchanged legacy guide behavior. The live dashboard showed the updated layout. Only dashboard services were restarted; research containers were not restarted or replaced.

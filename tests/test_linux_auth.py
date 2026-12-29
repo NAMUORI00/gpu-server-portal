@@ -5,7 +5,7 @@ import linux_auth,pam_auth
 class LinuxAuthTests(unittest.TestCase):
     def test_missing_session_rejected_before_dispatch(self):
         with patch.object(linux_auth,'allowed') as allowed:
-            self.assertFalse(linux_auth.handle({'action':'stop','actor':'jnu'})['ok'])
+            self.assertFalse(linux_auth.handle({'action':'stop','actor':'alice'})['ok'])
             allowed.assert_not_called()
     def test_invalid_password_never_spawns_sudo(self):
         with patch.object(linux_auth.pam_auth,'authenticate',return_value=False), patch.object(linux_auth.subprocess,'Popen') as popen:
@@ -91,8 +91,8 @@ class LinuxAuthTests(unittest.TestCase):
 
     def test_account_and_actor_in_activity(self):
         import activity_view
-        entry=activity_view.events({'events':[{'action':'identity_check','actor':'jnu','result':'ok'}]})[0]
-        self.assertEqual(entry['actor'],'jnu')
+        entry=activity_view.events({'events':[{'action':'identity_check','actor':'alice','result':'ok'}]})[0]
+        self.assertEqual(entry['actor'],'alice')
     def test_navigation_uses_linux_session(self):
         base=(pathlib.Path(__file__).resolve().parents[1]/'app/templates/base.html').read_text(encoding='utf-8')
         self.assertNotIn('session.admin',base)
