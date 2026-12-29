@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-  Browser[Administrator browser] --> Web[Unprivileged Flask web service]
+  Browser[Administrator browser] -- HTTPS --> Web[Unprivileged Flask web service]
   Web --> Socket[Restricted Unix socket]
   Socket --> Broker[Root broker: lab and GPU policy checks]
   Broker --> Read[Docker inspect / NVIDIA status]
