@@ -9,6 +9,9 @@ class Response(C.Structure):
 CALLBACK = C.CFUNCTYPE(C.c_int, C.c_int, C.POINTER(C.POINTER(Message)), C.POINTER(C.POINTER(Response)), C.c_void_p)
 class Conversation(C.Structure):
     _fields_ = [("conv", CALLBACK), ("data", C.c_void_p)]
+WAIT = C.CFUNCTYPE(None, C.c_int, C.c_uint, C.c_void_p)
+# Called by PAM in place of its own wait after a wrong password. linux_auth.py waits instead.
+no_wait = WAIT(lambda status, microseconds, data: None)
 
 def authenticate(username, password=None):
     pam=C.CDLL(ctypes.util.find_library("pam"));libc=C.CDLL(ctypes.util.find_library("c"))
@@ -34,9 +37,12 @@ def authenticate(username, password=None):
     pam.pam_start.argtypes=[C.c_char_p,C.c_char_p,C.POINTER(Conversation),C.POINTER(C.c_void_p)]
     for name in ['pam_authenticate','pam_acct_mgmt','pam_end']:
         getattr(pam,name).argtypes=[C.c_void_p,C.c_int]
+    pam.pam_set_item.argtypes=[C.c_void_p,C.c_int,WAIT]
     status=pam.pam_start(b'orvia',username.encode(),C.byref(conversation),C.byref(handle))
     if status: return False
     try:
+        status=pam.pam_set_item(handle,10,no_wait) # PAM_FAIL_DELAY
+        if status: return False
         if password is not None:
             status=pam.pam_authenticate(handle,1)
             if status: return False

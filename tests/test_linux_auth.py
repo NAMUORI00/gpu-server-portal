@@ -11,6 +11,67 @@ class LinuxAuthTests(unittest.TestCase):
         with patch.object(linux_auth.pam_auth,'authenticate',return_value=False), patch.object(linux_auth.subprocess,'Popen') as popen:
             self.assertFalse(linux_auth.handle({'action':'linux_login','username':'test-user','password':'incorrect'})['ok'])
             popen.assert_not_called()
+    def clock(self):
+        """Time that passes only while somebody waits. It cuts a long wait short: login() waits in short ones and says why."""
+        clock=MagicMock(now=0.)
+        def wait(more): clock.now+=min(more,.2)
+        clock.monotonic.side_effect=lambda:clock.now;clock.sleep.side_effect=wait
+        return clock
+    def refused(self,tries,known=()):
+        """Signs in with one (name, password) after the other. PAM knows those in known, but none of them may manage the server.
+        Gives back the names PAM was asked for, each look taking up to a second, and the seconds until each refusal."""
+        asked,seconds,clock=[],[],self.clock()
+        def authenticate(name,password):
+            asked.append(name);clock.now+=len(asked)%5/4
+            return (name,password) in known
+        with patch.object(linux_auth,'time',clock),patch.object(linux_auth.pam_auth,'authenticate',authenticate),patch.object(linux_auth,'allowed',return_value=False), \
+             patch.dict(linux_auth.FAILURES,clear=True),patch.dict(linux_auth.SESSIONS,clear=True):
+            for name,password in tries:
+                began=clock.now
+                self.assertFalse(linux_auth.handle({'action':'linux_login','username':name,'password':password})['ok'])
+                seconds.append(clock.now-began)
+        return asked,seconds
+    def right_password(self,allowed=True,worker=None,ready=({'actor':'alice','uid':1000,'euid':0},)):
+        """Signs alice in after seven failures. What follows the look at her password succeeds, unless it is given here.
+        Gives back the answer, the seconds until it, the sessions and failures after it, and the worker."""
+        clock,account=self.clock(),MagicMock(pw_uid=1000,pw_gid=1000,pw_dir='/home/alice')
+        with patch.object(linux_auth,'time',clock),patch.object(linux_auth.pam_auth,'authenticate',return_value=True),patch.object(linux_auth,'allowed',side_effect=[allowed]), \
+             patch.object(linux_auth.pwd,'getpwnam',return_value=account),patch.object(linux_auth.os,'getgrouplist',return_value=[1000]), \
+             patch.object(linux_auth.subprocess,'Popen',side_effect=worker) as popen,patch.object(linux_auth,'read_line',side_effect=ready), \
+             patch.dict(linux_auth.SESSIONS,clear=True),patch.dict(linux_auth.FAILURES,{'alice':[0.]*7},clear=True):
+            answer=linux_auth.handle({'action':'linux_login','username':'alice','password':'right'})
+            return answer,clock.now,dict(linux_auth.SESSIONS),dict(linux_auth.FAILURES),popen.return_value
+    def test_an_account_has_eight_attempts_however_its_name_is_written(self):
+        # PAM reads a text only up to a NUL: to it every one of these names is alice.
+        tries=[('alice','wrong')]*5+[(f'alice\0{n}','wrong') for n in range(9)]+[('alice','wrong')]*5
+        self.assertEqual(self.refused(tries)[0],['alice']*8)
+    def test_what_pam_would_read_as_something_else_never_reaches_it(self):
+        names=['alice\0','alice\0x','\0alice','alice\n','alice\x7f','ali\u200bce','alice\ud800']
+        tries=[(name,'right') for name in names]+[('alice','right\0'),('alice','right\0x'),('alice','right\n')]
+        self.assertEqual(self.refused(tries,known=[('alice','right')]),([],[0]*len(tries)))
+    def test_the_time_of_a_refusal_does_not_tell_a_right_password(self):
+        tries=[('alice','wrong')]*5+[('alice','right'),('bob','right'),('nobody-here','wrong')]
+        asked,seconds=self.refused(tries,known=[('alice','right'),('bob','right')])
+        self.assertEqual(len(asked),len(tries))
+        for each in seconds: self.assertAlmostEqual(each,linux_auth.REFUSAL)
+    def test_whatever_fails_after_a_right_password_takes_as_long_as_a_wrong_one(self):
+        others=[{'actor':'bob','uid':1000,'euid':0},{'actor':'alice','uid':1001,'euid':0},{'actor':'alice','uid':1000,'euid':1000}]
+        for fails in [{'allowed':False},{'allowed':OSError()},{'worker':OSError()},{'ready':ValueError()}]+[{'ready':[other]} for other in others]:
+            with self.subTest(fails):
+                answer,seconds,sessions,_,worker=self.right_password(**fails)
+                self.assertEqual((answer['ok'],sessions),(False,{}));self.assertAlmostEqual(seconds,linux_auth.REFUSAL)
+                self.assertEqual(worker.terminate.called,'ready' in fails)
+    def test_an_accepted_sign_in_does_not_wait_and_ends_the_count(self):
+        answer,seconds,sessions,failures,worker=self.right_password()
+        self.assertEqual(answer,{'ok':True,'data':{'token':next(iter(sessions)),'username':'alice'}})
+        self.assertEqual((seconds,failures),(0,{}))
+        self.assertEqual([call.args[0] for call in worker.stdin.write.call_args_list],[b'right\n',b'{"action":"_ready"}\n'])
+    def test_pam_leaves_the_wait_to_the_program(self):
+        # The library itself. Left alone, it answers a wrong password after one to three seconds.
+        began,password=time.monotonic(),MagicMock(wraps='wrong')
+        self.assertFalse(pam_auth.authenticate('nobody-here',password))
+        password.encode.assert_called() # PAM asked for it.
+        self.assertLess(time.monotonic()-began,1)
     def test_expired_session_is_closed(self):
         p=MagicMock();linux_auth.SESSIONS['expired']={'expires':0,'process':p,'lock':__import__('threading').Lock(),'user':'alice'}
         self.assertFalse(linux_auth.handle({'action':'status','_session':'expired'})['ok'])
