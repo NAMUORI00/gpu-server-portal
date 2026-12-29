@@ -2659,9 +2659,6 @@ dialog .notice + form {
 .sign-in button {
   width: 100%;
 }
-.sign-in > .hint {
-  margin-top: 16px;
-}
 .no-answer h1 {
   font-size: var(--fs-section);
 }

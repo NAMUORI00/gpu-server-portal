@@ -24,7 +24,35 @@ These are live best-effort backups, not memory checkpoints or transaction-consis
 
 ## Going back to an earlier version
 
-A version from before the history settings opens the same `telemetry.sqlite3`, but it knows only samples of about one minute and one period for summaries and alerts. Before going back, copy the file, set the interval to 1 minute (a day earlier, if the 24-hour views are to stay right) and note that its first maintenance deletes alerts that are older than the period of the summaries. The records of clean-ups are ignored by it.
+An update keeps the replaced application as a whole folder (`install.py --update`: `/opt/h200-console/app.backup-*`). Put it back as a whole. Files copied over the newer ones would leave some of those behind.
+
+```sh
+kept=<the kept folder>
+copy=<an empty folder for a copy of the records>
+ls -d "$kept/broker.py" "$copy" &&
+mkdir -p /run/h200-console &&
+flock --verbose -n /run/h200-console/management.lock systemctl stop h200-console-web.service h200-console-broker.service &&
+cp -a /var/lib/h200-console/telemetry.sqlite3* "$copy" &&
+mv /opt/h200-console/app /opt/h200-console/app.newer-$(date +%Y%m%d%H%M%S) &&
+cp -a "$kept" /opt/h200-console/app &&
+systemctl start h200-console-broker.service h200-console-web.service &&
+echo "The earlier version was started. Sign in to see that it runs."
+```
+
+Fill in the two folders and run the block in a root shell (`sudo -i`), because only root can read the records. Each line runs only after the one before it succeeded. If the last line does not appear, the dashboard may be off: correct the cause and run the block again, with a new empty folder for the copy. No lab container is touched, and every administrator signs in again.
+
+While admin work is running, `flock` says `failed to get lock` and nothing is stopped or changed. Stopping the broker would break that work off, and a lab whose container is being changed could then stay off. Repeat the block when the work has ended.
+
+Leave the records in `/var/lib/h200-console` as they are: the earlier version goes on with the same file. The copy is only for what that version deletes, and it is complete only together with its `-wal` file.
+
+A version from before the history settings differs in this:
+
+- It counts more than 3 minutes between two samples as a gap. If the interval is 5 minutes, set it to 1 minute at least a day before you go back. Otherwise the table of labs and accounts shows no CPU, memory or GPU use for the last 24 hours. Single days that were measured every 5 minutes show none until their samples are deleted, usually after 7 days.
+- It has one period for summaries and alerts. With its first sample, right after the start, it deletes alerts that are older than the period of the summaries.
+- It shows alerts about disks and network with its own fixed limits, and clean-ups as plain admin work.
+- Its "Change retention" dialog does not offer 365 days, and saving there drops the other history settings. A period of 365 days that is already set stays in force until something is saved there.
+
+A version from before the Linux sign-in, v0.5.1 for example, also needs `username` and `password_hash` back in `/etc/h200-console/web.json`. The update removed them and kept no copy; see [Linux authentication](LINUX-AUTH.md).
 
 ## Network and administrator authentication
 

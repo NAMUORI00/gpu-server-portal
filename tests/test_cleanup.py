@@ -368,6 +368,11 @@ class CleanupTests(unittest.TestCase):
         for text, name in (("a", "a:latest"), ("a:1", "a:1"), ("host:5000/a", "host:5000/a:latest"), ("docker.io/library/a:1", "a:1"), ("docker.io/b/a", "b/a:latest"), ("a@sha256:0", "a@sha256:0"), ("sha256:0", "sha256:0")):
             self.assertEqual(cleanup.full_name(text), name)
 
+    def test_a_lab_made_from_an_image_by_its_number_counts_once(self):
+        lab = self.docker.containers[hexid("vision-h200")]
+        lab["Config"]["Image"] = lab["Image"]
+        self.assertEqual(self.rows()["lab-base:1"]["by"], ["vision-h200", "lh-robot-namu"])
+
     def test_a_network_of_a_container_that_is_off_is_in_use(self):
         for name in ("ov-1", "ov-2"):
             self.docker.network(name)
@@ -387,7 +392,8 @@ class CleanupTests(unittest.TestCase):
 
     def test_volumes_are_shown_and_never_offered(self):
         self.docker.volumes = [dict(Name="models", CreatedAt="2026-12-08T10:00:00+09:00", UsageData=dict(Size=17 * GB)), dict(Name="alone", UsageData=dict(Size=-1))]
-        self.docker.container("trial", volumes=["models"])
+        # At two places in the container: named once all the same.
+        self.docker.container("trial", volumes=["models", "models"])
         rows = self.rows()
         self.assertEqual([(rows[n]["why"], rows[n]["by"]) for n in ("models", "alone")], [("data", ["trial"]), ("data", [])])
         self.docker.containers.clear()

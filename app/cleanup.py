@@ -354,10 +354,13 @@ def full_name(image):
 def image_rows(now, held, labs):
     notes, bases, users = tasks(), set(now["parents"].values()), {}
     for c in now["containers"]:
-        users.setdefault(c["Image"], []).append(c)
-        # A newer version may have taken the name since. The console still looks a lab's image up by it.
+        names = {c["Image"]}
+        # A newer version may have taken the name since. The console still looks a lab's image up by it. An environment
+        # chosen here has no name, only the number: then both are the same.
         if c["Name"].lstrip("/") in labs:
-            users.setdefault(full_name(c["Config"]["Image"]), []).append(c)
+            names.add(full_name(c["Config"]["Image"]))
+        for text in names:
+            users.setdefault(text, []).append(c)
     rows = []
     for image in now["images"]:
         tags = [tag for tag in image.get("RepoTags") or [] if "<none>" not in tag]
@@ -419,9 +422,9 @@ def network_rows(now, held):
 def volume_rows(now):
     users = {}
     for c in now["containers"]:
-        for mount in c.get("Mounts") or []:
-            if mount.get("Type") == "volume":
-                users.setdefault(mount.get("Name"), []).append(c)
+        # One container can have the same volume at several places.
+        for name in {mount.get("Name") for mount in c.get("Mounts") or [] if mount.get("Type") == "volume"}:
+            users.setdefault(name, []).append(c)
     return [
         dict(
             kind="volume",
