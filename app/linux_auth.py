@@ -11,6 +11,8 @@ FAILURES={}
 SOON,LATER=10,30
 # Seconds until every request has its answer. web.py waits a little longer.
 PATIENCE=145
+# Seconds from the look at a password until its refusal at the earliest, whatever the reason. PAM would wait one to three after a wrong one.
+REFUSAL=2
 BUSY='다른 관리 작업이 진행 중입니다.'
 UNFINISHED='작업이 아직 끝나지 않았습니다. 결과는 작업 기록에서 확인하세요.'
 
@@ -33,7 +35,10 @@ def read_line(process, timeout, late='Linux 인증 응답 시간이 초과되었
 def login(req):
     user=str(req.get('username') or '')
     password=req.pop('password','')
-    if not user or len(user)>64 or not password or len(password)>512 or '\n' in password: raise ValueError('계정 또는 비밀번호를 확인하세요.')
+    # Nothing that cannot be printed belongs in a name. PAM reads a text only up to a NUL: a name with more behind it would be
+    # counted apart from its account.
+    if not user or len(user)>64 or not user.isprintable(): raise ValueError('계정 또는 비밀번호를 확인하세요.')
+    if not password or len(password)>512 or '\n' in password or '\0' in password: raise ValueError('계정 또는 비밀번호를 확인하세요.')
     now=time.monotonic()
     with LOCK:
         expired=[token for token,item in SESSIONS.items() if now>item['expires'] or item['process'].poll() is not None]
@@ -43,16 +48,23 @@ def login(req):
         if len(recent)>=8: raise ValueError('로그인 시도 횟수를 초과했습니다.')
         FAILURES[user]=recent+[now]
         if len(SESSIONS)>=8: raise ValueError('활성 로그인 세션이 너무 많습니다.')
-    if not pam_auth.authenticate(user,password) or not allowed(user): raise ValueError('계정 또는 sudo 권한을 확인하세요.')
-    p=pwd.getpwnam(user)
-    process=subprocess.Popen(['sudo','-k','-S','-p','','--',PYTHON,'-I',WORKER],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,user=p.pw_uid,group=p.pw_gid,extra_groups=os.getgrouplist(user,p.pw_gid),cwd='/',env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','HOME':p.pw_dir,'USER':user,'LOGNAME':user},bufsize=0)
+    asked=time.monotonic()
     try:
-        process.stdin.write((password+'\n').encode());password=None
-        ready=read_line(process,15)
-        process.stdin.write(b'{"action":"_ready"}\n')
-        if ready.get('actor')!=user or ready.get('uid')!=p.pw_uid or ready.get('euid')!=0: raise ValueError('Linux 실행 권한을 확인하세요.')
+        if not pam_auth.authenticate(user,password) or not allowed(user): raise ValueError('계정 또는 sudo 권한을 확인하세요.')
+        p=pwd.getpwnam(user)
+        process=subprocess.Popen(['sudo','-k','-S','-p','','--',PYTHON,'-I',WORKER],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,user=p.pw_uid,group=p.pw_gid,extra_groups=os.getgrouplist(user,p.pw_gid),cwd='/',env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','HOME':p.pw_dir,'USER':user,'LOGNAME':user},bufsize=0)
+        try:
+            process.stdin.write((password+'\n').encode());password=None
+            ready=read_line(process,15)
+            process.stdin.write(b'{"action":"_ready"}\n')
+            if ready.get('actor')!=user or ready.get('uid')!=p.pw_uid or ready.get('euid')!=0: raise ValueError('Linux 실행 권한을 확인하세요.')
+        except Exception:
+            process.stdin.close();process.terminate();raise
     except Exception:
-        process.stdin.close();process.terminate();raise
+        # The time must not tell a wrong password from a right one that does not lead in. Not in one long sleep: on a busy
+        # machine Linux (seen with 6.6) lets a thread run again the later, the more it had computed before it slept.
+        while (rest:=asked+REFUSAL-time.monotonic())>0: time.sleep(min(rest,.1))
+        raise
     token=secrets.token_urlsafe(32)
     with LOCK:
         SESSIONS[token]={'process':process,'user':user,'expires':now+1800,'lock':threading.Lock()}
