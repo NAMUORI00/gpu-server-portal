@@ -4,6 +4,8 @@ import json, pathlib, re, shutil, threading, time, uuid
 import hotops, maintenance, reconfigure
 
 PROVIDERS = {"cuda": "nvidia/cuda", "pytorch": "nvcr.io/nvidia/pytorch"}
+# Takes the setuid and setgid bits from every program of an image but passwd.
+ONLY_PASSWD = "find / -xdev -type f -perm /6000 ! -path /usr/bin/passwd -exec chmod a-s {} +"
 
 
 def reference(provider, tag):
@@ -70,6 +72,12 @@ def worker(req, source, objects, spec, job):
         base = hotops.build_source(source)
         images = {}
         built = set()
+        elevated = req.get("root_access") == "yes"
+        # People change their passwords with passwd where the accounts are in the laboratory's
+        # own /etc, so its container runs without no-new-privileges. A sudo rule or a root
+        # password from before may still be in that /etc. For ordinary users passwd is
+        # therefore the only setuid program that stays in the image.
+        only_passwd = spec.get("account_backend") == "native_etc" and not elevated
         for user, old in zip(spec["users"], objects):
             if old["Id"] in built:
                 continue
@@ -86,7 +94,6 @@ def worker(req, source, objects, spec, job):
             (work / "research.sh").write_text(
                 "export PATH=/opt/conda/bin:$PATH\nexport TMPDIR=$HOME/.tmp\nexport XDG_CACHE_HOME=$HOME/.cache\nexport CONDA_ENVS_PATH=$HOME/.conda/envs\n"
             )
-            elevated = req.get("root_access") == "yes"
             sudo = (
                 f"RUN printf '%s\\n' '{name} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/research && chmod 440 /etc/sudoers.d/research\n"
                 if elevated
@@ -95,6 +102,7 @@ def worker(req, source, objects, spec, job):
             (work / "Dockerfile").write_text(
                 f"FROM {base}\nUSER root\nRUN command -v apt-get && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server sudo python3 python3-venv python3-pip git ca-certificates && rm -rf /var/lib/apt/lists/*\nRUN groupadd -g {uid} {name} && useradd -u {uid} -g {uid} -M -s /bin/bash {name}\nCOPY entrypoint.sh /usr/local/sbin/research-entrypoint\nCOPY research.sh /etc/profile.d/research.sh\nRUN chmod 755 /usr/local/sbin/research-entrypoint\nENV RESEARCH_USER={name}\n"
                 + sudo
+                + (f"RUN {ONLY_PASSWD}\n" if only_passwd else "")
             )
             progress("사용자 개발환경 구성 중")
             image = hotops.run(
@@ -117,7 +125,12 @@ def worker(req, source, objects, spec, job):
                 "-c",
                 "id "
                 + name
-                + " && test -x /usr/sbin/sshd && test -x /usr/local/sbin/research-entrypoint",
+                + " && test -x /usr/sbin/sshd && test -x /usr/local/sbin/research-entrypoint"
+                + (
+                    ' && test -u /usr/bin/passwd && ! test -u "$(command -v sudo)"'
+                    if only_passwd
+                    else ""
+                ),
                 timeout=30,
             )
             images[old["Name"].lstrip("/")] = image
@@ -133,7 +146,8 @@ def worker(req, source, objects, spec, job):
             images=images,
             lock_owned=True,
             source_image=source,
-            root_access=req.get("root_access") == "yes",
+            root_access=elevated,
+            only_passwd=only_passwd,
         )
         # Persist only observed/configured environment facts, never carry old version text forward.
         try:

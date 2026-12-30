@@ -52,7 +52,19 @@ def payload(original, indices, devices):
     return p
 
 
-def apply(req, images=None, lock_owned=False, source_image=None, root_access=False):
+def apply(
+    req,
+    images=None,
+    lock_owned=False,
+    source_image=None,
+    root_access=False,
+    only_passwd=False,
+):
+    """Recreate the containers of a laboratory, with other GPUs or from other images.
+
+    only_passwd says that passwd is the only setuid program in these images. It may then
+    raise its rights, which no-new-privileges would keep it from doing.
+    """
     c = hotops.cfg()
     lab = req.get("lab")
     spec = c["labs"].get(lab)
@@ -179,7 +191,9 @@ def apply(req, images=None, lock_owned=False, source_image=None, root_access=Fal
                 desired["Env"] = [k + "=" + v for k, v in merged.items()]
                 desired["HostConfig"]["ReadonlyRootfs"] = not root_access
                 desired["HostConfig"]["SecurityOpt"] = (
-                    [] if root_access else ["no-new-privileges:true"]
+                    []
+                    if root_access or only_passwd
+                    else ["no-new-privileges:true"]
                 )
             item["new"] = maintenance.engine(
                 "POST", api + "/containers/create?name=" + quote(name, safe=""), desired
