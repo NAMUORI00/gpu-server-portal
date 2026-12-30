@@ -89,6 +89,12 @@ class HotControlTests(unittest.TestCase):
             for kind in ("jobs", "maintenance"):
                 self.assertEqual([row["lab"] for row in found[kind]], ["beta"] * 39 + ["alpha"])
 
+    def test_the_list_says_who_gets_sudo(self):
+        users = [dict(name="alice", container="box"), dict(name="bob", container="box", root_access=True)]
+        lab = dict(title="Alpha", prefix="", account_layout="shared", users=users)
+        with tempfile.TemporaryDirectory() as folder, patch.object(hotops, "STATE", pathlib.Path(folder)), patch.object(hotops, "cfg", return_value={"labs": {"alpha": lab}, "write_labs": []}), patch.object(hotops, "run", return_value=""):
+            self.assertEqual(hotops.catalog()["labs"][0]["administrators"], ["bob"])
+
     def test_what_was_saved_is_in_the_next_answer(self):
         import broker
 

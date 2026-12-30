@@ -145,6 +145,8 @@
   "개발환경 교체 완료": "Environment changed",
   "개발환경 교체 완료 · 안내서 환경 정보 확인 필요": "Environment changed, check the image details in the access guide",
   "개발환경 교체 중단. 작업 기록과 복구 상태를 확인하세요.": "The environment was not changed. If the container is off, a server administrator has to repair it.",
+  "새 이미지에 이름이나 번호가 같은 시스템 계정이나 그룹이 있어 개발환경을 바꾸지 않았습니다": "The new image has a system account or group with the same name or number, so the environment was not changed",
+  "연구실 디스크에 빈 공간이 부족해 개발환경을 바꾸지 않았습니다.": "The lab disk does not have enough free space, so the environment was not changed.",
   "GPU 배정 변경 대기 중": "Waiting to change the GPU allocation",
   "GPU 배정 변경 중": "Changing the GPU allocation",
   "GPU 배정을 적용했습니다. 저장공간과 기존 개발환경은 유지됩니다.": "GPU allocation changed. Saved files and installed packages stay as they are.",

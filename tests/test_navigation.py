@@ -164,14 +164,33 @@ class NavigationTests(unittest.TestCase):
         self.data['labs'].append(dict(self.data['labs'][0], id='beta', title='Beta', users=[]))
         self.assertIn('data-shared-with="GPU 0: Beta"', page())
 
-    def test_no_right_is_offered_that_would_not_arrive(self):
-        """The rule for sudo is part of the image; an /etc on the disk of the lab hides it."""
+    def test_a_lab_with_its_own_etc_does_not_get_its_first_administrator_here(self):
+        """One that has an administrator may keep or drop the right."""
         def offered(): return re.findall(r'type="(\w+)" name="permission_profile" value="(\w+)"', self.client.get('/containers/alpha/images').get_data(as_text=True))
         self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
         self.data['labs'][0]['account_backend'] = 'native_etc'
         self.assertEqual(offered(), [('hidden', 'standard')])
         self.data['labs'][0]['root_access'] = True
         self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
+
+    def test_an_environment_change_does_not_drop_the_administrator_of_a_lab_unasked(self):
+        """The right can belong to one of the accounts. The page starts with what is so now, and names who has it afterwards."""
+        self.data['labs'][0]['account_backend'] = 'native_etc'
+        self.catalog['labs'][0].update(administrators=['bob'])
+        self.catalog['labs'][0]['users'][1]['root_access'] = True
+        def look():
+            page = self.client.get('/containers/alpha/images').get_data(as_text=True)
+            return page, re.findall(r'name="permission_profile" value="(\w+)" checked', page)
+        page, chosen = look()
+        self.assertEqual(chosen, ['container_admin'])
+        self.assertIn('data-admin-only="bob"', page)
+        self.assertRegex(page, r'관리자가 되는 계정</span> <strong translate="no">bob<')
+        # Where every account has a container of its own, the choice is for all of them.
+        self.data['labs'][0]['account_backend'] = 'bind_files'
+        self.catalog['labs'][0]['account_layout'] = 'separate'
+        page, chosen = look()
+        self.assertEqual(chosen, ['standard'])
+        self.assertNotIn('data-admin-only', page)
 
     def test_the_image_of_a_lab_has_the_same_name_on_every_screen(self):
         """An environment chosen here runs from an image that Docker only knows by its number."""

@@ -1,8 +1,8 @@
 """Transactional laboratory GPU reassignment with retained containers and bind data."""
 
-import copy, hashlib, json, subprocess, time, uuid
+import copy, hashlib, json, pathlib, subprocess, time, uuid
 from urllib.parse import quote
-import hotops, maintenance, recovery
+import hotops, maintenance, permissions, recovery, shared_etc
 
 
 def fingerprint(objects):
@@ -59,11 +59,15 @@ def apply(
     source_image=None,
     root_access=False,
     only_passwd=False,
+    folders=None,
 ):
     """Recreate the containers of a laboratory, with other GPUs or from other images.
 
     only_passwd says that passwd is the only setuid program in these images. It may then
     raise its rights, which no-new-privileges would keep it from doing.
+
+    folders has the /etc of the new image for each container that keeps its own on the
+    laboratory's disk (see shared_etc).
     """
     c = hotops.cfg()
     lab = req.get("lab")
@@ -195,6 +199,14 @@ def apply(
                     if root_access or only_passwd
                     else ["no-new-privileges:true"]
                 )
+            if folders and name in folders:
+                place = shared_etc.folder(spec, o)
+                item["etc"] = dict(
+                    folder=str(place),
+                    retained=str(shared_etc.beside(place, token)[0]),
+                )
+                hotops.save(journal, record)
+                shared_etc.replace(place, folders[name], spec["users"], token)
             item["new"] = maintenance.engine(
                 "POST", api + "/containers/create?name=" + quote(name, safe=""), desired
             )["Id"]
@@ -253,12 +265,20 @@ def apply(
                 )
                 if set(visible.splitlines()) != set(devices):
                     raise ValueError("GPU 격리 검증에 실패했습니다.")
+                if item.get("etc"):
+                    hotops.run(
+                        "docker", "exec", item["new"], "/bin/sh", "-c", shared_etc.CUDA_CHECK
+                    )
         updated = [hotops.obj(item["new"]) for item in changes]
         c = hotops.cfg()
         s = c["labs"][lab]
         s.update(index=indices[0], indices=indices, gpu=devices[0], gpus=devices)
         if source_image:
+            admins = permissions.administrators(s) if root_access else []
             s.update(source_image=source_image, root_access=root_access)
+            # The pages and the guides name whoever has sudo, and in a shared container that is not everybody.
+            for user in s["users"]:
+                user["root_access"] = user["name"] in admins
         files = recovery.install(lab, s, updated)
         hotops.save(hotops.ETC / "policy.json", c)
         policy_changed = True
@@ -279,6 +299,9 @@ def apply(
                         "DELETE",
                         api + "/containers/" + item["new"] + "?force=true&v=false",
                     )
+                # The old container finds its own /etc again before it starts.
+                if item.get("etc"):
+                    shared_etc.put_back(pathlib.Path(item["etc"]["folder"]), token)
                 if item["renamed"]:
                     maintenance.engine(
                         "POST",

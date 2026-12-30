@@ -27,6 +27,20 @@ def requested(req):
     return key, profile
 
 
+def administrators(spec):
+    """The accounts that sudo goes to with the administrators' profile.
+
+    In a container of its own every account gets it. Of those who share one it stays with whoever has it by name.
+    Without such a name it is the first account's, unless the record calls that one an ordinary user.
+    """
+    users = spec["users"]
+    if spec.get("account_layout") == "shared":
+        named = [user for user in users if user.get("root_access")]
+        open_to = [user for user in users if user.get("root_access", spec.get("root_access"))]
+        users = named or open_to[:1] or users[:1]
+    return [user["name"] for user in users]
+
+
 def account_sudo_rule(name, enabled):
     if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{1,30}", name):
         raise ValueError("Invalid account name")

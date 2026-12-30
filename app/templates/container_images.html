@@ -4,8 +4,9 @@
 {% set images = current.users|map(attribute='image')|unique|list %}
 {% set image = lab.image or (images[0] if images|length == 1 else '') %}
 {% set provider = 'cuda' if 'nvidia/cuda' in image else 'pytorch' %}
-{# In a container that several accounts share the server gives the right to its first account only. #}
-{% set one_admin = current.users[0].name if shared and current.users|length > 1 else '' %}
+{# In a container that several accounts share only these get the right, see administrators() in permissions.py. #}
+{% set admins = current.administrators|join(', ') if shared and current.users|length > 1 else '' %}
+{% set has_admin = true if lab.root_access or (shared and current.users|selectattr('root_access')|list) else false %}
 {# The server wants to be told that a GPU stays shared, also when nothing about it changes. #}
 {% set common = [] %}
 {% for g in data.gpus if g.index in (lab.gpu_indices or [lab.gpu]) %}
@@ -23,7 +24,7 @@
 </section>
 
 {% if lab.writable and current.users %}
-<form method="post" action="/hot-action" class="section environment-form" autocomplete="off" data-image="{{image}}" data-review data-submit-label="개발환경 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% if one_admin %} data-admin-only="{{one_admin}}"{% endif %}{% if common %} data-shared-with="{{common|join(', ')}}"{% endif %}>
+<form method="post" action="/hot-action" class="section environment-form" autocomplete="off" data-image="{{image}}" data-review data-submit-label="개발환경 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% if admins %} data-admin-only="{{admins}}"{% endif %}{% if common %} data-shared-with="{{common|join(', ')}}"{% endif %}>
   <input type="hidden" name="csrf" value="{{session.csrf}}">
   <input type="hidden" name="action" value="environment_apply">
   <input type="hidden" name="lab" value="{{lab.id}}">
@@ -49,18 +50,18 @@
     <div class="hint"><span id="image-list" role="status">목록을 불러오는 중입니다.</span><button type="button" class="link-button" id="image-again" hidden>다시 시도</button></div>
     <p class="hint">이미지가 서버보다 새로운 드라이버를 요구하지 않는지 확인하세요.</p>
   </div>
-  {% if lab.account_backend == 'native_etc' and not lab.root_access %}
-  {# The rule for sudo comes with the image, and the /etc that this container keeps on its disk lies over it. #}
+  {% if lab.account_backend == 'native_etc' and not has_admin %}
+  {# A laboratory with its accounts in its own /etc keeps its administrators. It does not get a first one here. #}
   <input type="hidden" name="permission_profile" value="standard">
   {% else %}
   <fieldset>
     <legend>계정 권한</legend>
     <div class="pick-list is-text">
       {% for key, name, allows in [('standard', '일반 사용자', '개인 폴더에만 패키지 설치'), ('container_admin', '컨테이너 관리자', 'sudo로 시스템 패키지 설치')] if key in permission_profiles %}
-      <label class="pick"><input type="radio" name="permission_profile" value="{{key}}"{{ ' checked' if (key == 'container_admin') == (lab.root_access or false) else '' }}><strong>{{name}}</strong><span class="note">{{allows}}</span></label>
+      <label class="pick"><input type="radio" name="permission_profile" value="{{key}}"{{ ' checked' if (key == 'container_admin') == has_admin else '' }}><strong>{{name}}</strong><span class="note">{{allows}}</span></label>
       {% endfor %}
     </div>
-    {% if one_admin %}<p class="hint"><span>공용 컨테이너에서 관리자가 되는 계정</span> <strong translate="no">{{one_admin}}</strong></p>{% endif %}
+    {% if admins %}<p class="hint"><span>공용 컨테이너에서 관리자가 되는 계정</span> <strong translate="no">{{admins}}</strong></p>{% endif %}
   </fieldset>
   {% endif %}
   <div class="apply-bar"><p role="status"></p><button type="button" disabled>변경 취소</button><button class="primary" disabled>개발환경 적용</button></div>
