@@ -1,4 +1,4 @@
-import pathlib, sys, tempfile, unittest
+import pathlib, subprocess, sys, tempfile, unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
@@ -45,6 +45,77 @@ class ProvisionInputs(unittest.TestCase):
                     {"labs": {}},
                     {"storage": "/data"},
                 )
+
+
+class SetuidPrograms(unittest.TestCase):
+    """An environment change takes no-new-privileges from a laboratory with its accounts in its own /etc, for passwd alone."""
+
+    def image(self, right, **lab):
+        """The Dockerfile that such a change builds from, what the finished image has to pass, and what is said about it."""
+        request = dict(lab="alpha", confirm="alpha", ack_downtime="yes", ack_recreate="yes", root_access=right)
+        job = dict(id="job", kind="environment", lab="alpha", state="queued", message="")
+        hot, seen = environments.hotops, {}
+
+        def run(*command, **more):
+            if command[:2] == ("docker", "build"):
+                seen["recipe"] = (pathlib.Path(command[-1]) / "Dockerfile").read_text()
+            if command[:2] == ("docker", "run"):
+                seen["test"] = command[-1]
+            return "sha256:built"
+
+        with tempfile.TemporaryDirectory() as folder:
+            place = pathlib.Path(folder)
+            with patch.object(hot, "STATE", place), patch.object(hot, "ETC", place), patch.object(hot, "JOB_LOCK"), patch.object(hot, "save"), patch.object(
+                hot, "run", side_effect=run
+            ), patch.object(hot, "build_source", return_value="base"), patch.object(environments.reconfigure, "apply") as change:
+                environments.worker(request, "nvcr.io/nvidia/pytorch:26.09-py3", [dict(Id="a", Name="/box")], dict(users=[dict(name="alice", uid=1000)], index=3, **lab), job)
+        self.assertEqual(job["state"], "complete")
+        return seen["recipe"], seen["test"], {key: change.call_args.kwargs[key] for key in ("root_access", "only_passwd")}
+
+    def test_ordinary_users_of_a_laboratory_with_its_own_etc_have_only_passwd(self):
+        recipe, test, said = self.image("no", account_layout="shared", account_backend="native_etc")
+        # The last step, so that nothing which is installed or copied comes after it.
+        self.assertEqual(recipe.splitlines()[-1], "RUN " + environments.ONLY_PASSWD)
+        self.assertNotIn("sudoers", recipe)
+        self.assertIn('test -u /usr/bin/passwd && ! test -u "$(command -v sudo)"', test)
+        self.assertEqual(said, dict(root_access=False, only_passwd=True))
+
+    def test_other_images_keep_their_programs(self):
+        for right, lab in [
+            ("yes", dict(account_layout="shared", account_backend="native_etc")),
+            ("no", dict(account_layout="shared")),
+            ("yes", dict(account_layout="shared")),
+            ("no", dict()),
+            ("yes", dict()),
+        ]:
+            with self.subTest(right=right, lab=lab):
+                recipe, test, said = self.image(right, **lab)
+                self.assertNotIn(environments.ONLY_PASSWD, recipe)
+                self.assertEqual("sudoers" in recipe, right == "yes")
+                self.assertNotIn("test -u", test)
+                self.assertEqual(said, dict(root_access=right == "yes", only_passwd=False))
+
+    def test_the_command_leaves_the_bit_to_passwd_alone(self):
+        programs = {
+            "usr/bin/passwd": 0o4755,
+            "usr/bin/sudo": 0o4755,
+            "usr/bin/su": 0o4755,
+            "usr/sbin/unix_chkpwd": 0o2755,
+            "usr/bin/ls": 0o755,
+            "opt/a tool/passwd": 0o6755,
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for name, mode in programs.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).touch()
+                (root / name).chmod(mode)
+            (root / "opt").chmod(0o2775)
+            command = environments.ONLY_PASSWD.replace("find / ", f"find {root} ").replace("/usr/bin/passwd", f"{root}/usr/bin/passwd")
+            subprocess.run(["sh", "-c", command], check=True)
+            after = {name: (root / name).stat().st_mode & 0o7777 for name in programs}
+            self.assertEqual(after, dict.fromkeys(programs, 0o755) | {"usr/bin/passwd": 0o4755})
+            self.assertEqual((root / "opt").stat().st_mode & 0o7777, 0o2775)
 
 
 class ImageSources(unittest.TestCase):
