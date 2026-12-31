@@ -13,6 +13,26 @@ class PermissionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             permissions.account_sudo_rule("bad;name", True)
 
+    def test_sudo_stays_with_whoever_has_it(self):
+        def user(name, **right): return dict(name=name, **right)
+        yes, no = dict(root_access=True), dict(root_access=False)
+        for users, lab, names in [
+            ([user("a", **no), user("b", **yes), user("c", **no)], {}, ["b"]),
+            ([user("a", **yes), user("b"), user("c", **yes)], no, ["a", "c"]),
+            # The first account gets it together with the container, and those that come later are ordinary.
+            ([user("a"), user("b", **no)], yes, ["a"]),
+            ([user("a"), user("b")], yes, ["a"]),
+            ([user("a", **no), user("b"), user("c")], yes, ["b"]),
+            # Nobody has it.
+            ([user("a"), user("b")], {}, ["a"]),
+            ([user("a", **no), user("b")], no, ["a"]),
+            ([user("a", **no), user("b", **no)], yes, ["a"]),
+        ]:
+            with self.subTest(users=users, lab=lab):
+                self.assertEqual(permissions.administrators(dict(users=users, account_layout="shared", **lab)), names)
+                # With containers of their own they all get it.
+                self.assertEqual(permissions.administrators(dict(users=users, **lab)), [u["name"] for u in users])
+
     def test_writable_root_does_not_imply_sudo(self):
         p = permissions.describe({}, {}, {"HostConfig": {"ReadonlyRootfs": False}})
         self.assertFalse(p["container_sudo"])

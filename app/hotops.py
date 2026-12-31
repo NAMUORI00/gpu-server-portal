@@ -107,6 +107,7 @@ def catalog():
                 home_only=s.get('account_layout') == 'shared' and not s.get('shared_folder'),
                 users=users,
                 writable=key in c["write_labs"],
+                administrators=__import__("permissions").administrators(s),
                 fingerprint=__import__("reconfigure").fingerprint(
                     [lookup[name(s, u)] for u in s["users"] if name(s, u) in lookup]
                 ),

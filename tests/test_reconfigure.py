@@ -1,4 +1,4 @@
-import copy, pathlib, sys, tempfile, unittest
+import copy, json, pathlib, sys, tempfile, unittest
 from unittest.mock import DEFAULT, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
@@ -85,7 +85,7 @@ class Reconfiguration(unittest.TestCase):
 class EnvironmentChange(unittest.TestCase):
     """What Docker is asked for when a laboratory gets another image."""
 
-    def asked_for(self, **rights):
+    def asked_for(self, users=(dict(name="alice"),), layout="separate", **rights):
         old = dict(
             Id="a" * 64,
             Name="/box",
@@ -96,7 +96,7 @@ class EnvironmentChange(unittest.TestCase):
             Mounts=[],
             NetworkSettings=dict(Networks={}),
         )
-        spec = dict(gpu="g0", index=0, users=[dict(name="alice", container="box")])
+        spec = dict(gpu="g0", index=0, users=[dict(user, container="box") for user in users], account_layout=layout)
         config = dict(labs=dict(alpha=spec), write_labs=["alpha"], write_gpus=["g0"])
         request = dict(
             lab="alpha",
@@ -135,6 +135,7 @@ class EnvironmentChange(unittest.TestCase):
                 source_image="nvidia/cuda:new",
                 **rights,
             )
+            self.recorded = json.loads((pathlib.Path(folder) / "policy.json").read_text())["labs"]["alpha"]
         self.assertEqual(len(wanted), 1)
         return {k: wanted[0]["HostConfig"][k] for k in ("SecurityOpt", "ReadonlyRootfs")}
 
@@ -146,6 +147,20 @@ class EnvironmentChange(unittest.TestCase):
 
     def test_passwd_may_raise_its_rights_when_no_other_program_can(self):
         self.assertEqual(self.asked_for(only_passwd=True), dict(SecurityOpt=[], ReadonlyRootfs=True))
+
+    def test_the_record_names_whoever_has_sudo_afterwards(self):
+        people = [dict(name="alice"), dict(name="bob", root_access=True), dict(name="carol", root_access=False)]
+        for users, layout, right, admins in [
+            (people, "shared", True, {"bob"}),
+            (people[::2], "shared", True, {"alice"}),
+            (people, "shared", False, set()),
+            (people, "separate", True, {"alice", "bob", "carol"}),
+            (people, "separate", False, set()),
+        ]:
+            with self.subTest(layout=layout, right=right, admins=admins):
+                self.asked_for(users, layout, root_access=right)
+                shown = {user["name"] for user in self.recorded["users"] if reconfigure.permissions.describe(self.recorded, user, dict(HostConfig={}))["container_sudo"]}
+                self.assertEqual((shown, self.recorded["root_access"]), (admins, right))
 
     def test_container_administrators_can_use_sudo_and_change_the_system(self):
         self.assertEqual(self.asked_for(root_access=True), dict(SecurityOpt=[], ReadonlyRootfs=False))

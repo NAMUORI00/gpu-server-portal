@@ -1,7 +1,7 @@
 """Prepare an official NVIDIA environment before interrupting any researcher."""
 
 import json, pathlib, re, shutil, threading, time, uuid
-import hotops, maintenance, reconfigure
+import hotops, maintenance, permissions, reconfigure, shared_etc
 
 PROVIDERS = {"cuda": "nvidia/cuda", "pytorch": "nvcr.io/nvidia/pytorch"}
 # Takes the setuid and setgid bits from every program of an image but passwd.
@@ -19,7 +19,7 @@ def reference(provider, tag):
 
 
 def submit(req):
-    key, profile = __import__("permissions").requested(req)
+    key, profile = permissions.requested(req)
     req = dict(req, root_access="yes" if profile["container_sudo"] else "no")
     c, s, u, o = hotops.authorize(req)
     source = reference(req.get("image_provider"), req.get("image_tag"))
@@ -60,6 +60,7 @@ def submit(req):
 
 def worker(req, source, objects, spec, job):
     stage = hotops.STATE / "image-builds" / job["id"]
+    images, folders = {}, {}
 
     def progress(message):
         job.update(state="running", message=message)
@@ -70,12 +71,11 @@ def worker(req, source, objects, spec, job):
         progress("공식 이미지 다운로드 중")
         hotops.run("docker", "pull", source, timeout=1800)
         base = hotops.build_source(source)
-        images = {}
         built = set()
         elevated = req.get("root_access") == "yes"
         # People change their passwords with passwd where the accounts are in the laboratory's
-        # own /etc, so its container runs without no-new-privileges. A sudo rule or a root
-        # password from before may still be in that /etc. For ordinary users passwd is
+        # own /etc, so its container runs without no-new-privileges. They also keep their
+        # groups, and somebody may be in sudo from before. For ordinary users passwd is
         # therefore the only setuid program that stays in the image.
         only_passwd = spec.get("account_backend") == "native_etc" and not elevated
         for user, old in zip(spec["users"], objects):
@@ -84,8 +84,10 @@ def worker(req, source, objects, spec, job):
             built.add(old["Id"])
             name = user["name"]
             uid = int(user["uid"])
-            if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{1,30}", name):
+            admins = permissions.administrators(spec) if spec.get("account_layout") == "shared" else [name]
+            if not all(re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{1,30}", account) for account in [name, *admins]):
                 raise ValueError("Account name is not compatible")
+            etc = shared_etc.folder(spec, old)
             work = stage / name
             work.mkdir()
             (work / "entrypoint.sh").write_text(
@@ -94,13 +96,14 @@ def worker(req, source, objects, spec, job):
             (work / "research.sh").write_text(
                 "export PATH=/opt/conda/bin:$PATH\nexport TMPDIR=$HOME/.tmp\nexport XDG_CACHE_HOME=$HOME/.cache\nexport CONDA_ENVS_PATH=$HOME/.conda/envs\n"
             )
+            rules = " ".join(f"'{admin} ALL=(ALL) NOPASSWD:ALL'" for admin in admins)
             sudo = (
-                f"RUN printf '%s\\n' '{name} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/research && chmod 440 /etc/sudoers.d/research\n"
+                f"RUN printf '%s\\n' {rules} > /etc/sudoers.d/research && chmod 440 /etc/sudoers.d/research\n"
                 if elevated
                 else ""
             )
             (work / "Dockerfile").write_text(
-                f"FROM {base}\nUSER root\nRUN command -v apt-get && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server sudo python3 python3-venv python3-pip git ca-certificates && rm -rf /var/lib/apt/lists/*\nRUN groupadd -g {uid} {name} && useradd -u {uid} -g {uid} -M -s /bin/bash {name}\nCOPY entrypoint.sh /usr/local/sbin/research-entrypoint\nCOPY research.sh /etc/profile.d/research.sh\nRUN chmod 755 /usr/local/sbin/research-entrypoint\nENV RESEARCH_USER={name}\n"
+                f"FROM {base}\nUSER root\nRUN command -v apt-get && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server sudo python3 python3-venv python3-pip git ca-certificates && rm -rf /var/lib/apt/lists/*\nRUN groupadd -g {uid} {name} && useradd -u {uid} -g {uid} -M -s /bin/bash {name}\nCOPY entrypoint.sh /usr/local/sbin/research-entrypoint\nCOPY research.sh /etc/profile.d/research.sh\nRUN chmod 755 /usr/local/sbin/research-entrypoint && chmod 644 /etc/profile.d/research.sh\nENV RESEARCH_USER={name}\n"
                 + sudo
                 + (f"RUN {ONLY_PASSWD}\n" if only_passwd else "")
             )
@@ -130,10 +133,15 @@ def worker(req, source, objects, spec, job):
                     ' && test -u /usr/bin/passwd && ! test -u "$(command -v sudo)"'
                     if only_passwd
                     else ""
-                ),
+                )
+                + (" && " + shared_etc.CUDA_CHECK if etc else ""),
                 timeout=30,
             )
-            images[old["Name"].lstrip("/")] = image
+            container = old["Name"].lstrip("/")
+            images[container] = image
+            if etc:
+                folders[container] = shared_etc.unpack(image, work)
+                shared_etc.check(etc, folders[container], spec["users"])
         progress("개발환경 교체 중")
         request = dict(
             req,
@@ -148,6 +156,7 @@ def worker(req, source, objects, spec, job):
             source_image=source,
             root_access=elevated,
             only_passwd=only_passwd,
+            folders=folders,
         )
         # Persist only observed/configured environment facts, never carry old version text forward.
         try:
@@ -187,6 +196,8 @@ def worker(req, source, objects, spec, job):
                 message="개발환경 교체 완료 · 안내서 환경 정보 확인 필요",
             )
         shutil.rmtree(stage)
+    except shared_etc.Refused as reason:
+        job.update(state="failed", message=str(reason))
     except Exception:
         job.update(
             state="failed",
@@ -196,5 +207,7 @@ def worker(req, source, objects, spec, job):
             "Environment update failed for lab %s", req["lab"]
         )
     finally:
+        for unpacked in folders.values():
+            shutil.rmtree(unpacked, ignore_errors=True)
         hotops.save(hotops.STATE / "jobs" / (job["id"] + ".json"), job)
         hotops.JOB_LOCK.release()

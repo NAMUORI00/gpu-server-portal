@@ -1,4 +1,4 @@
-import pathlib, subprocess, sys, tempfile, unittest
+import pathlib, re, subprocess, sys, tempfile, unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
@@ -50,7 +50,7 @@ class ProvisionInputs(unittest.TestCase):
 class SetuidPrograms(unittest.TestCase):
     """An environment change takes no-new-privileges from a laboratory with its accounts in its own /etc, for passwd alone."""
 
-    def image(self, right, **lab):
+    def image(self, right, users=(dict(name="alice", uid=1000),), state="complete", **lab):
         """The Dockerfile that such a change builds from, what the finished image has to pass, and what is said about it."""
         request = dict(lab="alpha", confirm="alpha", ack_downtime="yes", ack_recreate="yes", root_access=right)
         job = dict(id="job", kind="environment", lab="alpha", state="queued", message="")
@@ -68,8 +68,10 @@ class SetuidPrograms(unittest.TestCase):
             with patch.object(hot, "STATE", place), patch.object(hot, "ETC", place), patch.object(hot, "JOB_LOCK"), patch.object(hot, "save"), patch.object(
                 hot, "run", side_effect=run
             ), patch.object(hot, "build_source", return_value="base"), patch.object(environments.reconfigure, "apply") as change:
-                environments.worker(request, "nvcr.io/nvidia/pytorch:26.09-py3", [dict(Id="a", Name="/box")], dict(users=[dict(name="alice", uid=1000)], index=3, **lab), job)
-        self.assertEqual(job["state"], "complete")
+                environments.worker(request, "nvcr.io/nvidia/pytorch:26.09-py3", [dict(Id="a", Name="/box")], dict(users=list(users), index=3, **lab), job)
+        self.assertEqual(job["state"], state)
+        if state == "failed":
+            return seen
         return seen["recipe"], seen["test"], {key: change.call_args.kwargs[key] for key in ("root_access", "only_passwd")}
 
     def test_ordinary_users_of_a_laboratory_with_its_own_etc_have_only_passwd(self):
@@ -94,6 +96,30 @@ class SetuidPrograms(unittest.TestCase):
                 self.assertEqual("sudoers" in recipe, right == "yes")
                 self.assertNotIn("test -u", test)
                 self.assertEqual(said, dict(root_access=right == "yes", only_passwd=False))
+
+    def test_sudo_stays_with_whoever_has_it(self):
+        people = [dict(name="alice", uid=1000), dict(name="bob", uid=1001, root_access=True), dict(name="carol", uid=1002, root_access=False)]
+        for users, layout, admins in [
+            (people, "shared", ["bob"]),
+            ([*people, dict(name="dave", uid=1003, root_access=True)], "shared", ["bob", "dave"]),
+            # Nobody has it yet: the page has named the first account.
+            (people[::2], "shared", ["alice"]),
+            # In a container of its own every account gets it, whatever was recorded about another one.
+            (people, "separate", ["alice"]),
+        ]:
+            with self.subTest(admins=admins, layout=layout):
+                recipe = self.image("yes", users, account_layout=layout)[0]
+                self.assertEqual(re.findall(r"'(\w+) ALL=\(ALL\) NOPASSWD:ALL'", recipe), admins)
+        # Such a name goes into a command, so nothing is built with one that could end it.
+        people[1].update(name="b'ob")
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.image("yes", people, "failed", account_layout="shared"), {})
+
+    def test_everybody_can_read_the_login_settings(self):
+        """The service writes files that only root may read, and an image takes over the rights of what is copied into it."""
+        for lab in (dict(account_layout="shared", account_backend="native_etc"), dict()):
+            recipe = self.image("no", **lab)[0]
+            self.assertLess(recipe.index("COPY research.sh /etc/profile.d/research.sh"), recipe.index("chmod 644 /etc/profile.d/research.sh"))
 
     def test_the_command_leaves_the_bit_to_passwd_alone(self):
         programs = {
