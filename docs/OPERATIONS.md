@@ -75,7 +75,7 @@ The page of a laboratory's container (Containers, then its row) supports an expl
 
 Recreation pins the current image digest and preserves the inspected configuration, ports, GPU, mounts and resource limits. Writable roots are snapshotted before same-image or GPU recreation. Volumes outside the lab storage, multi-user containers and static IP configurations require a separate migration. The old container is stopped and retained with a rollback suffix until an administrator removes it under [Disk cleanup](#disk-cleanup); it is excluded from registration candidates. Creation or verification failure triggers rollback. Root-only records under `/var/lib/h200-console/maintenance` retain the original configuration. If the broker or host itself fails mid-operation, inspect these records; crash recovery is not automatic. Retained containers share persistent files and do not constitute backups.
 
-In a laboratory with the `native_etc` backend an image replacement also exchanges the `/etc` on the laboratory's disk. [NATIVE-MERGE.md](NATIVE-MERGE.md) tells what is kept and where the old folder stays.
+In a laboratory with the `native_etc` backend an image replacement also exchanges the `/etc` on the laboratory's disk. [NATIVE-MERGE.md](NATIVE-MERGE.md) tells what is kept and where the old folder stays, and what becomes of the accounts when such a laboratory is split.
 
 ## Disk cleanup
 

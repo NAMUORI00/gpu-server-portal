@@ -192,6 +192,18 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(chosen, ['standard'])
         self.assertNotIn('data-admin-only', page)
 
+    def test_splitting_a_lab_with_its_own_etc_tells_what_will_be_different(self):
+        def form():
+            page = self.client.get('/containers/alpha').get_data(as_text=True)
+            return re.search(r'<form[^>]* data-submit-label="컨테이너 (?:나누기|합치기)"[^>]*>', page).group(0)
+        self.assertNotIn('data-review-note', form())
+        self.data['labs'][0]['account_backend'] = 'native_etc'
+        note = re.search(r'data-review-note="([^"]+)"', form()).group(1)
+        # The browser translates it, and it only knows whole sentences.
+        self.assertIn(note, self.web.i18n.TRANSLATIONS['en'])
+        self.catalog['labs'][0]['account_layout'] = 'separate'
+        self.assertNotIn('data-review-note', form())
+
     def test_the_image_of_a_lab_has_the_same_name_on_every_screen(self):
         """An environment chosen here runs from an image that Docker only knows by its number."""
         number = 'sha256:' + 'a1' * 32
