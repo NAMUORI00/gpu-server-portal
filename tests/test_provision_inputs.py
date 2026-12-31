@@ -30,12 +30,13 @@ class ProvisionInputs(unittest.TestCase):
         self.assertEqual({key: change.call_args.args[0][key] for key in ("ack_shared", "gpu_selection")}, dict(ack_shared="yes", gpu_selection="3"))
 
     def test_duplicate_account_rejected(self):
-        with self.assertRaises(ValueError):
-            accounts.validate(
-                {"new_user": "student", "password": "test-value-only"},
-                {"labs": {"a": {"users": [{"name": "student"}]}}},
-                {"storage": "/data"},
-            )
+        """Every ID stands for one person on the server. Only those that somebody made in a container count in their own lab alone."""
+        for lab, user, words in [
+            ("a", dict(name="student"), "이미 존재하는 계정"), ("b", dict(name="student"), "이미 존재하는 계정"),
+            ("a", dict(name="student", found="2026-01-01 10:00"), "이미 존재하는 계정"), ("b", dict(name="student", found="2026-01-01 10:00"), "영구 저장공간"),
+        ]:
+            with self.subTest(lab=lab, user=user), self.assertRaisesRegex(ValueError, words), patch.object(accounts.os.path, "ismount", return_value=False):
+                accounts.validate({"lab": "a", "new_user": "student", "password": "test-value-only"}, {"labs": {lab: {"users": [user]}}}, {"storage": "/data"})
 
     def test_missing_mount_rejected(self):
         with patch.object(accounts.os.path, "ismount", return_value=False):

@@ -1,13 +1,17 @@
 """Non-recreating controls for registered containers; imported production policy remains authoritative."""
 
-import hashlib, json, os, pathlib, re, subprocess, threading, time
+import contextlib, hashlib, json, os, pathlib, re, subprocess, threading, time
 
 ETC = pathlib.Path("/etc/h200-console")
 STATE = pathlib.Path("/var/lib/h200-console")
+MANAGEMENT = pathlib.Path("/run/h200-console/management.lock")
 JOB_LOCK = threading.Lock()
 
 
 def run(*args, timeout=120, input=None):
+    if args[:2] == ("docker", "exec"):
+        # Otherwise it would begin in the folder of the account the container was made with, and fail when that is gone.
+        args = (*args[:2], "--workdir", "/", *args[2:])
     return subprocess.check_output(
         args, input=input, text=True, stderr=subprocess.PIPE, timeout=timeout
     ).strip()
@@ -43,6 +47,11 @@ def inspect_all(ids, kind="container", timeout=120):
         if all("no such" in line.lower() for line in (error.stderr or "?").splitlines()):
             return json.loads(error.output)
         raise
+
+
+def taken(c, name, lab=None):
+    """Whether an ID is in use on the server already. One that was made inside a container counts only in its own lab."""
+    return any(u["name"] == name and ("found" not in u or key == lab) for key, s in c["labs"].items() for u in s["users"])
 
 
 def authorize(req):
@@ -96,6 +105,7 @@ def catalog():
                     started=o["State"]["StartedAt"],
                     root_access=bool(u.get("root_access", s.get("root_access", False))),
                     permissions=__import__("permissions").describe(s, u, o),
+                    missing=(u.get("missing") or {}).get("since", ""),
                 )
             )
         result.append(
@@ -183,11 +193,15 @@ def dispatch(req):
     if req.get("action") in {"account_backup", "account_delete"}:
         return __import__("account_lifecycle").submit(req)
 
+    if req.get("action") in __import__("account_changes").ACTIONS:
+        return __import__("account_changes").ACTIONS[req["action"]](req)
+
     if req.get("action") == "lab_restart":
         return __import__("shared_migration").restart(req)
 
     if req.get("action") == "account_password":
-        return __import__("shared_accounts").password(req)
+        own_files = __import__("container_accounts").own_files(cfg()["labs"].get(req.get("lab")) or {})
+        return __import__("account_changes" if own_files else "shared_accounts").password(req)
 
     if req.get("action") == "lab_share":
         return __import__("merge_migration").submit(req)
@@ -681,12 +695,20 @@ def build_source(image):
     return alias
 
 
-def management_busy():
+@contextlib.contextmanager
+def management():
+    """The lock that every change holds, for as long as the block runs. It is False while somebody else has it."""
     import fcntl
+    with open(MANAGEMENT, 'a+') as gate:
+        try: fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: free = False
+        else: free = True
+        try: yield free
+        finally:
+            if free: fcntl.flock(gate, fcntl.LOCK_UN)
+
+
+def management_busy():
     try:
-        with open('/run/h200-console/management.lock', 'a+') as gate:
-            try: fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError: return True
-            fcntl.flock(gate, fcntl.LOCK_UN)
-    except FileNotFoundError: pass
-    return False
+        with management() as free: return not free
+    except FileNotFoundError: return False

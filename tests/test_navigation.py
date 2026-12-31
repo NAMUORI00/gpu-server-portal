@@ -54,6 +54,7 @@ class NavigationTests(unittest.TestCase):
         if action == 'linux_login': return {'username': 'review', 'token': 'test-token'}
         if action == 'status': return self.data
         if action == 'catalog': return self.catalog
+        if action == 'container_accounts': return dict(accounts=[], sudo=False)
         if action == 'files': raise ValueError('test only')
         if action == 'docker_detail': raise ValueError('컨테이너를 찾을 수 없습니다.')
         if action == 'provision_plans': return self.new_labs
@@ -164,14 +165,17 @@ class NavigationTests(unittest.TestCase):
         self.data['labs'].append(dict(self.data['labs'][0], id='beta', title='Beta', users=[]))
         self.assertIn('data-shared-with="GPU 0: Beta"', page())
 
-    def test_a_lab_with_its_own_etc_does_not_get_its_first_administrator_here(self):
-        """One that has an administrator may keep or drop the right."""
-        def offered(): return re.findall(r'type="(\w+)" name="permission_profile" value="(\w+)"', self.client.get('/containers/alpha/images').get_data(as_text=True))
-        self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
-        self.data['labs'][0]['account_backend'] = 'native_etc'
-        self.assertEqual(offered(), [('hidden', 'standard')])
-        self.data['labs'][0]['root_access'] = True
-        self.assertEqual(offered(), [('radio', 'standard'), ('radio', 'container_admin')])
+    def test_every_lab_can_have_an_administrator_of_its_container(self):
+        """Without one nobody could use sudo there, whatever is switched on for an account. The page says who gets the right."""
+        def look():
+            page = self.client.get('/containers/alpha/images').get_data(as_text=True)
+            return re.findall(r'type="(\w+)" name="permission_profile" value="(\w+)"', page), re.findall(r'관리자가 되는 계정</span> <strong translate="no">([^<]*)<', page)
+        self.catalog['labs'][0].update(administrators=['alice'])
+        for backend in ['bind_files', 'native_etc']:
+            for right in [False, True]:
+                with self.subTest(backend=backend, right=right):
+                    self.data['labs'][0].update(account_backend=backend, root_access=right)
+                    self.assertEqual(look(), ([('radio', 'standard'), ('radio', 'container_admin')], ['alice']))
 
     def test_an_environment_change_does_not_drop_the_administrator_of_a_lab_unasked(self):
         """The right can belong to one of the accounts. The page starts with what is so now, and names who has it afterwards."""

@@ -1,7 +1,7 @@
 """Prepare an official NVIDIA environment before interrupting any researcher."""
 
 import json, pathlib, re, shutil, threading, time, uuid
-import hotops, maintenance, permissions, reconfigure, shared_etc
+import container_accounts, hotops, maintenance, permissions, reconfigure, shared_etc
 
 PROVIDERS = {"cuda": "nvidia/cuda", "pytorch": "nvcr.io/nvidia/pytorch"}
 # Takes the setuid and setgid bits from every program of an image but passwd.
@@ -71,23 +71,35 @@ def worker(req, source, objects, spec, job):
         progress("공식 이미지 다운로드 중")
         hotops.run("docker", "pull", source, timeout=1800)
         base = hotops.build_source(source)
-        built = set()
+        built, boxes = set(), {user["name"]: box["Id"] for user, box in zip(spec["users"], objects)}
         elevated = req.get("root_access") == "yes"
         # People change their passwords with passwd where the accounts are in the laboratory's
         # own /etc, so its container runs without no-new-privileges. They also keep their
         # groups, and somebody may be in sudo from before. For ordinary users passwd is
         # therefore the only setuid program that stays in the image.
         only_passwd = spec.get("account_backend") == "native_etc" and not elevated
-        for user, old in zip(spec["users"], objects):
+        for old in objects:
             if old["Id"] in built:
                 continue
             built.add(old["Id"])
+            etc = shared_etc.folder(spec, old)
+            if etc:
+                # The image can have taken half an hour, and people make and remove accounts in the container meanwhile.
+                spec = container_accounts.current(spec)
+            # The image is made with one account of the container. Its ID and number have to suit every image, and those
+            # of an account that was made by hand need not. The first one with a number from here does.
+            fit = [
+                user for user in spec["users"]
+                if boxes.get(user["name"], old["Id"]) == old["Id"] and "missing" not in user and user["uid"] and re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{1,30}", user["name"])
+            ]
+            if not fit:
+                raise shared_etc.Refused("영어로 시작하는 ID의 계정이 하나는 있어야 개발환경을 바꿀 수 있습니다.")
+            user = max(fit, key=lambda account: account["uid"] >= 12000)
             name = user["name"]
             uid = int(user["uid"])
             admins = permissions.administrators(spec) if spec.get("account_layout") == "shared" else [name]
-            if not all(re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{1,30}", account) for account in [name, *admins]):
+            if not all(container_accounts.NAME.fullmatch(account) for account in admins):
                 raise ValueError("Account name is not compatible")
-            etc = shared_etc.folder(spec, old)
             work = stage / name
             work.mkdir()
             (work / "entrypoint.sh").write_text(
@@ -141,7 +153,7 @@ def worker(req, source, objects, spec, job):
             images[container] = image
             if etc:
                 folders[container] = shared_etc.unpack(image, work)
-                shared_etc.check(etc, folders[container], spec["users"])
+                shared_etc.check(etc, folders[container], container_accounts.current(spec)["users"])
         progress("개발환경 교체 중")
         request = dict(
             req,

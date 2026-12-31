@@ -13,7 +13,7 @@ def validate(req, c, s):
         or any(ord(x) < 32 for x in password)
     ):
         raise ValueError("계정 ID와 8자 이상의 비밀번호를 확인하세요.")
-    if any(u["name"] == name for lab in c["labs"].values() for u in lab["users"]):
+    if hotops.taken(c, name, req.get("lab")):
         raise ValueError("이미 존재하는 계정입니다.")
     if not os.path.ismount(s["storage"]):
         raise ValueError("영구 저장공간 연결을 확인하세요.")

@@ -127,6 +127,23 @@ class Folders(unittest.TestCase):
         self.assertEqual(text.count(before), 1)
         (folder / name).write_text(text.replace(before, after))
 
+    def grow(self, *people):
+        """Accounts that somebody made in the container, as (ID, number, folder, password)."""
+        for name, number, home, secret in people:
+            with (self.old / "passwd").open("a") as passwd, (self.old / "shadow").open("a") as shadow:
+                passwd.write("%s:x:%s:%s::%s:/bin/bash\n" % (name, number, number, home))
+                shadow.write("%s:%s:20000:0:99999:7:::\n" % (name, secret))
+            if ":%s:" % number not in (self.old / "group").read_text():
+                with (self.old / "group").open("a") as group, (self.old / "gshadow").open("a") as gshadow:
+                    group.write("%s:x:%s:\n" % (name, number))
+                    gshadow.write(name + ":!::\n")
+
+    def leave(self, *names):
+        """As userdel does it."""
+        for file in shared_etc.DATABASES:
+            rows = (self.old / file).read_text().splitlines()
+            (self.old / file).write_text("".join(row + "\n" for row in rows if row.split(":")[0] not in names))
+
     def merge(self, users=USERS):
         return {key: [":".join(row) for row in table] for key, table in shared_etc.accounts(self.old, self.new, users).items()}
 
@@ -201,6 +218,31 @@ class Accounts(Folders):
         (self.old / "passwd").write_text(LAB["passwd"] + "second:x:0:0::/root:/bin/bash\nthird:x:1004:1004:a\rfourth:x:0:0::/:/bin/sh\n")
         self.assertEqual([row.split(":")[0] for row in self.merge()["passwd"] if row.split(":")[2] == "0"], ["root"])
         self.assertIn("third:x:1004:1004:a\rfourth:x:0:0::/:/bin/sh", self.merge()["passwd"])
+
+    def test_accounts_from_the_container_are_kept_whatever_their_number(self):
+        """The list of the dashboard need not have them yet, and of two with one number only one has it on the list."""
+        self.grow(("service", "301", "/srv/service", "$6$service"), ("carol", "1500", "/home/carol", "$6$carol"), ("helper", "302", "/", "!"), ("twin", "12002", "/home/bob", "$6$twin"))
+        listed = USERS + [dict(name="twin", uid=None), dict(name="gone", uid=None, missing=dict(uid=12009, since=""))]
+        for users in (USERS, listed):
+            with self.subTest(users=len(users)):
+                merged = self.merge(users)
+                names = [row.split(":")[0] for row in merged["passwd"]]
+                self.assertEqual([name for name in names if name in ("service", "carol", "helper", "twin", "gone")], ["service", "carol", "twin"])
+                self.assertEqual({row.split(":")[1] for row in merged["shadow"] if row.split(":")[0] in ("service", "carol", "twin")}, {"$6$service", "$6$carol", "$6$twin"})
+
+    def test_an_account_with_the_number_of_root_is_not_lost_without_a_word(self):
+        self.grow(("second", "0", "/root", "$6$second"))
+        for users in (USERS, USERS + [dict(name="second", uid=None)]):
+            with self.subTest(users=len(users)), self.assertRaises(shared_etc.Refused) as refused:
+                self.merge(users)
+            said, _, names = str(refused.exception).rpartition(": ")
+            self.assertEqual(names, "second")
+            self.assertIn("먼저 새 번호를 주세요", said)
+            self.assertIn(said, i18n.TRANSLATIONS["en"])
+
+    def test_a_file_without_an_end_is_not_read(self):
+        (self.old / "group").write_text("x" * (shared_etc.LIMIT + 1))
+        self.assertRaises(ValueError, self.merge)
 
     def test_a_link_on_the_disk_of_the_laboratory_is_not_followed(self):
         secret = self.root / "shadow"
@@ -300,7 +342,7 @@ class Exchange(Folders):
 class Change(Folders):
     """The order of it all. Docker is only asked in name, but the folders are real."""
 
-    def run_change(self, fails=None):
+    def run_change(self, fails=None, until_it_is_off=lambda: None, **more):
         old = dict(
             Id="a" * 64,
             Name="/box",
@@ -311,7 +353,7 @@ class Change(Folders):
             Mounts=[dict(Type="bind", Source=str(self.old), Destination="/etc", RW=True)],
             NetworkSettings=dict(Networks={}),
         )
-        spec = dict(gpu="g0", index=0, users=USERS, storage=str(self.root / "lab"))
+        spec = dict(gpu="g0", index=0, users=USERS, storage=str(self.root / "lab"), **more)
         config = dict(labs=dict(alpha=spec), write_labs=["alpha"], write_gpus=["g0"])
         request = dict(lab="alpha", confirm="alpha", ack_downtime="yes", ack_recreate="yes", gpu_selection="0",
                        expected_fingerprint=reconfigure.fingerprint([old]))
@@ -330,6 +372,7 @@ class Change(Folders):
             if asked == "create":
                 wanted.append(body)
             if asked == "stop":
+                until_it_is_off()
                 off.append(old["Id"])
             step(asked)
             return dict(Id="b" * 64)
@@ -391,26 +434,45 @@ class Change(Folders):
                 self.assertEqual(self.content(self.old.parent), before)
                 shutil.rmtree(self.root / "state")
 
+    def test_the_accounts_are_those_of_the_moment_when_the_container_was_off(self):
+        """Somebody still removes one and gives another a new number when everything is ready."""
+        def last_moment():
+            self.leave("bob")
+            self.change(self.old, "passwd", "alice:x:12001:", "alice:x:12077:")
+
+        steps, record = self.run_change(until_it_is_off=last_moment, account_layout="shared", account_backend="native_etc")
+        self.assertEqual(record["state"], "complete")
+        rows = {row.split(":")[0]: row.split(":")[2] for row in (self.old / "passwd").read_text().splitlines()}
+        self.assertEqual((rows.get("alice"), "bob" in rows, "guest" in rows, self.cuda()), ("12077", False, True, "13.0"))
+
 
 class Preparation(Folders):
     """What the worker makes ready while the laboratory still runs."""
 
-    def prepare(self, mounted=True, copied=True):
+    def prepare(self, mounted=True, copied=True, users=USERS, meanwhile={}, boxes=None, **more):
         lab = self.root / "lab"
         mounts = [dict(Destination="/home", Source=str(lab))] + [dict(Destination="/etc", Source=str(self.old))] * mounted
-        request = dict(lab="alpha", confirm="alpha", ack_downtime="yes", ack_recreate="yes")
+        request = dict(dict(lab="alpha", confirm="alpha", ack_downtime="yes", ack_recreate="yes"), **more)
         job = dict(id="job", kind="environment", lab="alpha", state="queued", message="")
-        spec = dict(users=USERS, index=3, storage=str(lab), account_layout="shared", account_backend="native_etc")
+        spec = dict(users=users, index=3, prefix="", storage=str(lab), account_layout="shared", account_backend="native_etc")
+        if boxes:
+            spec.update(account_layout="separate", account_backend=None)
         hot, asked, seen = environments.hotops, [], {}
         real, real_process = hot.run, subprocess.run
 
         def run(*command, **more):
             if command[0] != "docker":
                 return real(*command, **more)
+            if command[1] == "inspect":
+                return json.dumps([dict(HostConfig=dict(ReadonlyRootfs=True))])
             asked.append(command[1])
+            meanwhile.get(command[1], lambda: None)()
             if command[1] == "run":
                 seen["test"] = command[-1]
-            return "c0ffee" if command[1] == "create" else "sha256:built"
+            if command[1] == "build":
+                seen["made from"] = (pathlib.Path(command[-1]) / "Dockerfile").read_text()
+                return "sha256:" + pathlib.Path(command[-1]).name
+            return "c0ffee" if command[1] == "create" else ""
 
         def process(command, **more):
             if command[0] != "docker":
@@ -421,8 +483,8 @@ class Preparation(Folders):
                 raise subprocess.CalledProcessError(1, command)
             return real_process(["tar", "-cf", "-", "-C", str(self.new.parent), "etc"], stdout=more["stdout"], check=True)
 
-        def change(request, folders, **more):
-            seen["folders"] = {name: self.content(folder) for name, folder in folders.items()}
+        def change(request, folders, images, **more):
+            seen.update(images=images, folders={name: self.content(folder) for name, folder in folders.items()})
 
         with (
             patch.multiple(hot, STATE=self.root, ETC=self.root, JOB_LOCK=DEFAULT, save=DEFAULT),
@@ -432,7 +494,7 @@ class Preparation(Folders):
             patch.object(environments.reconfigure, "apply", side_effect=change),
             patch("logging.exception"),
         ):
-            environments.worker(request, "nvidia/cuda:new", [dict(Id="a", Name="/box", Mounts=mounts)], spec, job)
+            environments.worker(request, "nvidia/cuda:new", boxes or [dict(Id="a", Name="/box", Mounts=mounts)] * len(users), spec, job)
         return asked, seen, job
 
     def test_the_folder_comes_out_of_the_finished_image(self):
@@ -444,6 +506,59 @@ class Preparation(Folders):
         self.assertEqual(seen["folders"], dict(box=self.content(self.new)))
         self.assertEqual(job["state"], "complete")
         self.assertEqual(self.content(self.old), before)
+
+    def test_the_image_is_made_with_an_account_that_suits_every_image(self):
+        """Those that somebody made in the container can have any ID and any number, and one can be gone."""
+        users = [dict(user, port=2208) for user in USERS]
+        self.grow(("twin", "12002", "/home/bob", "$6$twin"), ("lab.guest", "12050", "/home/lab.guest", "$6$guest"))
+        others = [
+            dict(name="gone", uid=None, missing=dict(uid=12009)), dict(name="twin", uid=None), dict(name="lab.guest", uid=12050, root_access=True),
+            dict(name="guest", uid=1003),  # The number of somebody else in many images.
+        ]
+        _, seen, job = self.prepare(users=others + users, root_access="yes")
+        self.assertEqual(job["state"], "complete")
+        self.assertIn("ENV RESEARCH_USER=alice\n", seen["made from"])
+        self.assertIn("groupadd -g 12001 alice", seen["made from"])
+        # The right of an administrator does not depend on that.
+        self.assertIn("'lab.guest ALL=(ALL) NOPASSWD:ALL' >", seen["made from"])
+
+    def test_accounts_come_and_go_while_the_image_is_on_its_way(self):
+        """The list is from the beginning of the work, and people go on in the container."""
+        def fetched():
+            self.leave("alice")
+            self.grow(("carol", "12003", "/home/carol", "$6$carol"))
+
+        users = [dict(user, port=2208) for user in USERS]
+        asked, seen, job = self.prepare(users=users, meanwhile=dict(pull=fetched, build=lambda: self.leave("carol")))
+        self.assertEqual((job["state"], asked[-1], "folders" in seen), ("complete", "exec", True))
+        self.assertIn("ENV RESEARCH_USER=bob\n", seen["made from"])
+        self.assertEqual([user["name"] for user in users], ["alice", "bob"])
+
+    def test_one_who_came_meanwhile_can_be_the_only_one_that_suits(self):
+        def fetched():
+            self.leave("alice", "bob")
+            self.grow(("carol", "12003", "/home/carol", "$6$carol"))
+
+        _, seen, job = self.prepare(users=[dict(user, port=2208) for user in USERS], meanwhile=dict(pull=fetched))
+        self.assertEqual((job["state"], seen["images"]), ("complete", dict(box="sha256:carol")))
+
+    def test_containers_of_their_own_each_get_an_image_for_their_account(self):
+        boxes = [dict(Id=name[0], Name="/box-" + name, Mounts=[]) for name in ("alice", "bob")]
+        _, seen, job = self.prepare(boxes=boxes)
+        self.assertEqual((job["state"], seen["images"], seen["folders"]), ("complete", {"box-alice": "sha256:alice", "box-bob": "sha256:bob"}, {}))
+
+    def test_a_name_that_is_none_never_gets_into_the_image(self):
+        self.grow(("x' > /y", "12050", "/home/x", "$6$x"))
+        asked, seen, job = self.prepare(users=USERS + [dict(name="x' > /y", uid=12050, root_access=True)], root_access="yes")
+        self.assertEqual((asked, job["state"]), (["pull"], "failed"))
+
+    def test_without_such_an_account_the_page_says_so(self):
+        self.grow(("lab.guest", "12050", "/home/lab.guest", "$6$guest"), ("twin", "12050", "/home/lab.guest", "$6$twin"))
+        self.leave("alice", "bob")
+        asked, seen, job = self.prepare(users=[dict(name="lab.guest", uid=12050), dict(name="twin", uid=None)])
+        self.assertEqual((asked, job["state"]), (["pull"], "failed"))
+        self.assertIn("영어로 시작하는 ID의 계정", job["message"])
+        self.assertIn(job["message"], i18n.TRANSLATIONS["en"])
 
     def test_a_container_with_the_etc_of_its_image_needs_none(self):
         asked, seen, job = self.prepare(mounted=False)

@@ -149,11 +149,12 @@ def validate(p, c):
         raise ValueError("Invalid user ID")
     if p["gpu"] not in c["write_gpus"]:
         raise PermissionError("GPU is protected")
+    if hotops.taken(c, p["user"]):
+        raise ValueError("Account, UID or port is already allocated")
     for spec in c["labs"].values():
         for user in spec["users"]:
             if (
-                user.get("name") == p["user"]
-                or user.get("uid") == p["uid"]
+                user.get("uid") == p["uid"]
                 or user.get("port") == p["port"]
             ):
                 raise ValueError("Account, UID or port is already allocated")
@@ -775,7 +776,7 @@ def prepare(req):
     password = req.get("password", "")
     if not 8 <= len(password) <= 128 or any(ord(x) < 32 for x in password):
         raise ValueError("8자 이상의 비밀번호를 입력하세요.")
-    if any(u["name"] == name for s in c["labs"].values() for u in s["users"]):
+    if hotops.taken(c, name):
         raise ValueError("이미 존재하는 계정입니다.")
     options = {
         hotops.name(s, u): (s, u) for s in c["labs"].values() for u in s["users"]

@@ -108,6 +108,9 @@ def create_payload(o):
         if k in allowed and v is not None
     }
     payload["Image"] = o["Image"]
+    if any(m.get("Destination") == "/home" for m in o.get("Mounts") or []):
+        # Docker makes this folder at every start. In a shared container it was that of one account, which can be deleted.
+        payload["WorkingDir"] = "/"
     payload["HostConfig"] = copy.deepcopy(o["HostConfig"])
     networks = {}
     for name, config in o["NetworkSettings"]["Networks"].items():

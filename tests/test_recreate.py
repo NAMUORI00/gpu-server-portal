@@ -39,6 +39,13 @@ class RecreateTests(unittest.TestCase):
         )
         self.assertEqual(original, saved)
 
+    def test_a_shared_container_does_not_start_in_the_folder_of_one_account(self):
+        """Docker makes that folder at every start, also when the account is long gone."""
+        for places, folder in [(["/home"], "/"), (["/home/alice"], "/home/alice")]:
+            with self.subTest(places=places):
+                box = dict(Id="a" * 64, Image="sha256:x", Config=dict(WorkingDir="/home/alice"), HostConfig={}, NetworkSettings=dict(Networks={}), Mounts=[dict(Destination=p) for p in places])
+                self.assertEqual(maintenance.create_payload(box)["WorkingDir"], folder)
+
     def test_unsafe_mount_rejected_before_recreation(self):
         with patch.object(maintenance.os.path, "ismount", return_value=True):
             with self.assertRaises(ValueError):

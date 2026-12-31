@@ -1,8 +1,10 @@
-{# Who has an account. A line shows who it is; everything else about an account stands in its window (accounts.js opens it, lab-usage.js and account-gpu.js write what it uses). #}
+{# Who has an account. A line shows who it is; everything else about an account stands in its window (accounts.js opens it, lab-usage.js and account-gpu.js write what it uses).
+   people come from account_view.py. Where the shared container has account files of its own, u.now says how the account is there. #}
 {% import '_units.html' as units %}
 {% import '_gpu.html' as gpus %}
 {% import '_parts.html' as parts %}
 {# The column of end dates is there once one account has such a date. #}
+{% set seeing = people|selectattr('now')|list|length > 0 %}
 {% set dated = lab.users|map(attribute='profile')|select('mapping')|selectattr('expires_on')|list|length > 0 %}
 {% set boxes = current.users|unique(attribute='container')|list %}
 {% macro hidden(action, user='') %}
@@ -17,36 +19,48 @@
 {%- set own = current.users|selectattr('name', 'equalto', u.name)|map(attribute='permissions')|select('mapping')|first -%}
 {%- if own and own.status != 'configured' %} <span class="state is-warn">권한 확인 필요</span>{% endif -%}
 {%- endmacro -%}
+{# One change of an account, asked for with a button and confirmed in a window of its own (review.js). #}
+{% macro change(u, b) %}
+<form method="post" action="/hot-action" data-review="" data-submit-label="{{b.title}}" data-lab-title="{{lab.title}}" data-kinds="{{b.kinds}}">
+  {{hidden(b.action, u.name)}}
+  {% if b.expected is not none %}<input type="hidden" name="expected" value="{{b.expected}}">{% endif %}
+  <button aria-label="{{b.title}}"{% if not lab.writable %} disabled{% endif %}>{{b.label}}</button>
+</form>
+{% endmacro %}
 {% macro close() %}<button type="button" class="icon-button" data-close aria-label="닫기" title="닫기">{{parts.icon('close')}}</button>{% endmacro %}
 <div data-usage-lab="{{lab.id}}" data-usage-shared="{{ 'yes' if shared else 'no' }}">
 <div class="list-tools account-tools">
   <div class="tool-group">
     <label class="search-field"><span class="sr-only">계정 찾기</span>{{parts.icon('search')}}<input type="search" data-account-search placeholder="계정 ID, 이름, 학번" autocomplete="off"></label>
-    <select data-account-filter aria-label="계정 거르기"><option value="all">모든 계정</option><option value="missing">정보 없음</option><option value="expiring">종료일 있음</option></select>
+    <select data-account-filter aria-label="계정 거르기"><option value="people">{{ '사용자 계정' if seeing else '모든 계정' }}</option>{% if seeing %}<option value="look">확인할 계정</option><option value="made">컨테이너에서 만든 계정</option>{% endif %}<option value="blank">정보 없음</option><option value="dated">종료일 있음</option>{% if seeing %}<option value="system" data-word="#system-accounts">시스템 계정</option>{% endif %}</select>
   </div>
-  <p class="note account-count" role="status"><span data-account-count translate="no">{{lab.users|length|account_count}}</span></p>
+  <p class="note account-count" role="status"><span data-account-count translate="no">{{people|rejectattr('system')|list|length|account_count}}</span></p>
   <button type="button" class="primary" data-open="add-account"{% if not lab.writable %} disabled{% endif %}>{{parts.icon('add')}}계정 추가</button>
 </div>
+{% if seen is none and shared and lab.account_backend == 'native_etc' %}
+<p class="notice is-warn" role="status">{{parts.icon('warn')}}<span>컨테이너의 계정을 읽지 못해 마지막으로 확인한 목록을 보여 줍니다.</span></p>
+{% endif %}
 
 <div class="table-box">
   <table class="stack-phone is-brief account-table" aria-label="계정">
-    <thead><tr><th>계정 ID</th><th>이름</th><th>학번</th>{% if dated %}<th>종료일</th>{% endif %}{% if not shared %}<th>상태</th><th class="num">SSH 포트</th><th class="num">CPU</th><th class="num">메모리</th>{% endif %}<th class="num">GPU 사용량</th><th class="cell-go"></th></tr></thead>
+    <thead><tr><th>계정 ID</th><th>이름</th><th>학번</th>{% if dated %}<th>종료일</th>{% endif %}{% if seeing %}<th>상태</th>{% endif %}{% if not shared %}<th>상태</th><th class="num">SSH 포트</th><th class="num">CPU</th><th class="num">메모리</th>{% endif %}<th class="num">GPU 사용량</th><th class="cell-go"></th></tr></thead>
     <tbody>
-    {% for u in lab.users %}
+    {% for u in people %}
       {% set who = u.profile or {} %}
-      <tr class="row-link" data-account-row data-missing-profile="{{ 'no' if who.display_name and who.student_id and who.email else 'yes' }}" data-has-expiry="{{ 'yes' if who.expires_on else 'no' }}" data-search="{{u.name}} {{who.display_name or ''}} {{who.student_id or ''}} {{u.port}}"{% if not shared %} data-usage-user="{{u.name}}"{% endif %}>
-        <td class="cell-title"><a href="#account-{{u.name}}" translate="no">{{u.name}}</a>{{doubt(u)}}</td>
+      <tr {% if u.usable %}class="row-link" {% endif %}data-account-row data-kinds="{{u.kinds}}" data-search="{{u.name}} {{who.display_name or ''}} {{who.student_id or ''}} {{u.port or ''}}"{% if not shared %} data-usage-user="{{u.name}}"{% endif %}{% if u.system %} hidden{% endif %}>
+        <td class="cell-title">{% if u.usable %}<a href="#account-{{u.name}}" translate="no">{{u.name}}</a>{% else %}<span translate="no">{{u.name}}</span>{% endif %}{{doubt(u)}}</td>
         <td translate="no">{{who.display_name or ''}}</td>
         <td translate="no">{{who.student_id or ''}}</td>
         {% if dated %}<td>{% if who.expires_on %}<span class="on-phone">종료일 </span><time datetime="{{who.expires_on}}" data-expires>{{who.expires_on|day_name(false)}}</time>{% endif %}</td>{% endif %}
+        {% if seeing %}<td class="account-marks">{% for words, look in u.marks or [] %}<span{% if look %} class="state is-warn"{% endif %}>{{words}}</span>{% endfor %}</td>{% endif %}
         {% if not shared %}
         <td><span class="state {{ 'is-ok' if u.status == 'running' else 'is-warn' }}" data-usage-state="{{u.status}}">{{ '실행 중' if u.status == 'running' else '꺼져 있음' }}</span></td>
         <td class="num account-port">{{u.port}}</td>
         <td class="num"><span class="on-phone">CPU </span><span data-usage-value="cpu">재는 중</span></td>
         <td class="num"><span class="on-phone">메모리 </span><span data-usage-value="memory">재는 중</span></td>
         {% endif %}
-        <td class="num" data-gpu-row="{{u.name}}"></td>
-        <td class="cell-go">{{parts.icon('next')}}</td>
+        <td class="num"{% if u.listed and (not u.now or u.now.counted) %} data-gpu-row="{{u.name}}"{% endif %}></td>
+        <td class="cell-go">{% if u.usable %}{{parts.icon('next')}}{% endif %}</td>
       </tr>
     {% else %}<tr><td colspan="10"><p class="empty">{{parts.icon('people', 'is-large')}}등록된 계정이 없습니다.</p></td></tr>{% endfor %}
       <tr data-account-empty hidden><td colspan="10"><p class="empty">{{parts.icon('people', 'is-large')}}찾는 계정이 없습니다.</p></td></tr>
@@ -54,13 +68,18 @@
   </table>
 </div>
 
-{% for u in lab.users %}
+{% for u in people if u.usable %}
+{% set a = u.now %}
+{# On the list, but no longer in its container. #}
+{% set gone = a and not a.there %}
 {% set who = u.profile or {} %}
 {% set runtime = current.users|selectattr('name', 'equalto', u.name)|list|first or {} %}
+{% set admin = u.admin and u.admin.on and not u.admin.why if a else runtime.permissions and runtime.permissions.container_sudo %}
+{% set home = a.home if a and a.there else '/root' if u.name == 'root' else '/home/' ~ u.name %}
 {% set id = 'account-' ~ u.name %}
-{% set command = 'ssh -p ' ~ u.port ~ ' ' ~ u.name ~ '@' ~ access_host %}
+{% set command = 'ssh -p ' ~ (u.port or lab.users[0].port) ~ ' ' ~ u.name ~ '@' ~ access_host %}
 <dialog class="drawer account-window" id="{{id}}" aria-labelledby="{{id}}-title">
-  <div class="panel-head"><h2 id="{{id}}-title" tabindex="-1" autofocus><span translate="no">{{u.name}}</span>{% if doubt(u) %}{{doubt(u)}}{% elif runtime.permissions and runtime.permissions.container_sudo %} <span class="tag">컨테이너 관리자</span>{% endif %}</h2>{{close()}}</div>
+  <div class="panel-head"><h2 id="{{id}}-title" tabindex="-1" autofocus><span translate="no">{{u.name}}</span>{% if doubt(u) %}{{doubt(u)}}{% elif u.system %} <span class="tag">시스템 계정</span>{% elif admin %} <span class="tag">컨테이너 관리자</span>{% endif %}</h2>{{close()}}</div>
   {% if not shared %}
   <dl class="facts" data-usage-user="{{u.name}}">
     <div><dt>상태</dt><dd><span class="state {{ 'is-ok' if u.status == 'running' else 'is-warn' }}" data-usage-state="{{u.status}}">{{ '실행 중' if u.status == 'running' else '꺼져 있음' }}</span></dd></div>
@@ -71,21 +90,63 @@
   </dl>
   {% endif %}
 
+  {% if u.system or gone or a and a.found %}
+  <dl class="facts">
+    {% if gone %}<div><dt>삭제 확인 시각</dt><dd>{{parts.record_time(a.missing)}}</dd></div>{% endif %}
+    {% if a.found %}<div><dt>만든 곳</dt><dd>컨테이너</dd></div><div><dt>처음 확인 시각</dt><dd>{{parts.record_time(a.found)}}</dd></div>{% endif %}
+    {% if a.uid is not none %}<div><dt>번호(UID)</dt><dd>{{a.uid}}</dd></div>{% endif %}
+    {% if a.there %}<div><dt>개인 폴더</dt><dd translate="no">{{a.home}}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+
+  {% if u.tasks %}
   <section class="section">
-    <h3>접속</h3>
+    <h3>확인할 점</h3>
+    <div class="rows">
+      {% for t in u.tasks %}
+      <div class="row">
+        <div><h4><span class="state is-warn">{{t.title}}</span></h4><p translate="no">{{t.text|fill(**t.names)}}</p></div>
+        {% if t.buttons %}<div class="row-pair">{% for b in t.buttons %}{{change(u, b)}}{% endfor %}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if not gone %}
+  <section class="section">
+    <h3>{{ '접속과 권한' if a else '접속' }}</h3>
+    {% if not a or a.ssh %}
     {{parts.copy_line(command, '접속 명령 복사')}}
-    <div class="form-actions"><button type="button" data-copy-guide data-lab="{{lab.title}}" data-user="{{u.name}}" data-command="{{command}}">{{parts.icon('copy')}}접속 안내 복사</button><a class="button" href="/manual?lab={{lab.id|urlencode}}&amp;account={{u.name|urlencode}}">{{parts.icon('guide')}}이용 안내서</a></div>
+    <div class="form-actions"><button type="button" data-copy-guide data-lab="{{lab.title}}" data-user="{{u.name}}" data-home="{{home}}" data-command="{{command}}">{{parts.icon('copy')}}접속 안내 복사</button>{% if u.listed %}<a class="button" href="/manual?lab={{lab.id|urlencode}}&amp;account={{u.name|urlencode}}">{{parts.icon('guide')}}이용 안내서</a>{% endif %}</div>
     <details class="fold">
       <summary>처음 접속하는 방법</summary>
       <h4>터미널</h4>
       <ol><li>Windows PowerShell이나 Mac 터미널에 위 명령을 붙여 넣습니다.</li><li>비밀번호를 넣고 Enter를 누릅니다. 글자가 보이지 않아도 정상입니다.</li></ol>
       <h4 translate="no">VS Code</h4>
-      <ol><li>VS Code에서 Remote - SSH 확장을 설치합니다.</li><li>F1을 누르고 Connect to Host를 골라 위 주소를 넣습니다.</li><li>비밀번호를 넣은 뒤 이 폴더를 엽니다: <code translate="no">{{'/root' if u.name == 'root' else '/home/' ~ u.name}}</code></li></ol>
+      <ol><li>VS Code에서 Remote - SSH 확장을 설치합니다.</li><li>F1을 누르고 Connect to Host를 골라 위 주소를 넣습니다.</li><li>비밀번호를 넣은 뒤 이 폴더를 엽니다: <code translate="no">{{home}}</code></li></ol>
     </details>
+    {% endif %}
+    {% if a %}
+    <div class="rows account-access">
+      <div class="row">
+        <div><h4>SSH 접속</h4>{% if u.ssh.why %}<p>{{u.ssh.why}}</p>{% endif %}</div>
+        <div class="row-pair"><span class="state{{ ' is-ok' if u.ssh.on }}" data-word="{{ '#on' if u.ssh.on else '#off' }}">{{ '켜짐' if u.ssh.on else '꺼짐' }}</span>{% if u.ssh.button %}{{change(u, u.ssh.button)}}{% endif %}</div>
+      </div>
+      {% if u.admin %}
+      <div class="row">
+        <div><h4>관리자 권한(sudo)</h4>{% if u.admin.why %}<p><span>{{u.admin.why}}</span> <a href="/containers/{{lab.id|urlencode}}/images">개발환경 변경</a></p>{% endif %}</div>
+        <div class="row-pair">{% if u.admin.on is none %}<span class="state">알 수 없음</span>{% else %}<span class="state{{ ' is-ok' if u.admin.on }}" data-word="{{ '#granted' if u.admin.on else '#not-granted' }}">{{ '있음' if u.admin.on else '없음' }}</span>{% endif %}{% if u.admin.button %}{{change(u, u.admin.button)}}{% endif %}</div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
   </section>
+  {% endif %}
 
-  <div data-account-usage="{{u.name}}" data-records="/records?hours=24&amp;metric=network&amp;lab={{lab.id|urlencode}}"></div>
+  {% if u.listed and (not a or a.counted) %}<div data-account-usage="{{u.name}}" data-records="/records?hours=24&amp;metric=network&amp;lab={{lab.id|urlencode}}"></div>{% endif %}
 
+  {% if u.listed %}
   <section class="section">
     <h3>계정 정보</h3>
     <form method="post" action="/hot-action" data-changed>
@@ -104,10 +165,12 @@
       <div class="form-actions"><button class="primary"{% if not lab.writable %} disabled{% endif %}>저장</button></div>
     </form>
   </section>
+  {% endif %}
 
+  {% if not gone %}
   <details class="fold section">
     <summary>비밀번호 변경</summary>
-    <form method="post" action="/hot-action" data-review="" data-submit-label="비밀번호 변경" data-lab-title="{{lab.title}}">
+    <form method="post" action="/hot-action" data-review="" data-submit-label="비밀번호 변경" data-lab-title="{{lab.title}}"{% if a and a.password == 'locked' %} data-review-note="잠긴 계정입니다. 비밀번호를 바꾸면 잠금이 풀립니다."{% endif %}>
       {{hidden('account_password', u.name)}}
       <div class="form-grid">
         <div><label for="{{id}}-pw">새 비밀번호</label><input id="{{id}}-pw" type="password" name="password" minlength="8" maxlength="128" required autocomplete="new-password"><p class="hint">8자 이상</p></div>
@@ -116,29 +179,40 @@
       <div class="form-actions"><button{% if not lab.writable %} disabled{% endif %}>비밀번호 변경</button></div>
     </form>
   </details>
+  {% endif %}
 
+  {# The system's own accounts are what the container works with. Of one that is gone only its folder can be left. #}
+  {% set end = u.ending or dict(
+    kind='whole' if lab.users|length > 1 else '', names={}, backup=true,
+    said=['마지막 계정은 삭제할 수 없습니다.'] if lab.users|length <= 1 else
+      ['백업한 뒤 계정과 개인 폴더를 지웁니다.' if shared else '백업한 뒤 계정, 개인 폴더, 컨테이너를 지웁니다.', '백업은 연구실 디스크에 남습니다.']
+  ) %}
+  {% if not a or (end.backup if gone else not u.system or 100 <= a.uid != 65534) %}
   <section class="section">
     <h3>백업과 삭제</h3>
     <p class="note">접속이나 실행 중인 작업이 있으면 시작하지 않습니다.</p>
     <div class="rows">
+      {% if not u.system %}
       <div class="row">
-        <div><h4>개인 폴더 백업</h4></div>
+        <div><h4>개인 폴더 백업</h4>{% if not end.backup %}<p>개인 폴더가 제자리에 없어 백업할 수 없습니다.</p>{% endif %}</div>
         <form method="post" action="/hot-action" data-review="" data-submit-label="개인 폴더 백업" data-lab-title="{{lab.title}}">
           {{hidden('account_backup', u.name)}}
-          <button{% if not lab.writable %} disabled{% endif %}>{{parts.icon('backup')}}백업</button>
+          <button{% if not lab.writable or not end.backup %} disabled{% endif %}>{{parts.icon('backup')}}백업</button>
         </form>
       </div>
+      {% endif %}
       <div class="row">
-        <div><h4>계정 삭제</h4><p>{% if lab.users|length <= 1 %}마지막 계정은 삭제할 수 없습니다.{% else %}<span>{{ '백업한 뒤 계정과 개인 폴더를 지웁니다.' if shared else '백업한 뒤 계정, 개인 폴더, 컨테이너를 지웁니다.' }}</span> <span>백업은 연구실 디스크에 남습니다.</span>{% endif %}</p></div>
-        <form method="post" action="/hot-action" data-review="" data-submit-label="계정 삭제" data-lab-title="{{lab.title}}"{% if not shared %} data-review-note="이 계정의 컨테이너도 함께 지웁니다."{% endif %}>
+        <div><h4>계정 삭제</h4><p>{% for s in end.said %}<span translate="no">{{s|fill(**end.names)}}</span> {% endfor %}</p></div>
+        <form method="post" action="/hot-action" data-review="" data-submit-label="계정 삭제" data-lab-title="{{lab.title}}" data-kinds="{{end.kind}}"{% if not shared %} data-review-note="이 계정의 컨테이너도 함께 지웁니다."{% endif %}>
           {{hidden('account_delete', u.name)}}
           <input type="hidden" name="confirm_user" value="{{u.name}}">
           <input type="hidden" name="ack_delete" value="yes">
-          <button class="danger"{% if not lab.writable or lab.users|length <= 1 %} disabled{% endif %}>{{parts.icon('delete')}}삭제</button>
+          <button class="danger"{% if not lab.writable or not end.kind %} disabled{% endif %}>{{parts.icon('delete')}}삭제</button>
         </form>
       </div>
     </div>
   </section>
+  {% endif %}
 </dialog>
 {% endfor %}
 </div>

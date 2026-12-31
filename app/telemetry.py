@@ -1,6 +1,7 @@
 """Minute-level infrastructure metrics; no command arguments or packet payloads."""
 
 import collections, json, logging, math, os, pathlib, sqlite3, subprocess, threading, time
+import container_accounts
 import hotops
 import gpu_usage
 import history_store
@@ -508,6 +509,15 @@ def changes(old, new):
     return events
 
 
+def note(found):
+    """Write down what was found out between two samples, as (whom it is about, what, which lab)."""
+    try:
+        with database() as c:
+            c.executemany("INSERT INTO events VALUES(?,?,?,?)", [(int(time.time()), *event) for event in found])
+    except (sqlite3.Error, OSError) as error:
+        logging.warning("The records do not say what was found out: %s %s", found, error)
+
+
 def pause(began):
     """Waits for the next look. The setting is read again meanwhile, so that a shorter interval counts at once."""
     rested = time.monotonic() + 5
@@ -530,6 +540,11 @@ def collect_forever():
     scanned = 0
     while True:
         start = time.monotonic()
+        try:
+            # Whoever got an account in a container since the last look is measured from now on.
+            container_accounts.follow()
+        except Exception:
+            logging.exception("Following the accounts of the containers failed")
         try:
             current = sample(previous, processes)
             with database() as c:

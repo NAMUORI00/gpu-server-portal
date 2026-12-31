@@ -1,7 +1,7 @@
 {% import '_units.html' as units %}
 {% import '_gpu.html' as gpus %}
 {% import '_parts.html' as parts %}
-<form method="post" action="/hot-action" class="section change-form" data-gpu-form data-review data-submit-label="배정 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}" data-current="{{lab_idxs|join(', ')}}">
+<form method="post" action="/hot-action" class="section change-form" data-gpu-form data-review data-submit-label="배정 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|rejectattr('missing')|map(attribute='name')|join(', ')}}" data-current="{{lab_idxs|join(', ')}}">
   <input type="hidden" name="csrf" value="{{session.csrf}}">
   <input type="hidden" name="action" value="gpu_reconfigure">
   <input type="hidden" name="lab" value="{{lab.id}}">

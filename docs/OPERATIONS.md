@@ -101,4 +101,30 @@ GPU and image operations pause the recovery timer, retain original containers an
 
 ## Permission profiles
 
-`app/permission_profiles.json` is the versioned capability catalogue. The environment replacement form submits a profile ID; the broker validates it and applies container sudo through the existing guarded image preparation/recreation path. Host Docker access is not a selectable capability. Access sheets derive their permission row from policy plus inspected isolation flags, not editable free-text defaults. In laboratories with the `native_etc` backend the standard profile leaves `passwd` as the only setuid program of the image; [NATIVE-MERGE.md](NATIVE-MERGE.md) says why. Where several accounts share a container, the administrator profile gives sudo to those that the policy names as administrators, or to the first account when it names none; the page shows their names before the change. Policy inspection is not a probe of manually modified in-container sudoers files. Existing system packages are replaced in this workflow, so permission-only live editing is not claimed.
+`app/permission_profiles.json` is the versioned capability catalogue. The environment replacement form submits a profile ID; the broker validates it and applies container sudo through the existing guarded image preparation/recreation path. Host Docker access is not a selectable capability. Access sheets derive their permission row from policy plus inspected isolation flags, not editable free-text defaults. In laboratories with the `native_etc` backend the standard profile leaves `passwd` as the only setuid program of the image; [NATIVE-MERGE.md](NATIVE-MERGE.md) says why. Where several accounts share a container, the administrator profile gives sudo to those that the policy names as administrators, or to the first account when it names none; the page shows their names before the change. Where a container has account files of its own, its sudo rules are read as well ([below](#accounts-of-a-shared-container)); elsewhere policy inspection is not a probe of manually modified in-container sudoers files. Existing system packages are replaced in this workflow, so permission-only live editing is not claimed.
+
+## Accounts of a shared container
+
+In a laboratory with the `native_etc` backend the administrators of the container can make, change and remove accounts with the usual commands. The dashboard follows them. With every sample, before every change and whenever the accounts page is opened, it reads the account files and the sudo rules on the laboratory's disk. It runs nothing in the container for that and changes no account by itself.
+
+- A new account comes onto the list with the time it was first seen, and its use is measured from then on. It counts when it has a password, is in the group `orvia-research`, or can sign in and has a number (UID) of 1000 or more. Accounts that only came with the image do not. At most 100 accounts of each laboratory come onto the list this way. The page shows the system's own accounts under a filter of their own.
+- An account that was removed stays on the list as missing. It can be made again with the number it had, or be taken from the list. One that had come from the container leaves the list by itself once its folder is gone as well, unless somebody wrote down more about it than its name.
+- The server alerts note both, and every administrator right that was given or taken in the container.
+
+The SSH server lets in only members of `orvia-research`. This makes an account in the container that can use SSH at once; for any other one SSH can be turned on on its page:
+
+```
+useradd -m -s /bin/bash -G orvia-research <ID>
+passwd <ID>
+```
+
+The page of an account offers the same whoever made it: password, SSH, administrator right (sudo), backup and deletion. It also names what keeps an account from being managed fully, and puts it right:
+
+- A number that another account has too, that is root's or that lies in the system's range: the account gets a new one, and so do the files in its folder. Until then the use of both counts for one of them.
+- A folder that is missing, belongs to another number or lies elsewhere: the account gets one at `/home/<ID>`, the only place that is measured and backed up. A folder that is moved leaves a link behind, because programs such as Conda environments keep their path.
+
+Every change is made with the container's own commands and looked at afterwards, and it is taken back when a step fails. Three things stay with the administrators of the container: a sudo rule for several accounts at once or for everybody with SSH, an ID with characters that an address cannot hold, and a file or link that stands where a folder should be. root, nobody and the system accounts of the image can get a password but cannot be deleted.
+
+With the standard profile sudo has no effect, whatever the rules say, because nothing in such a container may become root. The page says so and leads to the change of the environment.
+
+Containers that were merged by an earlier version ask for the account they were made with at every start and end without it. When an account is missing or about to be deleted, the dashboard takes these lines out of `.admin/shared/entrypoint.sh` on the laboratory's disk. The container reads that file only when it starts.

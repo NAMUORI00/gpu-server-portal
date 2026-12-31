@@ -1,5 +1,6 @@
 import json
 import pathlib
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,30 @@ class HistoryTests(unittest.TestCase):
         c.execute(
             "INSERT INTO samples VALUES(?,?)", (ts, json.dumps(sample(ts, value)))
         )
+
+    def test_what_was_done_in_a_container_is_among_the_alerts(self):
+        found = [("carol", "account_found", "lab"), ("dave", "account_gone", "lab")]
+        telemetry.note(found)
+        with telemetry.database() as c:
+            told = history_store.alerts(c, 0, 2**40)["events"]
+        self.assertEqual({(name, e["kind"], e["lab"]) for e in told for name in e["subjects"]}, set(found))
+        # A database that is locked or broken does not keep the list from being brought in line.
+        with patch.object(telemetry, "database", side_effect=sqlite3.OperationalError("locked")), self.assertLogs(level="WARNING"):
+            telemetry.note(found)
+
+    def test_measuring_goes_on_when_the_accounts_cannot_be_followed(self):
+        class Enough(BaseException):
+            pass
+
+        with (
+            patch.object(telemetry.container_accounts, "follow", side_effect=RuntimeError("test")), patch.object(telemetry, "sample", return_value=sample(60, 1)),
+            patch.object(telemetry, "pause", side_effect=Enough), patch.object(telemetry.storage_usage, "refresh_stalest"), patch.object(hotops, "cfg", return_value={}),
+            self.assertLogs(level="ERROR") as log,
+        ):
+            self.assertRaises(Enough, telemetry.collect_forever)
+        self.assertEqual(len(log.output), 1)
+        with telemetry.database() as c:
+            self.assertEqual(c.execute("SELECT ts FROM samples").fetchall(), [(60,)])
 
     def test_archive_preserves_totals_at_raw_boundary(self):
         with telemetry.database() as c:

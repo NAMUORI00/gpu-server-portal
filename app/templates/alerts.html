@@ -25,6 +25,7 @@
         <td class="cell-title">{{r.text|fill(**r.limits)|whole}}{% if r.rate %} <span class="note nowrap"><span data-word="#lab-total">연구실 합계</span> {{units.rate(r.rate)}}</span>{% endif %}</td>
         <td class="cell-actions record-by">
           {%- if r.about == 'container' %}<a href="/containers/{{r.lab|urlencode}}">컨테이너</a>
+          {%- elif r.about == 'account' %}<a href="/labs/{{r.lab|urlencode}}/accounts">계정</a>
           {%- elif r.about == 'disk' %}<a href="/labs/{{r.lab|urlencode}}/storage">디스크</a>
           {%- elif r.about == 'cleanup' %}<a href="/containers/docker/cleanup">디스크 정리</a>
           {%- else %}<a href="/records?start={{r.time[:10]}}&amp;end={{r.time[:10]}}{{ '&amp;metric=network'|safe if r.about }}&amp;lab={{r.lab|urlencode}}">사용량</a>{% endif -%}

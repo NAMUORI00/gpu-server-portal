@@ -24,7 +24,7 @@
 </section>
 
 {% if lab.writable and current.users %}
-<form method="post" action="/hot-action" class="section environment-form" autocomplete="off" data-image="{{image}}" data-review data-submit-label="개발환경 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|map(attribute='name')|join(', ')}}"{% if admins %} data-admin-only="{{admins}}"{% endif %}{% if common %} data-shared-with="{{common|join(', ')}}"{% endif %}>
+<form method="post" action="/hot-action" class="section environment-form" autocomplete="off" data-image="{{image}}" data-review data-submit-label="개발환경 적용" data-lab-title="{{lab.title}}" data-affected-accounts="{{lab.users|rejectattr('missing')|map(attribute='name')|join(', ')}}"{% if admins %} data-admin-only="{{admins}}"{% endif %}{% if common %} data-shared-with="{{common|join(', ')}}"{% endif %}>
   <input type="hidden" name="csrf" value="{{session.csrf}}">
   <input type="hidden" name="action" value="environment_apply">
   <input type="hidden" name="lab" value="{{lab.id}}">
@@ -50,10 +50,6 @@
     <div class="hint"><span id="image-list" role="status">목록을 불러오는 중입니다.</span><button type="button" class="link-button" id="image-again" hidden>다시 시도</button></div>
     <p class="hint">이미지가 서버보다 새로운 드라이버를 요구하지 않는지 확인하세요.</p>
   </div>
-  {% if lab.account_backend == 'native_etc' and not has_admin %}
-  {# A laboratory with its accounts in its own /etc keeps its administrators. It does not get a first one here. #}
-  <input type="hidden" name="permission_profile" value="standard">
-  {% else %}
   <fieldset>
     <legend>계정 권한</legend>
     <div class="pick-list is-text">
@@ -63,7 +59,6 @@
     </div>
     {% if admins %}<p class="hint"><span>공용 컨테이너에서 관리자가 되는 계정</span> <strong translate="no">{{admins}}</strong></p>{% endif %}
   </fieldset>
-  {% endif %}
   <div class="apply-bar"><p role="status"></p><button type="button" disabled>변경 취소</button><button class="primary" disabled>개발환경 적용</button></div>
 </form>
 {% endif %}

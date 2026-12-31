@@ -272,6 +272,33 @@ class RecordTests(unittest.TestCase):
         # The pages of a lab that is gone are gone too.
         self.assertEqual([r["about"] for r in rows], ["network", "network", "container", "disk", "", "network"])
 
+    def test_a_change_inside_a_container_names_the_account(self):
+        labs = [dict(id="box", title="Box", account_layout="shared", users=["alice", "bob"])]
+        kinds = ["account_found", "account_gone", "account_admin", "account_plain"]
+        rows = activity_view.alerts([dict(ts=0, kind=kind, lab="box", subjects=["carol", "dave"]) for kind in kinds], labs)
+        self.assertEqual([(r["accounts"], r["about"]) for r in rows], [(["carol", "dave"], "account")] * 4)
+        # Who came is no reason to have a look, but who is gone or can do everything now is.
+        self.assertEqual([r["mark"] for r in rows], ["", "is-warn", "is-warn", ""])
+
+    def test_work_on_an_account_is_called_what_it_is(self):
+        """The words of a job that failed do not tell what it was. Jobs from before do not say it."""
+        for job, name in [
+            (dict(action="account_number", state="failed", message="reason"), "계정 번호 변경"), (dict(action="account_home", state="complete", message="개인 폴더 만들기 완료"), "개인 폴더 변경"),
+            (dict(action="account_delete", state="complete", message="계정 삭제 완료 · 복구 백업 보관"), "계정 삭제"), (dict(state="complete", message="계정과 개인 폴더 삭제 완료 · 복구 백업 보관"), "계정 삭제"),
+            (dict(state="complete", message="계정 백업 완료"), "개인 폴더 백업"),
+        ]:
+            with self.subTest(job=job):
+                self.assertEqual(activity_view.job_words(dict(job, kind="account"))["name"], name)
+        # What is left to do is told, although the work is done.
+        left = dict(kind="account", action="account_home", state="complete", message="개인 폴더 옮기기 완료, 이전 폴더 확인 필요: /srv/x")
+        self.assertEqual(activity_view.job_words(left)["said"], left["message"])
+
+    def test_two_jobs_of_one_account_are_not_mixed_up(self):
+        self.log(line("2026-03-02 09:00:01", "account_home", "box", "alice"), line("2026-03-02 09:00:20", "account_number", "box", "alice"))
+        self.job("a", lab="box", kind="account", account="alice", action="account_home", state="failed", time="2026-03-02 09:00:01")
+        self.job("b", lab="box", kind="account", account="alice", action="account_number", state="complete", time="2026-03-02 09:00:01")
+        self.assertEqual([(e["action"], e["state"], e["user"]) for e in self.find()["events"]], [("account_number", "done", "alice"), ("account_home", "failed", "alice")])
+
     def test_an_alert_names_the_limit_it_was_measured_against(self):
         import telemetry
 

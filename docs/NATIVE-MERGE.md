@@ -6,11 +6,11 @@ Native passwd requires setuid execution. Only no-new-privileges is removed from 
 
 An environment change keeps this exception, so passwd goes on working with the new image. It also exchanges the /etc on the laboratory's disk for the one of the new image, because NVIDIA's images reach CUDA, the compiler and the list of their libraries through links in there:
 
-- People keep their user numbers, passwords and groups. A login shell that the new image does not have becomes /bin/bash.
+- People keep their user numbers, passwords and groups. They can go on making and removing accounts while the image is fetched and made: the new container gets the accounts that are there when the old one has stopped. A login shell that the new image does not have becomes /bin/bash.
 - System accounts and all other settings come from the image, and so does root, without a password. Settings and sudo rules that were made by hand in the old folder do not come along.
 - The old folder stays beside the new one as `.admin/shared/etc-rollback-<suffix>` and belongs to the retained container with the same suffix. Put it back before starting that container by hand. It can be deleted once the container is gone.
 
-The accounts, the free space and the finished image are checked while the laboratory still runs. A name or number that is also one of the image's system accounts, or a full disk, ends the change there, and the page gives the reason. When the new container fails its tests, the old one returns together with its own folder. If the server itself goes down in between, the record of the change under `/var/lib/h200-console/maintenance` names both folders.
+The accounts, the free space and the finished image are checked while the laboratory still runs. A name or number that is also one of the image's system accounts, an account with the number of root, or a full disk ends the change there, and the page gives the reason. When the new container fails its tests, the old one returns together with its own folder. If the server itself goes down in between, the record of the change under `/var/lib/h200-console/maintenance` names both folders.
 
 Whoever was in the sudo group before is still in it. With the standard profile passwd is therefore the only setuid program that stays in the image, and no container is stopped before the finished image has been tested for this. With the administrator profile sudo goes to the accounts that the policy names as administrators (`root_access`), and to the first account when it names none.
 

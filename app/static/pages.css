@@ -876,6 +876,20 @@
 :is([data-account-usage], [data-gpu-unassigned]) .meta-line {
   color: inherit;
 }
+/* What is out of the ordinary about an account: a few words each, which stay in one piece. */
+.account-table td.account-marks {
+  white-space: normal;
+}
+.account-marks > span {
+  display: inline-block;
+  margin-right: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.account-marks > .state {
+  display: inline-flex;
+  color: var(--warn-fg);
+}
 @media (max-width: 800px) {
   /* The search has a line of its own, the rest stands under it. */
   .account-tools > .tool-group {
@@ -923,6 +937,28 @@
 }
 .account-window :is(h3 + .note, .row p) {
   text-wrap: balance;
+}
+/* How something stands, and beside it the button that changes it. */
+.account-window .row-pair {
+  flex: none;
+  align-items: center;
+}
+.account-window .row-pair > .state + form {
+  margin-left: 8px;
+}
+.account-window .row-pair form > button {
+  margin: 0;
+}
+/* Two buttons and the words beside them would not fit in one line. */
+.account-window .row:has(> .row-pair > form + form) {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.account-window .row > :has(+ .row-pair > form + form) {
+  flex-basis: 100%;
+}
+.account-window .fold + .account-access {
+  margin-top: 12px;
 }
 .account-window .fold > :is(h4, ol) {
   margin-top: 8px;

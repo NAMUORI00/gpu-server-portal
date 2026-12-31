@@ -1,6 +1,6 @@
 """Root-owned management boundary. Policy precedes every mutation."""
 
-import errno, json, os, pathlib, socketserver, subprocess, threading, time
+import errno, json, logging, os, pathlib, socketserver, subprocess, threading, time
 
 ETC = pathlib.Path("/etc/h200-console")
 STATE = pathlib.Path("/var/lib/h200-console")
@@ -126,6 +126,7 @@ def snapshot():
                     status=obj["State"]["Status"] if obj else "not_created",
                     started=obj["State"]["StartedAt"] if obj else "",
                     container=u.get("container", s["prefix"] + u["name"]),
+                    missing=(u.get("missing") or {}).get("since", ""),
                 )
             )
         st = os.statvfs(s["storage"])
@@ -272,6 +273,10 @@ def operate(req):
         raise PermissionError("등록된 환경은 연구실 설정 화면에서 관리하세요.")
     assert req.get("confirm") == lab, "대상 연구실 확인이 필요합니다."
     members = [u for u in s["users"] if user is None or u["name"] == user]
+    if action == "gpu_test":
+        # An account that is gone from its container or has the number of another one cannot be tried.
+        members = [u for u in members if u["uid"]]
+        assert members, "점검할 수 있는 계정이 없습니다."
     for u in members:
         checked_container(c, s, u)
     if action == "password":
@@ -321,6 +326,8 @@ def operate(req):
                 run(
                     "docker",
                     "exec",
+                    "--workdir",
+                    "/",
                     "--user",
                     str(u["uid"]),
                     n,
@@ -330,6 +337,16 @@ def operate(req):
                 )
     CACHE.clear()
     return {"message": "작업이 완료되었습니다."}
+
+
+def look_first(lab, held=False):
+    """Bring the list of accounts in line with the container of a laboratory. What was asked for goes on without it, too."""
+    try:
+        if __import__("container_accounts").follow(lab, held):
+            CACHE.clear()
+    except Exception:
+        # The next look tries again.
+        logging.exception("The list of accounts could not be brought in line")
 
 
 def process_request(req):
@@ -390,6 +407,10 @@ def process_request(req):
                 import hotops
 
                 result = hotops.catalog()
+            elif req.get("action") == "container_accounts":
+                # Somebody looks at the accounts of a lab: those who are new in its container are on the list from now on.
+                look_first(req.get("lab"))
+                result = __import__("container_accounts").view(req)
             elif req.get("action") in {
                 "provision_plans",
                 "provision_submit",
@@ -410,6 +431,14 @@ def process_request(req):
                 "container_rename",
                 "account_metadata",
                 "account_create",
+                "account_ssh_on",
+                "account_ssh_off",
+                "account_admin_on",
+                "account_admin_off",
+                "account_home",
+                "account_number",
+                "account_restore",
+                "account_forget",
                 "lab_separate",
                 "account_backup",
                 "account_delete",
@@ -428,9 +457,11 @@ def process_request(req):
             }:
                 import hotops
 
+                look_first(req.get("lab") or "", held=True)
                 result = hotops.dispatch(req)
                 CACHE.clear()
             else:
+                look_first(req.get("lab") or "", held=True)
                 result = operate(req)
         if req.get("action") not in {
             "status",
@@ -438,6 +469,7 @@ def process_request(req):
             "docker_logs",
             "docker_disk",
             "catalog",
+            "container_accounts",
             "provision_sources",
             "records",
             "telemetry",
@@ -453,6 +485,7 @@ def process_request(req):
             "docker_logs",
             "docker_disk",
             "catalog",
+            "container_accounts",
             "provision_sources",
             "records",
             "telemetry",
