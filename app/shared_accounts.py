@@ -15,13 +15,18 @@ import hotops
 DATABASES = ("passwd", "group", "shadow", "gshadow")
 
 
-def password(req):
-    """Change one existing password without restarting any environment."""
+def new_password(req):
     value = req.get("password", "")
     if not isinstance(value, str) or not 8 <= len(value) <= 128 or any(ord(x) < 32 for x in value):
         raise ValueError("비밀번호는 8~128자로 입력하세요.")
     if value != req.get("password_confirm"):
         raise ValueError("새 비밀번호와 확인 값이 일치하지 않습니다.")
+    return value
+
+
+def password(req):
+    """Change one existing password without restarting any environment."""
+    value = new_password(req)
     if not hotops.JOB_LOCK.acquire(blocking=False):
         raise ValueError("다른 관리 작업이 진행 중입니다.")
     try:
@@ -96,7 +101,7 @@ def submit(req):
         password = req.get("password", "")
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{1,30}", name) or not 8 <= len(password) <= 128 or any(ord(x) < 32 for x in password):
             raise ValueError("계정 ID와 8자 이상의 비밀번호를 확인하세요.")
-        if any(u["name"] == name for s in c["labs"].values() for u in s["users"]):
+        if hotops.taken(c, name, req.get("lab")):
             raise ValueError("이미 등록된 계정입니다.")
         admin = root / ".admin/shared"
         old = {admin / key: (admin / key).read_text() for key in DATABASES}

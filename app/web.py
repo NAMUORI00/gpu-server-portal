@@ -21,6 +21,7 @@ from jinja2 import pass_context
 from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
 
+import account_view
 import activity_view
 import i18n
 
@@ -405,11 +406,13 @@ def access_document(lab_id, lang, note="", selected_accounts=None, or_all=False)
     lab = next((l for l in data["labs"] if l["id"] == lab_id), None if lab_id else data["labs"][0])
     if lab is None:
         abort(404)
+    # Nobody can sign in with an account that is gone from its container.
+    lab = dict(lab, users=[u for u in lab["users"] if not u.get("missing")])
     if selected_accounts is not None:
         known = [u["name"] for u in lab["users"] if u["name"] in selected_accounts]
         selected_accounts = known or (None if or_all else [])
     catalog = call({"action": "catalog"})
-    accounts = next((l["users"] for l in catalog["labs"] if l["id"] == lab["id"]), [])
+    accounts = [u for l in catalog["labs"] if l["id"] == lab["id"] for u in l["users"] if not u.get("missing")]
     document_settings = json.loads(
         pathlib.Path(
             os.environ.get("H200_WEB_CONFIG", "/etc/h200-console/web.json")
@@ -706,6 +709,13 @@ def lab_page(lab_id, section="overview"):
     )
     if section not in titles:
         abort(404)
+    seen = None
+    if section == "accounts":
+        # The accounts as they are in the container. New ones come into the list with this look, so it is the first.
+        try:
+            seen = call(dict(action="container_accounts", lab=lab_id))
+        except (OSError, ValueError):
+            pass  # The page says so. It shows everything else all the same.
     data = call({"action": "status"})
     lab = next((l for l in data["labs"] if l["id"] == lab_id), None)
     if not lab:
@@ -724,6 +734,8 @@ def lab_page(lab_id, section="overview"):
         "lab.html",
         files=files,
         file_error=file_error,
+        seen=seen,
+        people=account_view.rows(lab["users"], seen),
         data=data,
         lab=lab,
         current=current,
@@ -978,6 +990,7 @@ def hot_action():
         "joined_on",
         "expires_on",
         "notes",
+        "expected",
         "expected_id",
         "expected_started",
         "title",
@@ -1020,13 +1033,8 @@ def hot_action():
         return redirect("/containers/docker/cleanup")
     target = {
         "container_rename": "maintenance",
-        "account_metadata": "accounts",
-        "account_create": "accounts",
         "lab_separate": "maintenance",
-        "account_backup": "accounts",
-        "account_delete": "accounts",
         "lab_restart": "maintenance",
-        "account_password": "accounts",
         "lab_share": "maintenance",
         "gpu_reconfigure": "gpu",
         "maintenance_restart": "maintenance",
@@ -1036,7 +1044,7 @@ def hot_action():
         "adduser": "accounts",
         "profile_save": "images",
         "environment_apply": "images",
-    }.get(req["action"], "overview")
+    }.get(req["action"], "accounts" if (req["action"] or "").startswith("account_") else "overview")
     if target in {"maintenance", "images"}:
         return redirect(url_for("container_page", lab_id=req.get("lab", ""), section=target))
     return redirect(url_for("lab_page", lab_id=req.get("lab", ""), section=target))

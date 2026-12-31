@@ -63,6 +63,19 @@ class SharedAccountTests(unittest.TestCase):
             self.assertEqual(path.stat().st_ino, inode)
             self.assertTrue(path.read_text().startswith(original))
 
+    def test_an_id_is_free_unless_somebody_has_it_from_the_dashboard(self):
+        request = dict(lab="alpha", new_user="carol", password="a long secret")
+        spec = dict(users=[dict(name="alice", uid=12000)])
+        with tempfile.TemporaryDirectory() as folder:
+            for user, words in [(dict(name="carol", uid=12003), "이미 등록된 계정"), (dict(name="carol", uid=12003, found="2026-01-01 10:00"), "account files")]:
+                config = dict(labs=dict(alpha=spec, beta=dict(users=[user])))
+                with (
+                    self.subTest(user=user), patch.object(hotops, "authorize", return_value=(config, spec, spec["users"][0], {})),
+                    patch.object(shared_accounts, "validate_shared", return_value=pathlib.Path(folder)), patch.object(shared_accounts.pathlib.Path, "read_text", side_effect=ValueError("account files")),
+                    self.assertRaisesRegex(ValueError, words),
+                ):
+                    shared_accounts.submit(request)
+
     def test_legacy_layout_is_not_silently_recreated(self):
         with patch.object(hotops, "run") as run:
             with self.assertRaises(ValueError):

@@ -2,7 +2,7 @@
 {% import '_pictures.html' as pictures %}
 {% set owners = current.users|unique(attribute='container')|list %}
 {% set first = current.users|first %}
-{% set all_names = lab.users|map(attribute='name')|join(', ') %}
+{% set all_names = lab.users|rejectattr('missing')|map(attribute='name')|join(', ') %}
 {% set gpus = (lab.gpu_indices or [lab.gpu])|join(', ') %}
 {% set stopped = containers|rejectattr('status', 'equalto', 'running')|list|length %}
 
@@ -24,7 +24,7 @@
     <input type="hidden" name="ack_recreate" value="yes">{% endif %}
 {% endmacro -%}
 {%- macro recreate_form(u, cls='') -%}
-<form method="post" action="/hot-action"{% if cls %} class="{{cls}}"{% endif %} data-review data-submit-label="다시 만들기" data-lab-title="{{lab.title}}" data-affected-accounts="{{current.users|selectattr('container', 'equalto', u.container)|map(attribute='name')|join(', ')}}">
+<form method="post" action="/hot-action"{% if cls %} class="{{cls}}"{% endif %} data-review data-submit-label="다시 만들기" data-lab-title="{{lab.title}}" data-affected-accounts="{{current.users|selectattr('container', 'equalto', u.container)|rejectattr('missing')|map(attribute='name')|join(', ')}}">
     {{- about('maintenance_recreate', u.name, u, recreates=true) -}}
     {{ caller() }}
 </form>

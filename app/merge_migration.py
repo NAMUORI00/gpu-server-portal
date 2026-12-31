@@ -7,6 +7,7 @@ import time
 import uuid
 import shutil
 
+import container_accounts
 import hotops
 import maintenance
 import reconfigure
@@ -271,9 +272,10 @@ def worker(req, job):
             .read_text()
             .replace("AllowUsers $RESEARCH_USER", "AllowGroups orvia-research")
         )
-        (admin / "entrypoint.sh").write_text(entry)
+        (admin / "entrypoint.sh").write_text(container_accounts.free_text(entry))
         (admin / "entrypoint.sh").chmod(0o755)
         desired = maintenance.create_payload(source)
+        desired["WorkingDir"] = "/"  # Not the folder of the account whose container this one is made from.
         h = desired["HostConfig"]
         h["Binds"] = None
         h["Mounts"] = [

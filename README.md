@@ -10,6 +10,7 @@ The portal maps a GPU server into laboratories, accounts and shared storage. Ope
 
 - Overview of the server with the GPUs wired to their laboratories, and a page for each laboratory.
 - New laboratory provisioning and separate account containers sharing lab storage.
+- Accounts of a shared container, also those that were made inside it: password, SSH, administrator right, backup and deletion.
 - Confirmed GPU reassignment, official NVIDIA image replacement and environment recreation with persistent data preservation and rollback records.
 - CPU/memory limits, online storage growth for managed ext4 loop devices and live file backups.
 - User/path storage accounting: allocated blocks, hidden caches, ranked paths and explicit partial results, with low-priority cached scans.
@@ -77,4 +78,4 @@ New laboratories group individual user containers under one laboratory. Each use
 
 Existing laboratories can explicitly consolidate compatible personal containers with **Merge containers** on the page of their containers. The selected SSH port becomes common to all laboratory accounts. Personal homes remain permission-isolated. Active workloads and incompatible system images/settings block conversion; old containers are retained for recovery. Once shared, account creation uses the existing container without restarting members.
 
-Shared laboratories configured with the optional `native_etc` account backend support both standard Linux `passwd` and dashboard password changes. Dashboard operations use native account tools, not independent copies of password records. `/etc` is persisted under the laboratory's administrator-only storage; ordinary users can change only their own passwords. Backends are configured per laboratory, leaving existing laboratories unchanged.
+Shared laboratories configured with the optional `native_etc` account backend support both standard Linux `passwd` and dashboard password changes. Dashboard operations use native account tools, not independent copies of password records. `/etc` is persisted under the laboratory's administrator-only storage; ordinary users can change only their own passwords. Accounts that an administrator makes, changes or removes inside such a container [show on the dashboard by themselves](docs/OPERATIONS.md#accounts-of-a-shared-container) and can be managed there like all others. Backends are configured per laboratory, leaving existing laboratories unchanged.

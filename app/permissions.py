@@ -33,7 +33,7 @@ def administrators(spec):
     In a container of its own every account gets it. Of those who share one it stays with whoever has it by name.
     Without such a name it is the first account's, unless the record calls that one an ordinary user.
     """
-    users = spec["users"]
+    users = [user for user in spec["users"] if "missing" not in user]
     if spec.get("account_layout") == "shared":
         named = [user for user in users if user.get("root_access")]
         open_to = [user for user in users if user.get("root_access", spec.get("root_access"))]

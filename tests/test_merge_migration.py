@@ -72,6 +72,36 @@ class MergeMigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             migration.merge_databases(sources, users, 60001)
 
+    def test_the_new_container_does_not_depend_on_the_account_it_is_made_from(self):
+        """Each of its accounts can be deleted later, also the one whose container was the model."""
+        users, sources = self.fixture()
+        made, job = {}, dict(id="job")
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for place in (".admin", "jobs"):
+                (root / place).mkdir()
+            boxes = {u["name"]: dict(Id=u["name"], Name="/" + u["name"], Mounts=[]) for u in users}
+            checked = (dict(), dict(storage=folder, users=users), users[0], boxes["alpha"], boxes)
+
+            def check(request):
+                if made:
+                    made["start"] = (root / ".admin/shared/entrypoint.sh").read_text()
+                    raise ValueError("enough")
+                return checked
+
+            def payload(source):
+                made.update(HostConfig={}, WorkingDir="/home/alpha")
+                return made
+
+            with (
+                patch.object(migration, "validate", check), patch.object(migration, "read_databases", lambda box: sources[box["Id"]]), patch.object(migration.maintenance, "create_payload", payload),
+                patch.object(hotops, "STATE", root), patch.object(hotops, "JOB_LOCK"), self.assertLogs(level="ERROR"),
+            ):
+                migration.worker(dict(lab="alpha"), job)
+        self.assertEqual((job["state"], job["message"], made["WorkingDir"]), ("failed", "enough", "/"))
+        self.assertIn("AllowGroups orvia-research", made["start"])
+        self.assertNotIn("$RESEARCH_USER", made["start"])
+
     def test_shared_action_uses_guarded_merge(self):
         with patch.object(migration, "submit", return_value={"ok": True}) as submit:
             self.assertEqual(hotops.dispatch({"action": "lab_share"}), {"ok": True})

@@ -2,7 +2,7 @@
 
 import copy, hashlib, json, pathlib, subprocess, time, uuid
 from urllib.parse import quote
-import hotops, maintenance, permissions, recovery, shared_etc
+import container_accounts, hotops, maintenance, permissions, recovery, shared_etc
 
 
 def fingerprint(objects):
@@ -206,7 +206,8 @@ def apply(
                     retained=str(shared_etc.beside(place, token)[0]),
                 )
                 hotops.save(journal, record)
-                shared_etc.replace(place, folders[name], spec["users"], token)
+                # The container is off: from here on nobody makes or removes an account in it.
+                shared_etc.replace(place, folders[name], container_accounts.current(spec)["users"], token)
             item["new"] = maintenance.engine(
                 "POST", api + "/containers/create?name=" + quote(name, safe=""), desired
             )["Id"]

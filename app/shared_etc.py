@@ -17,6 +17,8 @@ from shared_accounts import DATABASES
 
 # NVIDIA's images reach CUDA through links in /etc. Where there is such a link, it has to lead to a folder.
 CUDA_CHECK = "{ test ! -L /usr/local/cuda || test -d /usr/local/cuda/; }"
+# So much of an account file is read at most, in characters. They have a few thousand.
+LIMIT = 1024**2
 
 
 class Refused(ValueError):
@@ -47,17 +49,25 @@ def unpack(image, stage):
     return stage / "etc"
 
 
-def rows(path):
-    """The lines of an account file, each split into its fields.
+def content(path, folder=None):
+    """The text of a file that people in the container can write, from an open folder where one is given.
 
     Whoever is root in the container can write to the laboratory's disk. A link that was put in the place of the
-    file is not followed: here it would lead to a file of the server.
+    file is not followed: here it would lead to a file of the server. Nor does a file without an end fill the memory.
     """
-    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with open(handle, encoding="utf-8", errors="surrogateescape", newline="\n") as stream:
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             raise ValueError("An account file is not a regular file")
-        return [line.split(":") for line in stream.read().split("\n") if line]
+        text = stream.read(LIMIT + 1)
+        if len(text) > LIMIT:
+            raise ValueError("An account file is too large")
+        return text
+
+
+def rows(path, folder=None):
+    """The lines of an account file, each split into its fields."""
+    return [line.split(":") for line in content(path, folder).split("\n") if line]
 
 
 def shells(place):
@@ -73,11 +83,20 @@ def accounts(old, new, users):
     the image as well, without a password.
     """
     lab, image = ({key: rows(place / key) for key in DATABASES} for place in (old, new))
-    registered = {user["name"]: str(user["uid"]) for user in users}
+    # Somebody can have removed an account in the container. Of those with one number between them only one has it on the list.
+    numbers = {row[0]: row[2] for row in lab["passwd"]}
+    registered = {
+        user["name"]: numbers.get(user["name"], "") if user["uid"] is None else str(user["uid"]) for user in users if "missing" not in user
+    }
+    # The list can be a minute old. Whoever can sign in and did not come with an image is a person, whatever the number.
+    signs_in = {row[0] for row in lab["shadow"] if row[1:2] and row[1][:1] not in ("", "!", "*")} - {row[0] for row in image["passwd"]}
+    roots = [name for name, number in numbers.items() if number == "0" and (registered.get(name) == "0" or name in signs_in - registered.keys())]
+    if roots:
+        raise Refused("번호(UID)가 root와 같은 계정이 있어 개발환경을 바꾸지 않았습니다. 계정 화면에서 먼저 새 번호를 주세요: " + ", ".join(roots))
 
     def personal(row):
         # In Debian and Ubuntu the numbers of people start at 1000, and 65534 is nobody.
-        return row[0] in registered or int(row[2]) >= 1000 and int(row[2]) != 65534
+        return row[0] in registered or row[0] in signs_in or int(row[2]) >= 1000 and int(row[2]) != 65534
 
     system = [row for row in image["passwd"] if not personal(row)]
     people = [row for row in lab["passwd"] if personal(row)]

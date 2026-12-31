@@ -27,11 +27,13 @@ class PermissionTests(unittest.TestCase):
             ([user("a"), user("b")], {}, ["a"]),
             ([user("a", **no), user("b")], no, ["a"]),
             ([user("a", **no), user("b", **no)], yes, ["a"]),
+            # Nor does an account keep it that is gone from the container.
+            ([user("a", **yes, missing={}), user("b"), user("c")], {}, ["b"]),
         ]:
             with self.subTest(users=users, lab=lab):
                 self.assertEqual(permissions.administrators(dict(users=users, account_layout="shared", **lab)), names)
                 # With containers of their own they all get it.
-                self.assertEqual(permissions.administrators(dict(users=users, **lab)), [u["name"] for u in users])
+                self.assertEqual(permissions.administrators(dict(users=users, **lab)), [u["name"] for u in users if "missing" not in u])
 
     def test_writable_root_does_not_imply_sudo(self):
         p = permissions.describe({}, {}, {"HostConfig": {"ReadonlyRootfs": False}})

@@ -23,6 +23,14 @@ KINDS = {
 ACTIONS = {
     "account_create": ("account", "계정 추가"),
     "adduser": ("account", "계정 추가"),
+    "account_ssh_on": ("account", "SSH 접속 켜기"),
+    "account_ssh_off": ("account", "SSH 접속 끄기"),
+    "account_admin_on": ("account", "관리자 권한 주기"),
+    "account_admin_off": ("account", "관리자 권한 빼기"),
+    "account_home": ("account", "개인 폴더 변경"),
+    "account_number": ("account", "계정 번호 변경"),
+    "account_restore": ("account", "계정 다시 만들기"),
+    "account_forget": ("account", "목록에서 계정 빼기"),
     "account_delete": ("account", "계정 삭제"),
     "account_metadata": ("account", "계정 정보 변경"),
     "account_password": ("account", "비밀번호 변경"),
@@ -64,6 +72,8 @@ JOBS = {
     "account_create": "account",
     "account_delete": "account",
     "account_backup": "account",
+    "account_home": "account",
+    "account_number": "account",
     "lab_share": "layout",
     "lab_separate": "layout",
     "gpu_reconfigure": "gpu",
@@ -85,7 +95,7 @@ JOB_NAMES = {
 }
 # Which of these it was, only the first words of the message tell.
 LAYOUTS = {"공용": "merge", "전환": "merge", "자동": "merge", "사용자별": "split", "분리": "split"}
-ACCOUNT_JOBS = {"계정 생성": "계정 추가", "계정 백업 완료": "개인 폴더 백업", "계정과 개인 폴더 삭제": "계정 삭제"}
+ACCOUNT_JOBS = {"계정 생성": "계정 추가", "계정 백업 완료": "개인 폴더 백업", "계정과 개인 폴더 삭제": "계정 삭제", "계정 삭제 완료": "계정 삭제"}
 OUTCOMES = {
     "done": "완료",
     "running": "진행 중",
@@ -111,6 +121,11 @@ ALERTS = {
     "mount_missing": ("디스크 연결 끊김", "is-bad", "disk"),
     "storage_high": ("디스크 {percent}% 이상", "is-warn", "disk"),
     "network_heavy": ("네트워크 {rate} MB/s 이상({minutes}분 연속)", "is-warn", "network"),
+    # What was done with the commands of a shared container and not from here.
+    "account_found": ("컨테이너에서 계정 추가됨", "", "account"),
+    "account_gone": ("컨테이너에서 계정 삭제됨", "is-warn", "account"),
+    "account_admin": ("컨테이너에서 관리자 권한 추가됨", "is-warn", "account"),
+    "account_plain": ("컨테이너에서 관리자 권한 해제됨", "", "account"),
 }
 # What stands behind the name of an alert: storage_high:85%, network_heavy:<bytes a second>:80x5. An alert that does not
 # tell its limit is from before that could be set.
@@ -133,7 +148,7 @@ SETTINGS = {
 }
 
 # The log names an account for nearly everything, but only this work is about that account.
-ACCOUNT_WORK = {"account_password", "password", "account_metadata", "account_delete", "account_backup"}
+ACCOUNT_WORK = {"password", *(name for name in ACTIONS if name.startswith("account_"))} - {"account_create"}
 # This work is about one container, which is one account's only where each has its own. New limits
 # are not listed: they can be for one account or for all of them, and the log does not say which.
 CONTAINER_WORK = {"maintenance_restart", "maintenance_recreate", "container_rename", "start", "stop", "gpu_test"}
@@ -154,7 +169,7 @@ def job_words(job):
     if kind == "layout":
         kind = LAYOUTS.get(message.split(" ")[0], kind)
     if kind == "account":
-        name = next((name for start, name in ACCOUNT_JOBS.items() if message.startswith(start)), "")
+        name = ACTIONS[job["action"]][1] if job.get("action") in ACTIONS else next((name for start, name in ACCOUNT_JOBS.items() if message.startswith(start)), "")
     else:
         name = JOB_NAMES.get(kind, "")
     # What was interrupted has the words of a backup, whatever it was.
@@ -194,7 +209,8 @@ def alerts(found, labs):
 
     Accounts are named where each has its own container. A shared one stops for all of them, so
     one name alone is from the time before the lab shared a container. Heavy use of the network
-    names the accounts that had a good part in it. An alert without a lab is about the server.
+    names the accounts that had a good part in it, and a change inside a container the account that
+    was changed. An alert without a lab is about the server.
     """
     known = {l["id"]: l for l in labs}
     rows = []
@@ -204,7 +220,7 @@ def alerts(found, labs):
         told = {k: v for k, v in kind.groupdict().items() if v} if kind else dict(name=e["kind"])
         text, mark, about = ALERTS.get(told["name"], (told["name"], "is-warn", ""))
         alone = len(e["subjects"]) == 1 and len(lab.get("users", [])) != 1
-        own = about == "network" or about == "container" and (alone or lab.get("account_layout", "shared") != "shared")
+        own = about in ("network", "account") or about == "container" and (alone or lab.get("account_layout", "shared") != "shared")
         rows.append(
             dict(
                 time=datetime.datetime.fromtimestamp(e["ts"]).isoformat(" ", "minutes"),
@@ -266,6 +282,8 @@ def job_of(entry, at, started):
             return False
         if job.get("kind") != "account":
             return True
+        if job.get("action", entry["action"]) != entry["action"]:
+            return False
         # Only a job that makes an account gets a port. It notes the account's name when it is done.
         made = "port" in job or "account" not in job
         return made if entry["action"] == "account_create" else not made and job["account"] == entry.get("user")

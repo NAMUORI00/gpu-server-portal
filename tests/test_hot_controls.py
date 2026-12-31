@@ -1,5 +1,5 @@
 import os, pathlib, sys, tempfile, json, unittest
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
 import hotops
@@ -89,6 +89,42 @@ class HotControlTests(unittest.TestCase):
             for kind in ("jobs", "maintenance"):
                 self.assertEqual([row["lab"] for row in found[kind]], ["beta"] * 39 + ["alpha"])
 
+    def test_a_command_in_a_container_does_not_begin_in_the_folder_of_an_account(self):
+        """The container was made with that of its first one. Once it is gone, nothing could be run there any more."""
+        with patch.object(hotops.subprocess, "check_output", return_value=" said \n") as output:
+            self.assertEqual(hotops.run("docker", "exec", "-i", "box", "id", input="x"), "said")
+            hotops.run("docker", "inspect", "box")
+        self.assertEqual([call.args[0] for call in output.call_args_list], [("docker", "exec", "--workdir", "/", "-i", "box", "id"), ("docker", "inspect", "box")])
+
+    def test_a_gpu_is_tried_only_for_accounts_that_can_be_told_apart(self):
+        import broker
+
+        users = [dict(name="alice", uid=12001), dict(name="twin", uid=None), dict(name="gone", uid=None, missing={})]
+        config = dict(labs=dict(alpha=dict(users=[dict(user, container="box") for user in users], prefix="", gpu="g0")), write_labs=["alpha"], write_gpus=["g0"])
+        with patch.object(broker, "config", return_value=config), patch.object(broker, "checked_container", return_value={}), patch.object(broker, "run", return_value="") as run:
+            for name in ("twin", "gone"):
+                with self.subTest(name=name), self.assertRaisesRegex(AssertionError, "점검할 수 있는 계정이 없습니다"):
+                    broker.operate(dict(action="gpu_test", lab="alpha", confirm="alpha", user=name))
+            run.assert_not_called()
+            broker.checked_container.return_value = dict(State=dict(Running=True))
+            broker.operate(dict(action="gpu_test", lab="alpha", confirm="alpha"))
+        self.assertEqual([call.args[:7] for call in run.call_args_list], [("docker", "exec", "--workdir", "/", "--user", "12001", "box")])
+
+    def test_both_lists_say_who_is_gone_from_the_container(self):
+        import broker
+
+        users = [dict(name="alice", uid=12001), dict(name="gone", uid=None, missing=dict(uid=12009, since="2026-01-01 10:00"))]
+        with tempfile.TemporaryDirectory() as folder:
+            lab = dict(title="Alpha", prefix="", index=0, storage=folder, account_layout="shared", users=[dict(user, container="box", port=2208) for user in users])
+            config = dict(labs=dict(alpha=lab), write_labs=[])
+            box = dict(Id="c1", Name="/box", Created="", HostConfig={}, Config=dict(Image="image"), State=dict(Status="running", Running=True, StartedAt=""), Mounts=[], NetworkSettings=dict(Networks={}))
+            with (
+                patch.object(hotops, "STATE", pathlib.Path(folder)), patch.object(hotops, "cfg", return_value=config), patch.object(hotops, "run", return_value=""), patch.object(hotops, "inspect_all", return_value=[box]),
+                patch.object(broker, "config", return_value=config), patch.object(broker, "run", return_value=""), patch.dict(broker.CACHE, clear=True),
+            ):
+                for found in (hotops.catalog(), broker.snapshot()):
+                    self.assertEqual([(user["name"], user["missing"]) for user in found["labs"][0]["users"]], [("alice", ""), ("gone", "2026-01-01 10:00")])
+
     def test_the_list_says_who_gets_sudo(self):
         users = [dict(name="alice", container="box"), dict(name="bob", container="box", root_access=True)]
         lab = dict(title="Alpha", prefix="", account_layout="shared", users=users)
@@ -98,7 +134,7 @@ class HotControlTests(unittest.TestCase):
     def test_what_was_saved_is_in_the_next_answer(self):
         import broker
 
-        with patch.dict(broker.CACHE, {"value": "before", "time": 1e12}), patch.object(hotops, "dispatch", return_value={"message": ""}), patch.object(broker, "audit"):
+        with patch.dict(broker.CACHE, {"value": "before", "time": 1e12}), patch.object(hotops, "dispatch", return_value={"message": ""}), patch.multiple(broker, audit=DEFAULT, look_first=DEFAULT):
             self.assertTrue(broker.process_request(dict(action="account_metadata", lab="a", user="b"))["ok"])
             self.assertEqual(broker.CACHE, {})
 

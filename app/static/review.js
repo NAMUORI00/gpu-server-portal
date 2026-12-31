@@ -59,16 +59,39 @@
       ["info", "백업하는 동안 바뀐 파일은 앞뒤가 맞지 않을 수 있습니다. 학습 결과를 저장한 뒤에 시작하세요."],
     ],
     account_create: [["ok", "다른 계정과 실행 중인 작업은 그대로입니다."]],
+    account_ssh_on: [
+      ["info", "이 계정으로 SSH에 접속할 수 있게 됩니다."],
+      ["ok", "비밀번호, 파일, 다른 계정은 그대로입니다."],
+    ],
+    account_ssh_off: [
+      ["warn", "이 계정으로 새로 접속할 수 없게 됩니다."],
+      ["ok", "이미 열려 있는 접속과 실행 중인 작업은 끊기지 않습니다."],
+    ],
+    account_admin_on: [
+      ["warn", "컨테이너의 모든 설정과 다른 계정의 파일을 보고 바꿀 수 있게 됩니다."],
+      ["info", "다음 접속부터 sudo를 쓸 수 있습니다."],
+      ["ok", "서버와 다른 연구실은 바꿀 수 없습니다."],
+    ],
+    account_admin_off: [
+      ["warn", "다음 접속부터 sudo를 쓸 수 없습니다."],
+      ["ok", "이미 관리자로 하고 있는 작업은 끊기지 않습니다."],
+    ],
+    account_home: [["ok", "계정 ID와 비밀번호는 그대로입니다."]],
+    account_number: [["ok", "계정 ID와 비밀번호는 그대로입니다."]],
+    account_restore: [
+      ["info", "비밀번호는 다시 정해야 합니다."],
+      ["ok", "다른 계정과 실행 중인 작업은 그대로입니다."],
+    ],
+    account_forget: [
+      ["warn", "이 화면에 적어 둔 이름, 학번 같은 계정 정보도 지웁니다."],
+      ["ok", "컨테이너는 그대로입니다."],
+    ],
     account_password: [["ok", "다음 접속부터 새 비밀번호를 씁니다. 지금 열려 있는 접속은 끊기지 않습니다."]],
     account_backup: [
       ["ok", "개인 폴더와 계정 정보를 보관합니다."],
       ["info", "이 계정의 접속이나 실행 중인 작업이 있으면 시작하지 않습니다."],
     ],
-    account_delete: [
-      ["bad", "로그인 계정과 개인 폴더를 지웁니다."],
-      ["info", "지우기 전에 백업을 만들고 확인합니다. 백업은 연구실 디스크에 남아 빈 용량이 늘지 않습니다."],
-      ["ok", "다른 계정은 그대로입니다."],
-    ],
+    account_delete: [["ok", "다른 계정은 그대로입니다."]],
     telemetry_retention: [
       ["bad", "새 보관 기간보다 오래된 기록을 영구 삭제합니다."],
       ["info", "기록 파일의 크기는 줄지 않고, 빈자리는 새 기록에 다시 씁니다."],
@@ -92,9 +115,56 @@
       : action === "lab_share" && fields.get("ack_idle_sessions") === "yes"
         ? EFFECTS.lab_share.map((line) => (line[1] === LEFT_ALONE ? ["warn", "확인한 접속과 쉬고 있는 프로그램을 끝냅니다."] : line))
         : action === "disk_cleanup"
-          ? [...form.dataset.kinds.split(" ").flatMap((kind) => (CLEANED[kind] ? [CLEANED[kind]] : [])), ["ok", "실행 중인 컨테이너, 연구실 파일, 볼륨은 그대로입니다."]]
-          : null;
-  // A clean-up says what goes with the kinds of things that were chosen (data-kinds).
+          ? [...linesOf(form, CLEANED), ["ok", "실행 중인 컨테이너, 연구실 파일, 볼륨은 그대로입니다."]]
+          : OF_ACCOUNT[action]
+            ? [...linesOf(form, OF_ACCOUNT[action]).flat(), ...EFFECTS[action]].sort((a, b) => HARD.indexOf(a[0]) - HARD.indexOf(b[0]))
+            : null;
+  // The lines that only some of these forms need, as their data-kinds says.
+  const linesOf = (form, lines) => (form.dataset.kinds || "").split(" ").flatMap((kind) => (lines[kind] ? [lines[kind]] : []));
+  // What a change does to an account depends on how the account is (account_view.py).
+  const SAVED = ["info", "지우기 전에 백업을 만들고 확인합니다. 백업은 연구실 디스크에 남아 빈 용량이 늘지 않습니다."],
+    BARE = [
+      ["bad", "로그인 계정을 지웁니다."],
+      ["info", "지우기 전에 계정 정보를 백업합니다."],
+    ];
+  const HARD = ["bad", "warn", "info", "ok"];
+  const OF_ACCOUNT = {
+    account_ssh_on: {
+      locked: [["warn", "잠긴 계정입니다. 잠금도 함께 풀립니다."]],
+      expired: [["warn", "사용 기간이 끝난 계정입니다. 기간 제한도 함께 없앱니다."]],
+      empty: [["warn", "비밀번호가 없는 계정입니다. 켠 뒤 비밀번호 변경에서 정하세요."]],
+      shell: [["warn", "로그인하지 않게 만든 계정입니다. 로그인할 수 있게 바꿉니다."]],
+    },
+    account_admin_on: { empty: [["warn", "비밀번호가 없는 계정입니다. sudo를 쓰려면 비밀번호 변경에서 정하세요."]] },
+    account_home: {
+      none: [["info", "개인 폴더를 새로 만듭니다."]],
+      shared: [["info", "이 계정만 쓰는 개인 폴더를 새로 만듭니다. 지금 함께 쓰는 폴더는 그대로 둡니다."]],
+      left: [["warn", "개인 폴더에 있는 파일의 주인을 이 계정으로 바꿉니다."]],
+      aside: [["info", "개인 폴더를 제자리로 옮기고, 이전 위치에서도 열리게 연결해 둡니다."]],
+      outside: [
+        ["info", "개인 폴더를 연구실 디스크로 옮기고, 이전 위치에서도 열리게 연결해 둡니다."],
+        ["info", "이 계정의 접속이나 실행 중인 작업이 있으면 시작하지 않습니다."],
+      ],
+    },
+    account_number: {
+      root: [["warn", "root와 같은 권한이 없어집니다. 관리자 권한이 필요하면 따로 주세요."]],
+      other: [["warn", "실행 중인 이 계정의 작업은 개인 폴더에 더 저장하지 못합니다. 작업을 끝낸 뒤에 바꾸세요."]],
+      files: [["info", "개인 폴더에 있는 파일의 주인도 새 번호로 바꿉니다. 다른 곳에 있는 파일은 바꾸지 않습니다."]],
+      new: [["info", "개인 폴더도 새로 만듭니다."]],
+    },
+    account_restore: {
+      new: [["info", "개인 폴더도 새로 만듭니다."]],
+      left: [["ok", "남아 있는 개인 폴더를 다시 씁니다."]],
+    },
+    account_forget: { left: [["ok", "개인 폴더는 연구실 디스크에 남습니다."]] },
+    account_delete: {
+      whole: [["bad", "로그인 계정과 개인 폴더를 지웁니다."], SAVED],
+      left: [["bad", "남아 있는 개인 폴더를 지웁니다."], SAVED],
+      bare: BARE,
+      apart: [...BARE, ["ok", "지금 쓰는 폴더의 파일은 그대로 남습니다."]],
+    },
+  };
+  // A clean-up says what goes with the kinds of things that were chosen.
   const CLEANED = {
     container: ["bad", "컨테이너 안에만 저장한 파일도 함께 삭제됩니다. 되돌릴 수 없습니다."],
     before: ["warn", "합치거나 바꾸기 전의 컨테이너로 되돌릴 수 없게 됩니다."],
