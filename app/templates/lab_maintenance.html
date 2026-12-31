@@ -170,7 +170,8 @@
 <dialog class="container-dialog" id="change-layout" aria-labelledby="change-layout-name">
   <h2 id="change-layout-name">{{ '컨테이너 나누기' if shared else '컨테이너 합치기' }}</h2>
   <div class="layout-change">{{layout(shared)}}{{parts.icon('next', 'is-large')}}{{layout(not shared)}}</div>
-  <form method="post" action="/hot-action" data-review data-submit-label="{{ '컨테이너 나누기' if shared else '컨테이너 합치기' }}" data-lab-title="{{lab.title}}" data-affected-accounts="{{all_names}}">
+  <form method="post" action="/hot-action" data-review data-submit-label="{{ '컨테이너 나누기' if shared else '컨테이너 합치기' }}" data-lab-title="{{lab.title}}" data-affected-accounts="{{all_names}}"
+    {%- if shared and lab.account_backend == 'native_etc' %} data-review-note="나눈 뒤에는 비밀번호를 대시보드에서만 바꿀 수 있습니다. /etc에서 직접 바꾼 설정은 옮겨지지 않습니다."{% endif %}>
     {% if shared %}
     {{- about('lab_separate', first.name, recreates=true) -}}
     <dl class="facts">
